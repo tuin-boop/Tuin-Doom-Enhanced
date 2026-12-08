@@ -8,7 +8,7 @@ From the repository root, run:
 powershell -ExecutionPolicy Bypass -File launcher/build.ps1
 ```
 
-The resulting launcher is `dist/Tuin-Doom-Enhanced.exe`. The script embeds the engine, launcher image, graphics defaults, crater material and the three mod archives. Vendored dependency sources are in `dependencies/`. No commercial IWAD is supplied.
+The resulting single executable is `single-exe/Tuin-Doom-Enhanced.exe`. The script embeds the engine, launcher image, graphics defaults, crater material and the three mod archives. Vendored dependency sources are in `dependencies/`. No commercial IWAD is supplied.
 
 To enable gameplay/GPU checks, configure with your own IWAD:
 

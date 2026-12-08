@@ -1,0 +1,6 @@
+SADIE II measured head-related transfer functions, University of York.
+KEMAR D2 and KU100 D1 filters imported from DERP.
+Licensed under Apache License 2.0.
+Armstrong et al., A Perceptual Evaluation of Individual and Non-Individual HRTFs:
+A Case Study of the SADIE II Database, doi:10.3390/app8112029.
+https://www.york.ac.uk/sadie-project/database.html

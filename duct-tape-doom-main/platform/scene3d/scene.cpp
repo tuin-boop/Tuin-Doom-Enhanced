@@ -58,6 +58,9 @@ float reflectionPlane=0;
 bool reflectionActive=false;
 bool worldPending,screenshotPending,flashlightOn=false;
 float pitch;
+static float controllerAimPitch;
+static bool controllerAimPitchActive;
+static uint64_t controllerAimPitchClock;
 unsigned levelSerial;
 static float oldEye[3], oldYaw;
 
@@ -135,7 +138,10 @@ static void acceleratedView(player_t *player) {
         memset(v_overlaymask+y*SCREENWIDTH+viewwindowx,0,scaledviewwidth);
     }
 }
+extern "C" void I_SetSpatialSound(int,int,int);
 void applySettings() {
+    I_SetSpatialSound(settings.soundOutput,settings.roomTails,settings.farRooms);
+    controlleraimassist=settings.controllerAimAssist!=0;
     fitGame(settings);
     p_breakablewalls=settings.breakableWalls&&!netgame;
     p_throughwalls=settings.throughWalls;
@@ -214,6 +220,7 @@ void sceneInit(SDL_Window *window) {
     int config=M_CheckParm((char*)"-graphics");
     if(config&&config+1<myargc)graphicsConfig=myargv[config+1];
     loadSettings();if(M_CheckParm((char*)"-classic"))settings.accelerated=0;
+    if(M_CheckParm((char*)"-fullscreen"))settings.fullscreen=1;
     if(M_CheckParm((char*)"-rendercheck"))settings.accelerated=1;
     int fov=M_CheckParm((char*)"-fov");if(fov&&fov+1<myargc)settings.fov=std::clamp((float)atof(myargv[fov+1]),60.0f,120.0f);
     flashlightOn=M_CheckParm((char*)"-flashlight")!=0&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT);
@@ -226,6 +233,7 @@ void sceneInit(SDL_Window *window) {
     if(paletteOption&&paletteOption+1<myargc)settings.palette=atoi(myargv[paletteOption+1])!=0;
 }
 void sceneShutdown() {
+    roomPulseShutdown();skyLayersShutdown();skyLightShutdown();
     arcadePodiumTexture.reset();arcade_podium_hires=0;
     arcadeRankTexture.reset();
     for(auto &texture:keyHandTextures)texture.reset();keyHandVisible=keyWeaponDrop=0;
@@ -489,7 +497,9 @@ FrameView prepareFrame(int w,int h) {
         // mouselook turns that look (I_Render3DLook) so its aiming agrees.
         float gameLook;
         float look=netgame&&!lan_session?0:Game_LookPitch(&gameLook)?gameLook:demoplayback&&!director_demo?0:pitch;
+        if(controllerAimPitchActive)look=pitch;
         tourpitch=look;freeaim=(!netgame||lan_session)&&settings.look&&(!demoplayback||director_demo);
+        if(controllerAimPitchActive)freeaim=(!netgame||lan_session);
         camera.right[0]=sin(yaw);camera.right[1]=-cos(yaw);
         camera.forward[0]=cos(yaw)*cos(look);camera.forward[1]=sin(yaw)*cos(look);camera.forward[2]=sin(look);
         camera.up[0]=-cos(yaw)*sin(look);camera.up[1]=-sin(yaw)*sin(look);camera.up[2]=cos(look);
@@ -505,6 +515,8 @@ FrameView prepareFrame(int w,int h) {
         // The far rain sky.frag draws over the sky (weather.cpp's rain stops at the map's sky).
         camera.weather[0]=settings.weather&&camera.effects[2]==0?rainNow:0;
         camera.weather[1]=rainWind[0];camera.weather[2]=rainWind[1];
+        camera.weather[3]=camera.weather[0]>0?1.0f:0.0f;
+        skyLayersUniforms(camera);
         renderFraction=fraction;
         // Caustics follow the liquid's frame and crossfade like its floor (surfaceBinding).
         if(!causticFrames.empty()&&causticSpeed>0&&leveltime>0) {
@@ -657,7 +669,7 @@ std::vector<unsigned> hudPixels(const unsigned *pixels) {
 std::vector<std::array<float,4>> sectorInfo() {
     std::vector<std::array<float,4>> info(std::max(1,numsectors));
     if(worldPending)for(int i=0;i<numsectors;++i)
-        info[i]={lighting(&sectors[i]),floorZ(&sectors[i]),ceilZ(&sectors[i]),
+        info[i]={roomPulse(&sectors[i],lighting(&sectors[i])),floorZ(&sectors[i]),ceilZ(&sectors[i]),
             sectors[i].ceilingpic==skyflatnum?packOutdoor(&sectors[i]):0.0f};
     if(worldPending)appendWear(info);
     return info;
@@ -737,7 +749,18 @@ void updateTitle(int width,int height,const char *renderer) {
 
 // Backend-independent parts of the renderer interface.
 using namespace doom3d;
-void I_Render3DStartFrame(void) {worldPending=false;v_overlayactive=false;}
+void I_Render3DStartFrame(void) {
+    uint64_t now=SDL_GetTicksNS();
+    float dt=controllerAimPitchClock&&now>=controllerAimPitchClock?(float)(now-controllerAimPitchClock)/1e9f:0;
+    controllerAimPitchClock=now;
+    if(dt>.05f)dt=.05f;
+    if(controllerAimPitchActive) {
+        float delta=controllerAimPitch-pitch;
+        float step=2.6f*dt;
+        pitch+=std::clamp(delta,-step,step);
+    }
+    worldPending=false;v_overlayactive=false;
+}
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestBundledModSettings() {
     int weapons=settings.fluidWeapons,sounds=settings.fluidSounds,monsters=settings.fluidMonsters;
@@ -913,8 +936,19 @@ void I_Render3DWheelKey(int down){
     if(down>0){if(gamestate!=GS_LEVEL||menuactive||paused||demoplayback||demorecording||(netgame&&!lan_session)||players[consoleplayer].health<=0)return;wheelActive=true;wheelLevel=r_levelserial;wheelSelected=players[consoleplayer].readyweapon;wheelX=wheelY=0;}
     else {if(down==0&&wheelActive&&wheelSelected==9){wheelActive=false;pdaToggle();return;}if(down==0&&wheelActive&&gamestate==GS_LEVEL&&!menuactive&&!paused&&wheelLevel==r_levelserial&&players[consoleplayer].health>0&&wheelOwned(wheelSelected)&&wheelSelected!=players[consoleplayer].readyweapon){if(lan_session){lan_wheelweapon=wheelSelected;++lan_wheelserial;}else players[consoleplayer].pendingweapon=(weapontype_t)wheelSelected;}wheelActive=false;}
 }
-void I_Render3DWheelMove(float x,float y){if(!wheelActive)return;wheelX+=x*.35f;wheelY+=y*.35f;float radius=std::hypot(wheelX,wheelY*1.2f);if(settings.pda){wheelX=std::max(-76.f,std::min(145.f,wheelX));wheelY=std::max(-63.f,std::min(63.f,wheelY));}else if(radius>76){wheelX*=76/radius;wheelY*=76/radius;}if(settings.pda&&wheelX>=100&&wheelX<146&&wheelY>=-12&&wheelY<12){wheelSelected=9;return;}if(radius>12){float angle=std::atan2(wheelY*1.2f,wheelX)+1.570796327f+3.141592654f/9;wheelSelected=int(std::floor(angle/(6.283185307f/9)+9))%9;}}
+void I_Render3DWheelCycle(int direction){
+    if(gamestate!=GS_LEVEL||menuactive||paused||demoplayback||demorecording||(netgame&&!lan_session)||players[consoleplayer].health<=0)return;
+    int slot=players[consoleplayer].readyweapon;
+    for(int i=0;i<NUMWEAPONS;++i){slot=(slot+(direction>=0?1:NUMWEAPONS-1))%NUMWEAPONS;if(wheelOwned(slot)){if(lan_session){lan_wheelweapon=slot;++lan_wheelserial;}else players[consoleplayer].pendingweapon=(weapontype_t)slot;return;}}
+}
+void I_Render3DWheelMove(float x,float y){if(!wheelActive)return;wheelX+=x*.5f;wheelY+=y*.5f;float radius=std::hypot(wheelX,wheelY*1.2f);if(settings.pda){wheelX=std::max(-76.f,std::min(145.f,wheelX));wheelY=std::max(-63.f,std::min(63.f,wheelY));}else if(radius>76){wheelX*=76/radius;wheelY*=76/radius;}if(settings.pda&&wheelX>=100&&wheelX<146&&wheelY>=-12&&wheelY<12){wheelSelected=9;return;}if(radius>6){float angle=std::atan2(wheelY*1.2f,wheelX)+1.570796327f+3.141592654f/9;wheelSelected=int(std::floor(angle/(6.283185307f/9)+9))%9;}}
 int I_Render3DIsAccelerated(void) {return settings.accelerated;}
+void I_Render3DWheelStick(float x,float y) {
+    if(!wheelActive||std::hypot(x,y)<.3f)return;
+    // Absolute direction: returning to center keeps the chosen weapon.
+    wheelX=wheelY=0;
+    I_Render3DWheelMove(x*144.f,y*120.f);
+}
 int I_Render3DModernHUD(void) {return settings.accelerated&&settings.hudStyle!=0;}
 void I_Render3DFullscreenChanged(int enabled) {settings.fullscreen=enabled!=0;}
 void I_Render3DLook(float delta) {
@@ -923,6 +957,23 @@ void I_Render3DLook(float delta) {
     float gameLook;
     if(Game_LookPitch(&gameLook))Game_Look(-delta*0.002f);
     else pitch=std::clamp(pitch-delta*0.002f,P_UseUZMovement()?-1.55334f:-1.2f,P_UseUZMovement()?1.55334f:1.2f);
+}
+float I_Render3DControllerSensitivity(void) {return settings.controllerSensitivity/100.0f;}
+void I_Render3DControllerAimPitch(float value,int active) {
+    if(active){controllerAimPitch=std::clamp(value,-1.2f,1.2f);controllerAimPitchActive=true;}
+    else controllerAimPitchActive=false;
+}
+int I_Render3DControllerBinding(int action) {
+    switch(action) {
+        case 0:return settings.controllerFireButton;
+        case 1:return settings.controllerUseButton;
+        case 2:return settings.controllerRunButton;
+        case 3:return settings.controllerWheelButton;
+        case 4:return settings.controllerPdaButton;
+        case 5:return settings.controllerMapButton;
+        case 6:return settings.controllerFlashlightButton;
+        default:return -1;
+    }
 }
 void I_Render3DToggleFlashlight(void) {if(settings.accelerated&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT))flashlightOn=!flashlightOn;}
 void I_Render3DScreenshot(void) {photoSavedAt=0;r_photoNoticeUntil=0;screenshotPending=true;}

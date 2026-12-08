@@ -5,6 +5,7 @@ extern int r_photoactive;
 #include "doomdef.h"
 #include "doomstat.h"
 #include "d_main.h"
+#include "g_game.h"
 #include "d_event.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -25,6 +26,177 @@ static int buttons, keys[SDL_SCANCODE_COUNT];
 static boolean captured;
 extern boolean menuactive;
 extern boolean paused;
+static SDL_Gamepad *gamepad;
+static uint64_t controllerLastInput,controllerLastSample;
+static uint64_t controllerRescanAt;
+static uint64_t lastF4Input;
+static boolean gamepadButtonDown[SDL_GAMEPAD_BUTTON_COUNT];
+
+static int translate(SDL_Scancode key);
+static void post(evtype_t type,int a,int b,int c);
+
+static int controllerAxis(SDL_GamepadAxis axis)
+{
+    int value=gamepad?SDL_GetGamepadAxis(gamepad,axis):0;
+    int magnitude=value<0?-value:value;
+    const int deadzone=5200;
+    if(magnitude<=deadzone)return 0;
+    int scaled=(magnitude-deadzone)*127/(32767-deadzone);
+    return value<0?-scaled:scaled;
+}
+
+static void openGamepad(SDL_JoystickID id)
+{
+    if(gamepad||!SDL_IsGamepad(id))return;
+    gamepad=SDL_OpenGamepad(id);
+    if(gamepad){fprintf(stderr,"Controller connected: %s (id %d).\n",SDL_GetGamepadName(gamepad)?SDL_GetGamepadName(gamepad):"Xbox-compatible gamepad",(int)id);fflush(stderr);}
+    controllerLastInput=controllerLastSample=0;
+    G_SetControllerActive(false);
+}
+
+static void controllerKey(SDL_Scancode scan,boolean down)
+{
+#ifdef DOOM_RENDER3D
+    if(accel&&I_Render3DSettingsOpen()) {if(down)I_Render3DSettingsKey(scan,0);return;}
+    if(accel&&scan==SDL_SCANCODE_P) {if(down)I_PdaToggle();return;}
+    if(accel&&I_PdaOpen()) {if(down)I_PdaKey(scan);return;}
+    if(accel&&scan==SDL_SCANCODE_Q) {I_Render3DWheelKey(down);return;}
+    if(accel&&scan==SDL_SCANCODE_F) {if(down)I_Render3DToggleFlashlight();return;}
+#endif
+    int key=translate(scan);
+    if(key)post(down?ev_keydown:ev_keyup,key,0,0);
+}
+
+static int controllerBinding(int action,int fallback)
+{
+#ifdef DOOM_RENDER3D
+    if(accel)return I_Render3DControllerBinding(action);
+#endif
+    return fallback;
+}
+
+static boolean controllerActionDown(int action,int fallback)
+{
+    int binding=controllerBinding(action,fallback);
+    if(!gamepad)return false;
+    if(action==0&&binding<0)
+        return SDL_GetGamepadAxis(gamepad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>8000;
+    return binding>=0&&binding<SDL_GAMEPAD_BUTTON_COUNT&&
+           SDL_GetGamepadButton(gamepad,(SDL_GamepadButton)binding);
+}
+
+static void controllerButton(const SDL_GamepadButtonEvent *event,boolean down)
+{
+    if(!gamepad||event->which!=SDL_GetGamepadID(gamepad))return;
+    if(event->button<SDL_GAMEPAD_BUTTON_COUNT)gamepadButtonDown[event->button]=down;
+    SDL_Scancode scan=SDL_SCANCODE_UNKNOWN;
+    switch(event->button) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: scan=SDL_SCANCODE_UP;break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: scan=SDL_SCANCODE_DOWN;break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: scan=SDL_SCANCODE_LEFT;break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: scan=SDL_SCANCODE_RIGHT;break;
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+#ifdef DOOM_RENDER3D
+            if((accel&&(I_Render3DSettingsOpen()||I_PdaOpen()))||menuactive)scan=SDL_SCANCODE_RETURN;
+#else
+            if(menuactive)scan=SDL_SCANCODE_RETURN;
+#endif
+            break;
+        case SDL_GAMEPAD_BUTTON_START: scan=SDL_SCANCODE_ESCAPE;break;
+        default: break;
+    }
+    if(scan!=SDL_SCANCODE_UNKNOWN)controllerKey(scan,down);
+    if(menuactive||gamestate!=GS_LEVEL||paused)return;
+#ifdef DOOM_RENDER3D
+    if(accel&&I_Render3DSettingsOpen())return;
+#endif
+    if(event->button==controllerBinding(3,SDL_GAMEPAD_BUTTON_NORTH))controllerKey(SDL_SCANCODE_Q,down);
+    if(event->button==controllerBinding(4,SDL_GAMEPAD_BUTTON_BACK))controllerKey(SDL_SCANCODE_P,down);
+    if(event->button==controllerBinding(5,SDL_GAMEPAD_BUTTON_WEST))controllerKey(SDL_SCANCODE_TAB,down);
+    if(event->button==controllerBinding(6,SDL_GAMEPAD_BUTTON_LEFT_STICK))controllerKey(SDL_SCANCODE_F,down);
+#ifdef DOOM_RENDER3D
+    if(accel&&down&&gamestate==GS_LEVEL&&!menuactive&&!paused&&
+       (event->button==SDL_GAMEPAD_BUTTON_LEFT_SHOULDER||event->button==SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))
+        I_Render3DWheelCycle(event->button==SDL_GAMEPAD_BUTTON_LEFT_SHOULDER?-1:1);
+#endif
+}
+
+static void releaseGamepadButtons(void)
+{
+    if(!gamepad)return;
+    SDL_JoystickID id=SDL_GetGamepadID(gamepad);
+    for(int button=0;button<SDL_GAMEPAD_BUTTON_COUNT;++button)if(gamepadButtonDown[button]) {
+        SDL_GamepadButtonEvent release={0};release.which=id;release.button=(Uint8)button;
+        controllerButton(&release,false);
+    }
+    memset(gamepadButtonDown,0,sizeof(gamepadButtonDown));
+}
+
+static void sampleGamepad(boolean focused)
+{
+    uint64_t now=SDL_GetTicksNS();
+    if(gamepad&&!SDL_GamepadConnected(gamepad)) {
+        fprintf(stderr,"Controller handle disconnected; clearing input and reconnecting.\n");fflush(stderr);
+        releaseGamepadButtons();SDL_CloseGamepad(gamepad);gamepad=NULL;
+        G_SetControllerAxes(0,0,0);G_SetControllerActive(false);controllerLastInput=0;
+    }
+    /* Some Bluetooth and power-saving adapters miss their removal/add events
+     * while the app is suspended. Periodically rescan only while no pad is open. */
+    if(!gamepad&&now>=controllerRescanAt) {
+        controllerRescanAt=now+1000000000ULL;
+        int count=0;SDL_JoystickID *ids=SDL_GetGamepads(&count);
+        if(ids){for(int i=0;i<count&&!gamepad;++i)openGamepad(ids[i]);SDL_free(ids);}
+    }
+    float seconds=controllerLastSample?(float)((now-controllerLastSample)/1e9):1.0f/60.0f;
+    if(seconds>0.05f)seconds=0.05f;
+    controllerLastSample=now;
+    if(!gamepad||!focused) {
+        if(gamepad)post(ev_joystick,0,0,0);
+        G_SetControllerAxes(0,0,0);G_SetControllerActive(false);controllerLastInput=0;return;
+    }
+    boolean inGame=gamestate==GS_LEVEL&&!menuactive&&!paused;
+#ifdef DOOM_RENDER3D
+    boolean wheelOpen=accel&&I_Render3DWheelOpen();
+    if(accel&&(I_PdaOpen()||I_Render3DSettingsOpen()))inGame=false;
+#else
+    boolean wheelOpen=false;
+#endif
+    int moveX=inGame&&!wheelOpen?controllerAxis(SDL_GAMEPAD_AXIS_LEFTX):0;
+    int moveY=inGame&&!wheelOpen?controllerAxis(SDL_GAMEPAD_AXIS_LEFTY):0;
+    int turnX=inGame&&!wheelOpen?controllerAxis(SDL_GAMEPAD_AXIS_RIGHTX):0;
+    float lookX=(inGame||wheelOpen)?controllerAxis(SDL_GAMEPAD_AXIS_RIGHTX)/127.0f:0;
+    float lookY=(inGame||wheelOpen)?controllerAxis(SDL_GAMEPAD_AXIS_RIGHTY)/127.0f:0;
+    int fire=0,use=0,speed=0;
+    if(inGame&&!wheelOpen) {
+        fire=controllerActionDown(0,-1)?1:0;
+        speed=controllerActionDown(2,SDL_GAMEPAD_BUTTON_EAST)?4:0;
+        use=controllerActionDown(1,SDL_GAMEPAD_BUTTON_SOUTH)?8:0;
+    }
+    float sensitivity=1.0f;
+#ifdef DOOM_RENDER3D
+    if(accel)sensitivity=I_Render3DControllerSensitivity();
+#endif
+    turnX=(int)(turnX*sensitivity);
+    if(turnX>254)turnX=254;else if(turnX< -254)turnX= -254;
+    G_SetControllerAxes(inGame&&!wheelOpen?moveX:0,inGame&&!wheelOpen?moveY:0,turnX);
+    post(ev_joystick,fire|speed|use,0,0);
+    if(inGame&&!wheelOpen&&(moveX||moveY||lookX||lookY||fire||speed||use))controllerLastInput=now;
+    G_SetControllerActive(inGame&&!wheelOpen&&controllerLastInput&&now-controllerLastInput<2500000000ULL);
+#ifdef DOOM_RENDER3D
+    if(wheelOpen) {
+        float leftX=controllerAxis(SDL_GAMEPAD_AXIS_LEFTX)/127.0f;
+        float leftY=controllerAxis(SDL_GAMEPAD_AXIS_LEFTY)/127.0f;
+        if(leftX*leftX+leftY*leftY>=lookX*lookX+lookY*lookY)
+            I_Render3DWheelStick(leftX,leftY);
+        else I_Render3DWheelStick(lookX,lookY);
+    }
+    else if(inGame) {
+        I_Render3DLook(lookY*320.0f*seconds*sensitivity);
+    }
+#else
+    (void)lookX;(void)lookY;
+#endif
+}
 
 static int translate(SDL_Scancode key)
 {
@@ -90,7 +262,9 @@ void I_InitGraphics(void)
     if (arg && arg + 1 < myargc) height = atoi(myargv[arg + 1]);
     if (width < 320 || width > 8192 || height < 240 || height > 8192)
         I_Error("Window dimensions must be between 320x240 and 8192x8192");
+    boolean startFullscreen=M_CheckParm("-fullscreen")!=0;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if(startFullscreen)flags|=SDL_WINDOW_FULLSCREEN;
     // Render checks draw off screen: no window comes up over the user's work
     if (M_CheckParm("-rendercheck")) flags |= SDL_WINDOW_HIDDEN;
     char title[128];
@@ -98,7 +272,15 @@ void I_InitGraphics(void)
     window = SDL_CreateWindow(title, width, height, flags);
     if (!window)
         I_Error("Could not open the game window: %s", SDL_GetError());
+    if(!startFullscreen)SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    uint64_t controllerInitStart=SDL_GetTicksNS();
+    fprintf(stderr,"Startup: initializing controllers.\n");fflush(stderr);
+    if(SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+        int count=0;SDL_JoystickID *ids=SDL_GetGamepads(&count);
+        if(ids){for(int i=0;i<count&&!gamepad;++i)openGamepad(ids[i]);SDL_free(ids);}
+    }
     SDL_SetWindowMinimumSize(window, 320, 240);
+    fprintf(stderr,"Startup: controller initialization took %.1f ms.\n",(SDL_GetTicksNS()-controllerInitStart)/1e6);fflush(stderr);
 #ifdef DOOM_RENDER3D
     accel = I_Render3DInit(window);
     {extern int lan_styled;lan_styled=accel;}
@@ -120,18 +302,27 @@ void I_InitGraphics(void)
         if (!texture) I_Error("Could not create the game image: %s", SDL_GetError());
         SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
     }
-    if (M_CheckParm("-fullscreen"))
-        SDL_SetWindowFullscreen(window, true);
+    if (startFullscreen)
+    {
+        SDL_ShowWindow(window);
+        SDL_RaiseWindow(window);
+        fprintf(stderr, "SDL window mode: %s (flags 0x%08x)\n",
+                (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) ? "fullscreen" : "windowed",
+                (unsigned)SDL_GetWindowFlags(window));
+    }
 }
 
 void I_ShutdownGraphics(void)
 {
+    if(gamepad){releaseGamepadButtons();SDL_CloseGamepad(gamepad);gamepad=NULL;}
+    G_SetControllerActive(false);
 #ifdef DOOM_RENDER3D
     if (accel) { I_Render3DShutdown(); accel = false; }
 #endif
     SDL_DestroyTexture(texture); texture = NULL;
     SDL_DestroyRenderer(renderer); renderer = NULL;
     SDL_DestroyWindow(window); window = NULL;
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 void I_StartFrame(void)
@@ -151,22 +342,35 @@ void I_StartTic(void)
     focused = false; /* Automated input must not capture the user's mouse. */
 #endif
 #ifdef DOOM_RENDER3D
-    if(accel&&I_PdaOpen())focused=false;
+    if(accel&&(I_PdaOpen()||I_Render3DSettingsOpen()))focused=false;
 #endif
     capture_mouse(focused && gamestate == GS_LEVEL && !menuactive && !paused);
 #ifdef DOOM_RENDER3D
     if(accel&&I_PdaOpen())SDL_HideCursor();
+    else if(accel&&I_Render3DSettingsOpen())SDL_ShowCursor();
 #endif
 #ifdef DOOM_RENDER3D
     static int lastPda=0;
     if(accel&&lastPda!=I_PdaOpen()){lastPda=I_PdaOpen();for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]){post(ev_keyup,keys[i],0,0);keys[i]=0;}buttons=0;post(ev_mouse,0,0,0);if(!lastPda)SDL_ShowCursor();}
 #endif
     int dx = 0;
+    boolean closeRequested=false,f4Pressed=false;
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
-        if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-            I_Quit();
+        if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+            closeRequested=true;
+            continue;
+        }
+        if(event.type==SDL_EVENT_GAMEPAD_ADDED){openGamepad(event.gdevice.which);continue;}
+        if(event.type==SDL_EVENT_GAMEPAD_REMOVED&&gamepad&&event.gdevice.which==SDL_GetGamepadID(gamepad)){
+            fprintf(stderr,"Controller removed (id %d).\n",(int)event.gdevice.which);fflush(stderr);
+            releaseGamepadButtons();SDL_CloseGamepad(gamepad);gamepad=NULL;
+            post(ev_joystick,0,0,0);G_SetControllerActive(false);controllerLastInput=controllerLastSample=0;continue;
+        }
+        if(event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN||event.type==SDL_EVENT_GAMEPAD_BUTTON_UP){
+            controllerButton(&event.gbutton,event.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN);continue;
+        }
 #ifdef DOOM_TEST_DRIVER
         /* Keyboard, mouse and focus events must not overwrite D_PostEvent
          * fixtures or move/fire while the user works in another window. */
@@ -199,9 +403,11 @@ void I_StartTic(void)
             /* Test input comes from D_PostEvent, independent of desktop keys. */
             continue;
 #endif
+            controllerLastInput=0;G_SetControllerActive(false);
             SDL_Scancode scan = event.key.scancode;
             if (scan < 0 || scan >= SDL_SCANCODE_COUNT)
                 continue;
+            if(event.type==SDL_EVENT_KEY_DOWN&&scan==SDL_SCANCODE_F4){f4Pressed=true;lastF4Input=SDL_GetTicksNS();}
 #ifdef DOOM_RENDER3D
             /* The in-game F4 panel takes the keyboard, key repeat included. */
             if (accel && I_Render3DSettingsOpen() && scan != SDL_SCANCODE_F7)
@@ -239,6 +445,7 @@ void I_StartTic(void)
 #ifdef DOOM_RENDER3D
                         if(accel)I_Render3DFullscreenChanged(fullscreen);
 #endif
+                        SDL_ShowWindow(window);SDL_RaiseWindow(window);
                     }
                 }
                 continue;
@@ -257,11 +464,13 @@ void I_StartTic(void)
                     if (scan == SDL_SCANCODE_F7) I_Render3DScreenshot();
                     else
                     {
+                        fprintf(stderr,"F4 settings input: opening panel.\n");fflush(stderr);
                         capture_mouse(false);
                         for (int i = 0; i < SDL_SCANCODE_COUNT; ++i)
                             if (keys[i]) { post(ev_keyup, keys[i], 0, 0); keys[i] = 0; }
                         buttons = 0; post(ev_mouse, 0, 0, 0);
                         I_Render3DSettings();
+                        fprintf(stderr,"F4 settings input: panel open returned.\n");fflush(stderr);
                     }
                 }
                 continue;
@@ -276,6 +485,8 @@ void I_StartTic(void)
         }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
         {
+            focused=false;
+            releaseGamepadButtons();controllerLastInput=0;G_SetControllerActive(false);
 #ifdef DOOM_RENDER3D
             if(accel)I_Render3DWheelKey(-1);
             if(accel)I_Render3DPeekReset();
@@ -288,6 +499,7 @@ void I_StartTic(void)
         }
         else if (event.type == SDL_EVENT_MOUSE_MOTION && captured)
         {
+            controllerLastInput=0;G_SetControllerActive(false);
 #ifdef DOOM_RENDER3D
             if(accel&&I_Render3DWheelOpen()){I_Render3DWheelMove(event.motion.xrel,event.motion.yrel);continue;}
 #endif
@@ -314,8 +526,12 @@ void I_StartTic(void)
 #endif
         else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
         {
+            controllerLastInput=0;G_SetControllerActive(false);
 #ifdef DOOM_RENDER3D
-            if(accel&&I_Render3DWheelOpen()){buttons=0;post(ev_mouse,0,0,0);continue;}
+            if(accel&&I_Render3DWheelOpen()){
+                if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&event.button.button==SDL_BUTTON_LEFT)I_Render3DWheelKey(0);
+                buttons=0;post(ev_mouse,0,0,0);continue;
+            }
 #endif
             int mask = event.button.button == SDL_BUTTON_LEFT ? 1
                      : event.button.button == SDL_BUTTON_RIGHT ? 2
@@ -325,6 +541,13 @@ void I_StartTic(void)
             post(ev_mouse, buttons, 0, 0);
         }
     }
+    if(closeRequested) {
+        uint64_t now=SDL_GetTicksNS();
+        if(!f4Pressed&&(!lastF4Input||now<lastF4Input||now-lastF4Input>750000000ULL))I_Quit();
+        fprintf(stderr,"SDL close request ignored alongside F4 settings input.\n");
+        lastF4Input=0;
+    }
+    sampleGamepad(focused);
     if (dx)
         post(ev_mouse, buttons, dx * 4, 0);
 }

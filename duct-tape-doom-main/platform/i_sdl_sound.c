@@ -24,6 +24,11 @@
 #include "audio/resample.h"
 #include "audio/treble.h"
 #include "audio/reverb.h"
+#include "audio/hrtf.h"
+#include "audio/room_grid.h"
+#include "audio/room_records.h"
+#include "audio/room_tails.h"
+#include "audio/room_reverbs.h"
 #include "game_profile.h"
 #include "audio/sf2_synth.h"
 #include "audio/sound_options.h"
@@ -54,6 +59,9 @@
 #define DUCK_RELEASE_SECONDS 1.2f
 typedef struct { const byte *data; int length, rate; const float *pcm; int pcm_channels; } sample_t;
 typedef struct {
+    hrtf_voice_t hrtf;
+    int hrtf_started,room_slot;
+    float z;
     sample_t sample;
     double position, step;
     float left, right, send;
@@ -82,7 +90,8 @@ static float treble_amount = 1;
 static int hidden_machinery=1,adjacent_reverb=1;
 void I_SetAtmosphereExtras(int hidden,int adjacent){hidden_machinery=hidden!=0;adjacent_reverb=adjacent!=0;}
 static float next_cutoff = OCCLUSION_OPEN_HZ;
-static float next_x, next_y;
+static float next_x, next_y, next_z;
+static int sound_output=0,traced_tails=1,far_rooms=3;
 static int next_placed, natural_falloff = 1;
 static float reverb_amount = 1;
 /* The listener's room, and the bigger space beyond it (measured on the game
@@ -99,6 +108,28 @@ int I_StartNamedSound(const char *logical,int volume,int separation,int pitch,in
 static int made_impacts = 1, glass_fracture, ambience = 1, footsteps = 1;
 static float ambience_amount = 1, duck = 1;
 
+static void aim_head(mix_channel_t *v) {
+ const mobj_t *ear=players[consoleplayer].mo;
+ float azimuth=0,elevation=0,presence=0;
+ if(ear&&v->placed){float dx=v->x-ear->x/(float)FRACUNIT,dy=v->y-ear->y/(float)FRACUNIT;float distance=hypotf(dx,dy);azimuth=atan2f(dy,dx)-ear->angle*(2*SDL_PI_F/4294967296.0f);elevation=atan2f(v->z-players[consoleplayer].viewz/(float)FRACUNIT,fmaxf(distance,1));presence=fminf(distance/64,1);}
+ if(!v->hrtf_started){Hrtf_Start(&v->hrtf,sound_output-1,azimuth,elevation,presence);v->hrtf_started=1;}else Hrtf_Aim(&v->hrtf,azimuth,elevation,presence);
+}
+void I_SetSpatialSound(int output,int tails,int far) {
+ if(stream)SDL_LockAudioStream(stream);
+ sound_output=SDL_clamp(output,0,2);traced_tails=tails!=0;far_rooms=SDL_clamp(far,0,3);
+ for(int i=0;i<MIX_CHANNELS;++i)channels[i].hrtf_started=0;
+ if(room_reverb)Reverb_SetEars(room_reverb,sound_output!=0);
+ if(beyond_reverb)Reverb_SetEars(beyond_reverb,sound_output!=0);
+ RoomTails_SetEars(sound_output!=0);RoomReverbs_SetEars(sound_output!=0);RoomReverbs_SetCount(far_rooms);
+ if(stream)SDL_UnlockAudioStream(stream);
+ RoomTails_Set(traced_tails);
+}
+void I_LevelEnding(void) {
+ RoomGrid_Stop();RoomTails_Stop();
+ if(stream)SDL_LockAudioStream(stream);
+ RoomReverbs_Clear();RoomTails_Clear();RoomTails_Forget();
+ if(stream)SDL_UnlockAudioStream(stream);
+}
 static unsigned little16(const byte *p) { return p[0] | (unsigned)p[1] << 8; }
 static uint32_t little32(const byte *p)
 {
@@ -162,6 +193,7 @@ static void audio(void *userdata, SDL_AudioStream *output, int additional, int t
         memset(send, 0, (size_t)count * sizeof(float));
         memset(send_beyond, 0, (size_t)count * sizeof(float));
         coupling += (coupling_target - coupling) * (1 - expf(-count / (COUPLING_GLIDE_SECONDS * OUTPUT_RATE)));
+        RoomReverbs_Begin(count);
         for (int c = 0; c < MIX_CHANNELS; ++c)
         {
             mix_channel_t *channel = &channels[c];
@@ -177,6 +209,9 @@ static void audio(void *userdata, SDL_AudioStream *output, int additional, int t
             float send_there = channel->send * (there + coupling * sqrtf(coupling) * (1 - there));
             /* Held samples bring their own sizzle up there instead. */
             int treble = resampling != RESAMPLE_ORIGINAL && treble_amount > 0;
+            float mono[HRTF_BLOCK]={0};
+            float *far_send=RoomReverbs_Send(channel->room_slot);
+            if(far_send)send_here=0;
             for (int i = 0; i < count; ++i)
             {
                 int position = (int)channel->position;
@@ -194,12 +229,14 @@ static void audio(void *userdata, SDL_AudioStream *output, int additional, int t
                 channel->low_right[0]=right+(channel->low_right[0]-right)*keep;
                 channel->low_right[1]=channel->low_right[0]+(channel->low_right[1]-channel->low_right[0])*keep;
                 right=channel->low_right[1];
-                buffer[2*i] += value * channel->left;
-                buffer[2*i+1] += right * channel->right;
+                if(sound_output)mono[i]=(value+right)*.5f*SDL_max(channel->left,channel->right);
+                else {buffer[2*i] += value * channel->left;buffer[2*i+1] += right * channel->right;}
+                if(far_send)far_send[i]+=(value+right)*.5f*channel->send;
                 send[i] += (value+right)*.5f * send_here;
                 send_beyond[i] += (value+right)*.5f * send_there;
                 channel->position += channel->step;
             }
+            if(sound_output)Hrtf_Process(&channel->hrtf,mono,buffer,count);
         }
         /* Ambience ducks under what the effects play, then fades back. */
         float peak = 0;
@@ -210,6 +247,9 @@ static void audio(void *userdata, SDL_AudioStream *output, int additional, int t
         if (acoustics && room_reverb && beyond_reverb)
         {
             Reverb_Process(room_reverb, send, buffer, count, reverb_amount);
+            RoomTails_Process(send,buffer,count,reverb_amount);
+            RoomReverbs_Mix(buffer,count,reverb_amount);
+            RoomTails_ProcessBeyond(send_beyond,buffer,count,reverb_amount*sqrtf(coupling));
             /* The space beyond is only heard through its opening. */
             Reverb_Process(beyond_reverb, send_beyond, buffer, count, reverb_amount * sqrtf(coupling));
         }
@@ -283,6 +323,7 @@ void I_InitSound(void)
     MadeBank_Build();
     room_reverb = Reverb_New(OUTPUT_RATE);
     beyond_reverb = Reverb_New(OUTPUT_RATE);
+    RoomTails_Init(OUTPUT_RATE);RoomReverbs_Init(OUTPUT_RATE);
     Resample_Init();
     stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio, NULL);
     if (!stream) { fprintf(stderr, "Audio unavailable: %s\n", SDL_GetError()); return; }
@@ -292,6 +333,7 @@ void I_InitSound(void)
 }
 void I_ShutdownSound(void)
 {
+    I_LevelEnding();
     Game_TraceShots(NULL);
     SDL_DestroyAudioStream(stream); stream = NULL;
     memset(channels,0,sizeof(channels));S_WeaponSound=NULL;ModSounds_Clear();
@@ -308,6 +350,8 @@ void I_UpdateSound(void)
     if (!stream) return;
     if (gametic != ambient)
     {
+        if(sound_output){SDL_LockAudioStream(stream);for(int c=0;c<MIX_CHANNELS;++c)if(channels[c].handle)aim_head(&channels[c]);SDL_UnlockAudioStream(stream);}
+        if(gamestate==GS_LEVEL){RoomRecords_Follow();RoomTails_Follow();}
         ambient = gametic;
         ambience_voice_t voices[AMBIENT_KINDS][AMBIENCE_LAYERS];
         ambience_voice_t computer_body;
@@ -338,6 +382,13 @@ void I_UpdateSound(void)
     if(adjacent_reverb)Beyond_Measure(&room, &outline, listener ? listener->angle * (2 * SDL_PI_F / 4294967296.0f) : 0, &beyond);
     else memset(&beyond,0,sizeof(beyond));
     SDL_LockAudioStream(stream);
+    float facing=listener?listener->angle*(2*SDL_PI_F/4294967296.0f):0;
+    if(traced_tails&&listener&&gamestate==GS_LEVEL&&RoomTails_Listen(RoomRecords_KeyAt(listener->x/(float)FRACUNIT,listener->y/(float)FRACUNIT),facing)){room.late=0;room.tunnel=room.flutter=0;}
+    else RoomTails_Listen(-1,facing);
+    int beyond_key=beyond.coupling>0?RoomRecords_KeyAt(beyond.outline.x,beyond.outline.y):-1;
+    if(RoomTails_Beyond(beyond_key,128)){beyond.room.late=0;beyond.room.tunnel=beyond.room.flutter=0;}
+    RoomReverbs_Expire();
+    for(int c=0;c<MIX_CHANNELS;++c){mix_channel_t *v=&channels[c];if(!v->handle)continue;if(sound_output)aim_head(v);v->room_slot=-1;if(v->placed&&far_rooms&&listener){int key=RoomRecords_KeyAt(v->x,v->y),own=RoomRecords_KeyAt(listener->x/(float)FRACUNIT,listener->y/(float)FRACUNIT);const room_record_t *record=RoomRecords_Get(key);if(key!=own&&key!=beyond_key&&record){v->room_slot=RoomReverbs_Claim(key,record);if(v->room_slot>=0){float gain,cutoff,x,y;RoomReverbs_Path(record,&gain,&cutoff,&x,&y);float dx=x-listener->x/(float)FRACUNIT,dy=y-listener->y/(float)FRACUNIT;float angle=atan2f(dy,dx)-facing;int pan=(int)(128-96*sinf(angle));RoomReverbs_SetPath(v->room_slot,gain,cutoff,pan);}}}}
     if (room_reverb) Reverb_SetRoom(room_reverb, &room);
     if (beyond_reverb) Reverb_SetRoom(beyond_reverb, &beyond.room);
     coupling_target = beyond.coupling;
@@ -375,7 +426,7 @@ void I_SoundAt(int handle, fixed_t x, fixed_t y, fixed_t z)
     if (!handle)
     {
         next_cutoff = Occlusion_Cutoff(x, y, z, muffle_walls, muffle_distance);
-        next_x = x / (float)FRACUNIT; next_y = y / (float)FRACUNIT; next_placed = 1;
+        next_x = x / (float)FRACUNIT; next_y = y / (float)FRACUNIT; next_z=z/(float)FRACUNIT; next_placed = 1;
         next_beyond = Beyond_Share(&beyond, next_x, next_y);
         return;
     }
@@ -384,7 +435,7 @@ void I_SoundAt(int handle, fixed_t x, fixed_t y, fixed_t z)
     mix_channel_t *channel = find(handle);
     if (channel && channel->placed)
     {
-        channel->x = fx; channel->y = fy;
+        channel->x = fx; channel->y = fy;channel->z=z/(float)FRACUNIT;
         float volume = snd_SfxVolume * distance_gain(listener_distance(fx, fy) / channel->reach);
         if (falls_off()) gains(channel, volume, channel->separation, channel->pitch);
     }
@@ -425,11 +476,12 @@ static int start_sample(sample_t sample, float volume, int separation, int pitch
     channel->low_right[0]=channel->low_right[1]=0;
     Treble_Reset(&channel->treble);
     channel->measured = gametic;
-    channel->placed = 0;
+    channel->placed = 0;channel->room_slot=-1;channel->hrtf_started=0;
     channel->reach = 1;
     channel->send_scale = send_scale;
     if (next_handle == INT_MAX) next_handle = 1;
     channel->handle = next_handle++;
+    if(sound_output)aim_head(channel);
     gains(channel, volume, separation, pitch);
     int handle = channel->handle;
     SDL_UnlockAudioStream(stream);
@@ -447,7 +499,7 @@ int I_StartSound(int id,int volume,int separation,int pitch,int priority)
     int handle = start_sample(samples[id], level, separation, pitch, cutoff, placed ? there : 0, 1, 1, 0, 0);
     SDL_LockAudioStream(stream);
     mix_channel_t *channel = find(handle);
-    if (channel) { channel->placed = placed; channel->x = x; channel->y = y; channel->reach = reach; }
+    if (channel) { channel->placed = placed; channel->z=next_z; channel->x = x; channel->y = y; channel->reach = reach; }
     SDL_UnlockAudioStream(stream);
     return handle;
 }
@@ -535,8 +587,12 @@ static void play_through(const made_sample_t *sample, float x, float y, float z,
     int separation = 128 - (int)(96 * sinf(angle) * SDL_min(distance / 64, 1.0f));
     float cutoff = SDL_min(most, Occlusion_Cutoff((fixed_t)(x * FRACUNIT), (fixed_t)(y * FRACUNIT), (fixed_t)(z * FRACUNIT),
                                                   muffle_walls, muffle_distance));
-    start_sample((sample_t){ sample->data, sample->length, sample->rate }, volume, separation, 128, cutoff,
+    int handle=start_sample((sample_t){ sample->data, sample->length, sample->rate }, volume, separation, 128, cutoff,
                  Beyond_Share(&beyond, x, y), send_scale, 1, 0, 0);
+    SDL_LockAudioStream(stream);
+    mix_channel_t *channel=find(handle);
+    if(channel){channel->placed=1;channel->x=x;channel->y=y;channel->z=z;channel->reach=reach;if(sound_output)aim_head(channel);}
+    SDL_UnlockAudioStream(stream);
 }
 
 static void play_at(const made_sample_t *sample, float x, float y, float z, float level, float reach)
@@ -572,7 +628,7 @@ void I_MadeSound(int kind, float x, float y, float z)
     play_kind(kind, x, y, z, level, breaking ? 2.0f : 1.0f, 0);
 }
 void I_AmbienceSilence(float x, float y, float z, float radius) { Ambience_Silence(x, y, z, radius); }
-void I_AmbienceGlaze(int line, int whole) { Ambience_Glaze(line, whole); }
+void I_AmbienceGlaze(int line, int whole) { Ambience_Glaze(line, whole);RoomRecords_Glass(line);RoomTails_Glass(line,whole); }
 void I_AmbienceShowGlass(int shown) { Ambience_ShowGlass(shown); }
 void I_AmbienceRain(float amount) { Ambience_Rain(amount); }
 void I_SetMadeSounds(int impacts, int glass, int ambient, float amount, int steps)

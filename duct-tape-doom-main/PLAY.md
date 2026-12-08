@@ -28,6 +28,18 @@ Maps for Boom, MBF21, GZDoom or other extended engines are not supported.
 Press **Esc**, choose **New Game**, choose an episode, then choose a difficulty.
 Use the arrow keys and Return to select menu items.
 
+## Xbox-compatible controllers
+
+SDL detects Xbox controllers automatically. The left stick moves and strafes;
+the right stick turns and, when **Mouse look** is enabled in F4, looks up and
+down. Right trigger fires, A uses switches and doors, and B or right bumper
+runs. Hold Y for the weapon wheel, press Back for the PDA, press X for the
+automap, and click the left stick to toggle the flashlight. The D-pad navigates
+menus. **Controller auto aim** in F4 under Controls gently tracks the nearest
+visible monster in front while fire is held. Mouse and keyboard can be mixed
+with controller input at any time. Controller buttons can be reassigned in the
+same F4 Controls section.
+
 | Action | Control |
 | --- | --- |
 | Move forward/back | W / S |

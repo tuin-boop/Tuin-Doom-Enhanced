@@ -103,6 +103,8 @@ extern boolean freeaim;
 // With freeaim: a shot autoaims at a monster in front as in vanilla, and
 // follows tourpitch only with none.
 extern boolean classicaim;
+extern boolean controlleractive;
+extern boolean controlleraimassist;
 // The next P_LineAttack is such a shot: it starts at the eye and also stops
 // on floors and ceilings. P_LineAttack clears it.
 extern void (*P_ShotTraced)(mobj_t *shooter,mobj_t *hit,fixed_t x1,fixed_t y1,fixed_t z1,fixed_t x2,fixed_t y2,fixed_t z2);

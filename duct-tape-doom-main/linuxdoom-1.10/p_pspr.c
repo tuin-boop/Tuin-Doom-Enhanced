@@ -662,7 +662,8 @@ void P_BulletSlope (mobj_t*	mo)
     boolean look = mo->player && (lan_session ? lan_pitch[mo->player-players]!=32767 : freeaim && !demoplayback && !demorecording && !netgame);
     double shotpitch=lan_session&&mo->player?lan_pitch[mo->player-players]/10000.0:tourpitch;
 
-    bulletfree = look && (lan_session || !classicaim);
+    bulletfree = look && (lan_session ? !(mo->player==&players[consoleplayer] && controlleractive && controlleraimassist)
+                                      : !(classicaim || (mo->player==&players[consoleplayer] && controlleractive && controlleraimassist)));
     if (bulletfree)
     {
 	bulletslope = (fixed_t)(tan (shotpitch)*FRACUNIT);

@@ -323,6 +323,16 @@ done:
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    /* Xbox controllers use XInput directly. Broad HID/DirectInput discovery
+     * can block startup on unrelated devices attached to the computer. */
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "0");
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         fprintf(stderr, "Could not initialize SDL: %s\n", SDL_GetError());

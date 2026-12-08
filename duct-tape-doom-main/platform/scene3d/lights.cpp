@@ -241,6 +241,7 @@ std::array<float,3> torchColor() {
     return glow;
 }
 void collectFlashes(float fraction,const Uniforms &camera) {
+    roomPulseBegin();
     updateBlockerCache();
     flashes={};lightBlockers.clear();fogOnly={};lightKind=I_RENDER3D_LIGHT_FLASHLIGHT;
     // A carried torch (Game_Torch): a flame held low at the left hand,
@@ -318,7 +319,7 @@ void collectFlashes(float fraction,const Uniforms &camera) {
     lightKind=I_RENDER3D_LIGHT_SHOT;
     for(const auto &p:flashPulses) {
         float strength=p.strength*doom_flash_fade(leveltime-p.tic,fraction);
-        if(strength>0) appendLight(p.x,p.y,p.z,p.radius,strength,p.color,p.source,0.75f);
+        if(strength>0) {appendLight(p.x,p.y,p.z,p.radius,strength,p.color,p.source,0.75f);roomPulseAdd(p.x,p.y,p.radius,strength);}
     }
     // Live WAD missile objects supply continuous light, including their bright
     // impact frames. Keep the nearest eight so rapid fire has a bounded cost.
@@ -604,11 +605,36 @@ void buildLightWords() {
         bool valid=false,sliced=false;float cost=0;
     };
     static std::array<Packed,maxLights> packed;
+    std::array<std::vector<LightBlocker>,maxLights> silhouettes;
+    if(settings.monsterLightBlocks) {
+      // Limit moving silhouette masks to the nearest two live lights and the
+      // flashlight. Static lighting retains the fork's existing shadows.
+      std::vector<unsigned> candidates;
+      for(unsigned i=0;i<flashes.count;++i)if(flashes.lights[i].baked==0)candidates.push_back(i);
+      std::sort(candidates.begin(),candidates.end(),[](unsigned a,unsigned b){const auto &x=flashes.lights[a],&y=flashes.lights[b];auto eye=players[consoleplayer].mo;float ex=eye?units(eye->x):0,ey=eye?units(eye->y):0;return std::hypot(x.position[0]-ex,x.position[1]-ey)<std::hypot(y.position[0]-ex,y.position[1]-ey);});
+      if(candidates.size()>3)candidates.resize(3);
+      for(unsigned i:candidates){const Flash &light=flashes.lights[i];int casters=0;
+        for(thinker_t *t=thinkercap.next;t!=&thinkercap&&casters<24;t=t->next){if(!Game_ThinkerIsMobj(t))continue;const mobj_t *m=(mobj_t*)t;if(m->health<=0||m->player||!(m->info->flags&MF_COUNTKILL)||m==lightSources[i]||m->sprite<0||m->sprite>=numsprites)continue;
+          float x=units(m->x),y=units(m->y),z=units(m->z),dx=x-light.position[0],dy=y-light.position[1],distance=std::hypot(dx,dy);if(distance<8||distance>std::min(light.position[3],640.f))continue;
+          const auto &sprite=sprites[m->sprite];int frame=m->frame&FF_FRAMEMASK;if(frame>=sprite.numframes)continue;const auto &sf=sprite.spriteframes[frame];unsigned rotation=sf.rotate?((angle_t)((int64_t)(std::atan2(dy,dx)*(4294967296.0/(2*doomPi))))-m->angle+(unsigned)(ANG45/2)*9)>>29:0;
+          const Image &image=lumpImage(firstspritelump+sf.lump[rotation],false);if(image.pixels.size()<size_t(image.width)*image.height*2)continue;++casters;
+          float nx=-dy/distance,ny=dx/distance;
+          for(int row=0;row<image.height;row+=4){int bottom=std::min(row+4,image.height),left=image.width,right=0;for(int v=row;v<bottom;++v)for(int u=0;u<image.width;++u)if(image.pixels[2*(v*image.width+u)+1]){left=std::min(left,u);right=std::max(right,u+1);}if(left>=right)continue;
+            if(sf.flip[rotation]){int a=image.width-right;right=image.width-left;left=a;}
+            float a=left-image.width*.5f,b=right-image.width*.5f,top=z+units(m->height);
+            silhouettes[i].push_back({{x+nx*a,y+ny*a,x+nx*b,y+ny*b},{top-bottom,top-row,-1,0}});
+          }
+        }
+      }
+    }
+    if(M_CheckParm((char*)"-verifylightmasks")&&gametic%35==0){size_t masks=0;for(const auto &v:silhouettes)masks+=v.size();fprintf(stderr,"Live light silhouette masks: %zu slabs.\n",masks);}
     auto pack=[&](int i,bool force=false) {
         thread_local std::vector<uint16_t> indices(65535);
         auto &result=packed[i];auto &words=result.words;
-        const Flash &f=flashes.lights[i];
+        Flash f=flashes.lights[i];
+        std::vector<LightBlocker> combined;
         const LightBlocker *own=lightBlockers.data()+f.first;
+        if(!silhouettes[i].empty()){combined.assign(own,own+f.count);combined.insert(combined.end(),silhouettes[i].begin(),silhouettes[i].end());own=combined.data();f.count=(unsigned)combined.size();}
         // Slice construction depends only on light position/radius/cone and
         // the ordered blocker geometry, never color, flicker or GPU offsets.
         std::array<float,8> shape;
@@ -647,6 +673,7 @@ void buildLightWords() {
     gpuFlashes=flashes;lightWords.clear();
     for(unsigned i=0;i<flashes.count;++i) {
         const auto &result=packed[i];
+        gpuFlashes.lights[i].count=(unsigned)result.blockers.size();
         gpuFlashes.lights[i].first=(uint32_t)lightWords.size()|(result.sliced?0x80000000u:0);
         lightWords.insert(lightWords.end(),result.words.begin(),result.words.end());
         lightSliceCost[i]=result.cost;

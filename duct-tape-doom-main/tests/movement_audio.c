@@ -94,6 +94,10 @@ sf2_bank_t *MixerMusic_UseBank(sf2_bank_t *new_bank) { (void)new_bank; return NU
 sf2_bank_t *SF2_Open(const char *path, int rate, int voices) { (void)path; (void)rate; (void)voices; return NULL; }
 void SF2_Close(sf2_bank_t *old_bank) { (void)old_bank; }
 
+/* This fixture exercises speaker movement routing with synthetic acoustics.
+   No traced room data or headphone filters are available in this test. */
+#include "spatial_audio_fixture.inc"
+
 static int near(float a, float b) { return fabsf(a - b) < 1e-6f; }
 static void reset_channels(void)
 {

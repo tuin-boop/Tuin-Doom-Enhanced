@@ -1,6 +1,7 @@
 /* The SDL_gpu device: creation and shutdown, samplers, the fixed textures,
    texture uploads, and the texture hooks the scene builds with (scene3d.h). */
 #include "internal.h"
+#include "../gpu_compute.h"
 
 namespace gpu3d {
 SDL_GPUDevice *device;
@@ -59,6 +60,12 @@ static SDL_GPUSampler *sampler(SDL_GPUFilter filter,SDL_GPUSamplerAddressMode ad
 
 using namespace gpu3d;
 GpuTexture::~GpuTexture() {if(texture&&device)SDL_ReleaseGPUTexture(device,texture);}
+GpuTextureRef gpuCreateVolume(GpuFormat format,int w,int h,int d,const void *pixels) {
+ auto f=format==GpuFormat::RG8?SDL_GPU_TEXTUREFORMAT_R8G8_UNORM:SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+ int b=format==GpuFormat::RG8?2:4;
+ auto t=createTexture(f,w,h,SDL_GPU_TEXTUREUSAGE_SAMPLER,SDL_GPU_SAMPLECOUNT_1,SDL_GPU_TEXTURETYPE_3D,d);
+ if(!t)return nullptr;upload(t,w,h,d,pixels,w*h*d*b,w);return GpuTextureRef(new GpuTexture{t});
+}
 GpuTextureRef gpuCreateTexture(GpuFormat format,int w,int h,const void *pixels,int bytesPerRow,int levels) {
     SDL_GPUTextureFormat textureFormat=format==GpuFormat::R8?SDL_GPU_TEXTUREFORMAT_R8_UNORM:format==GpuFormat::RG8?SDL_GPU_TEXTUREFORMAT_R8G8_UNORM:
         format==GpuFormat::RGBA8?SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM;
@@ -208,7 +215,7 @@ int I_Render3DInit(SDL_Window *window) {
     return 1;
 }
 void I_Render3DShutdown(void) {
-    if(device)SDL_WaitForGPUIdle(device);
+    if(device){SDL_WaitForGPUIdle(device);gpucompute::shutdown();}
     sceneShutdown();
     flushUploads();
     releaseTargets();releaseReflection();width=height=0;

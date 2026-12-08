@@ -17,6 +17,10 @@ The Windows launcher includes the engine and the supplied FluidWeapons, FluidWea
 
 ## Latest update
 
+The December 8 update adds **detailed Doom 1/2 skies**, steadier cloud motion and smoother sky gradients; **doorway lighting, room-wide flashes and monster light blocking**; **map-traced room reverberation and optional headphone spatial audio**; and **Xbox controller support** with configurable buttons, sensitivity, controller-only aim assistance and stick-based weapon selection. CPU light baking remains the default; optional GPU baking covers sunlight, sky light and ambient occlusion.
+
+**Finish outdoor walls** is a **highly experimental visual option**, **off by default**, under **F4 > Atmosphere > Air**. Enabling it requires confirmation, with **No** selected initially. It can extend nearby wall textures around exposed building corners without changing collision or shooting, but may produce incorrect walls or clipping on some maps. [Full December release notes](docs/changes/RELEASE-2026-12-08-SKIES-AUDIO.md).
+
 The November 10 update adds the **Field PDA** for discovered monsters, weapons and items, plus optional compact green discovery cards. Open the PDA with **P** or the separate button to the right of the weapon wheel. Discovery cards remain off by default. [PDA and discovery update notes](docs/changes/RELEASE-2026-11-10-PDA.md).
 
 The previous update keeps **voxel meshes resident on the GPU**, reducing repeated CPU work and geometry uploads while retaining full model detail, lighting and glowing eyes. It also fixes the chainsaw starter animation showing an extra hand. [GPU voxel update notes](docs/changes/RELEASE-2026-11-01-GPU-VOXELS.md).

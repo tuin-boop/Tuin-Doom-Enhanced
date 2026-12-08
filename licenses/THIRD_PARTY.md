@@ -13,6 +13,7 @@ comes from elsewhere, and its license.
 | [TinySoundFont](https://github.com/schellingb/TinySoundFont), Bernhard Schelling | downloaded by `CMakeLists.txt`, linked into the program | MIT |
 | [GeneralUser GS](https://schristiancollins.com/generaluser.php) 2.0.3, S. Christian Collins | SoundFont downloaded by `CMakeLists.txt`, shipped in `soundfonts/` | its own license, allowing use in software ([`soundfonts/GeneralUser-GS-LICENSE.txt`](https://github.com/mrbumpy409/GeneralUser-GS/blob/main/documentation/LICENSE.txt)) |
 | [Freedoom](https://freedoom.github.io/) 0.13.0 | game data in the downloads only, not in this repository | BSD 3-Clause |
+| SADIE II measured HRTFs, University of York | `platform/audio/hrtf_kemar.inc`, `platform/audio/hrtf_ku100.inc`; resampled filters adapted from DERP | [Apache License 2.0](APACHE-2.0.txt), with [dataset attribution](SADIE-II-NOTICE.txt) |
 
 **DOOM source.** id Software released the Linux DOOM source under the GPL on
 3 October 1999, "either version 2 of the License, or (at your option) any

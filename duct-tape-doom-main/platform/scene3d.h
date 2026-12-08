@@ -49,8 +49,8 @@ struct Vertex { float x,y,z,u,v,light; unsigned mode; float red=0,green=0,blue=0
 // fx: exposure, sky light tint; fx2: render-target pixels per Doom pixel,
 // sky light level (0: off); texFilter: sharp bilinear edge softness in texels, palette mipmaps (0: off);
 // flicker: the current light of the baked flicker groups, group 0 steady.
-struct Uniforms { float eye[4],right[4],forward[4],up[4],projection[4],effects[4],materials[4],flashlightTint[4],fog[4],map[4],water[4],sun[4],bake[4],fx[4],fx2[4],texFilter[4],outdoor[4],haze[4],mood[4],weather[4],style[4],flicker[4][4]; };
-static_assert(sizeof(Vertex)==64&&sizeof(Uniforms)==400,"Shader buffer layout");
+struct Uniforms { float eye[4],right[4],forward[4],up[4],projection[4],effects[4],materials[4],flashlightTint[4],fog[4],map[4],water[4],sun[4],bake[4],fx[4],fx2[4],texFilter[4],outdoor[4],haze[4],mood[4],weather[4],style[4],flicker[4][4],skyLayers[4],skyShape[4],skyExtent[4],skyWind[4],skyCloud[4],skyState[4],fallColor[4],settleColor[4],weatherTint[4]; };
+static_assert(sizeof(Vertex)==64&&sizeof(Uniforms)==544,"Shader buffer layout");
 using Flash=doom_flash_t;
 // 63 lights keep the FlashSet uniform block under 4 KB and fit the 64-bit light masks.
 constexpr unsigned maxLights=63;
@@ -61,11 +61,19 @@ struct FogLights { unsigned count=0,indices[4]={},padding[3]={}; };
 static_assert(sizeof(FogLights)==32,"Fog shader layout");
 bool voxelDetected();
 struct Settings {
+    int skyLayers=1;
+    int outdoorWallFinish=0;
+    int monsterLightBlocks=1,flashRooms=1,gpuBakes=0,doorwayLight=1,soundOutput=0,roomTails=1,farRooms=3;
     int nearMissSounds=1;
     int fullscreen=0;
     int hudStyle=0,hudFace=1,hudLayout=0;
     float hudScale=100;
     int accelerated=1, widescreen=1, crosshair=1, look=1, retro=0, fps=1, scale=100;
+    int controllerAimAssist=1;
+    float controllerSensitivity=100;
+    int controllerFireButton=-1; // -1 uses the right trigger axis.
+    int controllerUseButton=0,controllerRunButton=1,controllerWheelButton=3;
+    int controllerPdaButton=4,controllerMapButton=2,controllerFlashlightButton=7;
     int invertLook=0; // Mouse look: moving the mouse forward tilts the view down.
     int classicAim=0; // With mouse look: bullets autoaim at a monster in front as in DOOM, following the view only with none.
     int quickConfirm=1; // Quicksave and quickload ask before overwriting or loading.
@@ -348,7 +356,5 @@ bool renderCheckDue();
 void saveScreenshot(const void *bgra,int width,int height,int stride);
 void updateTitle(int width,int height,const char *renderer);
 } // namespace doom3d
+GpuTextureRef gpuCreateVolume(GpuFormat,int,int,int,const void*); namespace doom3d { const GpuTextureRef &skyLayersImage(); const GpuTextureRef &skyLayerLight(); const GpuTextureRef &skyCloudField(); const GpuTextureRef &skyCloudNoise(); }
 #endif
-
-
-

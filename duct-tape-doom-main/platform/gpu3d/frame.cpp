@@ -103,9 +103,12 @@ std::vector<Vertex> panelQuad(Uint32 drawableWidth,Uint32 drawableHeight,float o
 }
 // Draws the settings panel into image and places it over the drawable.
 static void layoutSettingsPanel(Uint32 drawableWidth,Uint32 drawableHeight,std::vector<unsigned> &image) {
+    static bool logged=false;
+    if(!logged){fprintf(stderr,"F4 settings: starting panel draw.\n");fflush(stderr);}
     image.assign((size_t)DOOM_SETTINGS_WIDTH*DOOM_SETTINGS_HEIGHT,0);
     I_Render3DSettingsDraw(image.data());
     settingsQuad=panelQuad(drawableWidth,drawableHeight,settingsOrigin,settingsScale);
+    if(!logged){fprintf(stderr,"F4 settings: panel draw ready.\n");fflush(stderr);logged=true;}
 }
 // Mirrors and probes draw the whole map from elsewhere; a depth prepass of
 // the opaque batches first, as in the main view, lets each pixel shade once.
@@ -540,27 +543,41 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     }
     for(const auto &draw:weapons)transient.push_back(&draw.vertices);
     std::vector<unsigned> settingsImage;settingsQuad.clear();
-    if(I_Render3DSettingsOpen()) {layoutSettingsPanel(drawableWidth,drawableHeight,settingsImage);transient.push_back(&settingsQuad);}
+    const bool settingsOpen=I_Render3DSettingsOpen();
+    static uint64_t settingsGpuTraceAt=0;
+    const uint64_t settingsGpuTraceNow=SDL_GetTicksNS();
+    const bool traceSettingsGpu=settingsOpen&&(!settingsGpuTraceAt||settingsGpuTraceNow-settingsGpuTraceAt>=5000000000ULL);
+    if(traceSettingsGpu)settingsGpuTraceAt=settingsGpuTraceNow;
+    if(settingsOpen) {layoutSettingsPanel(drawableWidth,drawableHeight,settingsImage);transient.push_back(&settingsQuad);}
     // Profiling: the scene goes in a command buffer of its own, timed by a
     // fence. The swapchain's may wait for the compositor, which in a window
     // keeps the display's rate even without vsync.
     SDL_GPUCommandBuffer *render=profile.enabled?SDL_AcquireGPUCommandBuffer(device):command;
     if(!render) I_Error((char*)"GPU command buffer: %s",SDL_GetError());
     uploadFrame(render,transient,sectorInfo(),palette,overlay,settingsImage);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: upload complete.\n");fflush(stderr);}
     stage(2);
     drawMonsterScan(render);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: monster scan complete.\n");fflush(stderr);}
     drawReflection(render,view,camera);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: reflections complete.\n");fflush(stderr);}
     captureGlassProbes(render,camera);
     glassReflected=drawGlassReflection(render,view,camera);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: glass complete.\n");fflush(stderr);}
     if((drawMist||r_photoactive)&&msaa)drawMistDepth(render,view,camera);
     drawMainView(render,view,camera,drawMist,msaa,weapons,hud,cross);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: main view complete.\n");fflush(stderr);}
     if(camera.materials[1]>0)drawBloom(render,view,camera,weapons);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: bloom complete.\n");fflush(stderr);}
     stage(3);
     if(render!=command)submitProfiled(render,frameStart);
     if(swapchain)present(command,swapchain,view);
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: presentation recorded.\n");fflush(stderr);}
     flushUploads();
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: uploads flushed.\n");fflush(stderr);}
     if(screenshotPending||renderCheckDue()) {screenshotPending=false;capture(command,view,(int)drawableWidth,(int)drawableHeight);}
     else if(!SDL_SubmitGPUCommandBuffer(command)) I_Error((char*)"GPU rendering failed: %s",SDL_GetError());
+    if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: command submitted.\n");fflush(stderr);}
     char renderer[64];snprintf(renderer,sizeof(renderer),"%s 3D",SDL_GetGPUDeviceDriver(device));
     if(renderer[0])renderer[0]=(char)toupper((unsigned char)renderer[0]);
     updateTitle(w,h,renderer);

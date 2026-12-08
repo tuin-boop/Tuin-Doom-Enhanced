@@ -1,6 +1,8 @@
 /* Indirect light baked at level load: bounce, sky light and occlusion,
    and light flowing between sectors. */
 #include "internal.h"
+#include "gpu_sky_bakes.h"
+#include <mutex>
 
 namespace doom3d {
 int bounceKey=-1;
@@ -309,19 +311,46 @@ void bakeAmbient() {
         return (uint8_t)((std::lround(std::clamp(sky,0.0f,1.0f)*15)<<4)|std::lround(std::clamp(open,0.0f,1.0f)*15));
     };
     static const float up[3]={0,0,1},down[3]={0,0,-1};
+    std::vector<GpuAmbientSample> gpuSamples;std::mutex gpuSampleLock;
+    std::map<std::array<uint32_t,8>,size_t> gpuLookup;
+    auto sampleKey=[](int sector,float x,float y,float z,const float *normal,uint32_t seed){std::array<uint32_t,8> k={};memcpy(&k[0],&x,4);memcpy(&k[1],&y,4);memcpy(&k[2],&z,4);k[3]=(uint32_t)sector;memcpy(&k[4],normal,12);k[7]=seed;return k;};
+    auto collect=[&](int sector,float x,float y,float z,const float *normal,uint32_t seed,std::array<float,2> &out){std::lock_guard<std::mutex> lock(gpuSampleLock);auto key=sampleKey(sector,x,y,z,normal,seed);if(gpuLookup.count(key)==0){gpuLookup[key]=gpuSamples.size();gpuSamples.push_back({x,y,z,sector,{normal[0],normal[1],normal[2]},seed});}out={0,1};};
+    std::vector<std::array<float,2>> gpuValues;
+    if(settings.gpuBakes){
     bakeSpread<2>(std::max(1,(int)std::lround(8/mapCell)),
         [&](int sector,int x,int y,bool ceiling,std::array<float,2> &out) {
             out={0,1};
             int pic=ceiling?sectors[sector].ceilingpic:sectors[sector].floorpic;
             if(pic==skyflatnum)return;
             const BakeSector &s=bakeMap.sectors[sector];
-            gather(sector,mapOrigin[0]+(x+0.5f)*mapCell,mapOrigin[1]+(y+0.5f)*mapCell,ceiling?s.ceiling-1:s.floor+1,
+            collect(sector,mapOrigin[0]+(x+0.5f)*mapCell,mapOrigin[1]+(y+0.5f)*mapCell,ceiling?s.ceiling-1:s.floor+1,
                    ceiling?down:up,(uint32_t)(y*mapWidth+x)*2+ceiling,out);
         },
         [&](size_t cell,bool ceiling,const std::array<float,2> &value) {flatCell(ceiling?ceilingBounce:floorBounce,cell)[3]=pack(value[0],value[1]);},
         [&](const BakeStrip &strip,float x,float y,float z,uint32_t seed,std::array<float,2> &out) {
             const float normal[3]={strip.dy,-strip.dx,0};
-            gather(strip.sector,x,y,z,normal,seed,out);out[0]*=2;
+            collect(strip.sector,x,y,z,normal,seed,out);out[0]*=2;
+        },
+        [&](size_t texel,const std::array<float,2> &value) {wallBakeCells[4*(texel+atlasWidth)+3]=pack(value[0],value[1]);});
+    }
+    bool gpuOk=gpuAmbientBake(gpuSamples,reach,gpuValues);
+    if(gpuOk){for(size_t k=0;k<gpuSamples.size();k+=std::max<size_t>(1,gpuSamples.size()/64)){auto &v=gpuSamples[k];std::array<float,2> cpu;gather(v.sector,v.x,v.y,v.z,v.normal,v.seed,cpu);if(std::abs(cpu[0]-gpuValues[k][0])>.015f||std::abs(cpu[1]-gpuValues[k][1])>.015f){fprintf(stderr,"GPU sky light validation differs; using CPU.\n");gpuOk=false;break;}}}
+    if(gpuOk)fprintf(stderr,"3D sky light: GPU baked %zu samples.\n",gpuSamples.size());
+    auto cpuGather=gather;
+    auto resolve=[&](int sector,float x,float y,float z,const float *normal,uint32_t seed,std::array<float,2> &out){if(gpuOk){auto it=gpuLookup.find(sampleKey(sector,x,y,z,normal,seed));if(it!=gpuLookup.end()){out=gpuValues[it->second];return;}}cpuGather(sector,x,y,z,normal,seed,out);};
+    bakeSpread<2>(std::max(1,(int)std::lround(8/mapCell)),
+        [&](int sector,int x,int y,bool ceiling,std::array<float,2> &out) {
+            out={0,1};
+            int pic=ceiling?sectors[sector].ceilingpic:sectors[sector].floorpic;
+            if(pic==skyflatnum)return;
+            const BakeSector &s=bakeMap.sectors[sector];
+            resolve(sector,mapOrigin[0]+(x+0.5f)*mapCell,mapOrigin[1]+(y+0.5f)*mapCell,ceiling?s.ceiling-1:s.floor+1,
+                   ceiling?down:up,(uint32_t)(y*mapWidth+x)*2+ceiling,out);
+        },
+        [&](size_t cell,bool ceiling,const std::array<float,2> &value) {flatCell(ceiling?ceilingBounce:floorBounce,cell)[3]=pack(value[0],value[1]);},
+        [&](const BakeStrip &strip,float x,float y,float z,uint32_t seed,std::array<float,2> &out) {
+            const float normal[3]={strip.dy,-strip.dx,0};
+            resolve(strip.sector,x,y,z,normal,seed,out);out[0]*=2;
         },
         [&](size_t texel,const std::array<float,2> &value) {wallBakeCells[4*(texel+atlasWidth)+3]=pack(value[0],value[1]);});
     uploadFlatLight();

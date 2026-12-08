@@ -35,6 +35,7 @@ struct Line { const OptionSection *section; Option *option; };
 struct Panel {
     bool open=false,wasPaused=false;
     int aiWarning=0;
+    bool wallWarning=false,wallWarningYes=false;
     bool binding=false;
     Settings draft,defaults; // defaults: as R sets them, for the per-option reset and marks
     std::vector<OptionTab> tabs;
@@ -318,6 +319,10 @@ void changeOption(int direction) {
     if(option.kind==OptionKind::Action){if(direction>0&&option.action)option.action();return;}
     if(option.kind==OptionKind::Key){panel.binding=true;return;}
     if(option.kind==OptionKind::Check){
+        if(option.flag==&panel.draft.outdoorWallFinish&&!*option.flag){
+            panel.wallWarning=true;panel.wallWarningYes=false;
+            S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;
+        }
         *option.flag=!*option.flag;
         if(*option.flag){
             if(option.flag==&panel.draft.advancedTactics)panel.aiWarning=1;
@@ -330,6 +335,12 @@ void changeOption(int direction) {
         *option.flag=option.values[(size_t)(((index+direction)%count+count)%count)];
     } else setSlider(option,*option.number+direction*option.step);
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));
+}
+
+void confirmWallFinish(bool enable) {
+    if(enable)panel.draft.outdoorWallFinish=1;
+    panel.wallWarning=false;panel.wallWarningYes=false;
+    S_StartSound(NULL,Game_MenuSound(enable?GAME_MENU_CHANGE:GAME_MENU_CLOSE));
 }
 
 void closePanel() {
@@ -366,17 +377,21 @@ void drawChangedMark(int row,bool enabled) {
 
 void I_Render3DSettingsMenu(void) {
     if(panel.open)return;
+    fprintf(stderr,"F4 settings: building tabs.\n");fflush(stderr);
     panel.aiWarning=0;
+    panel.wallWarning=false;panel.wallWarningYes=false;
     panel.binding=false;
     panel.draft=settings;
     if(auto *window=SDL_GetKeyboardFocus())panel.draft.fullscreen=(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0;
     panel.defaults=Settings{};fitGame(panel.defaults);
     panel.tabs=optionTabs(panel.draft);
+    fprintf(stderr,"F4 settings: built %zu tabs.\n",panel.tabs.size());fflush(stderr);
     addMapTab();
     addMultiplayerTab();
     selectTab(panel.tab);
     panel.wasPaused=paused;if(!netgame)paused=true;
     panel.open=true;
+    fprintf(stderr,"F4 settings: panel state ready.\n");fflush(stderr);
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_OPEN));
 }
 
@@ -398,6 +413,20 @@ void I_Render3DSettingsKey(int scancode,int shift) {
         if(key)M_LanKey(key);return;
     }
     if(!panel.open)return;
+    if(panel.wallWarning){
+        switch(scancode){
+        case SDL_SCANCODE_Y:confirmWallFinish(true);break;
+        case SDL_SCANCODE_N:case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_F4:case SDL_SCANCODE_F10:
+            confirmWallFinish(false);break;
+        case SDL_SCANCODE_LEFT:case SDL_SCANCODE_RIGHT:case SDL_SCANCODE_TAB:
+        case SDL_SCANCODE_UP:case SDL_SCANCODE_DOWN:
+            panel.wallWarningYes=!panel.wallWarningYes;break;
+        case SDL_SCANCODE_RETURN:case SDL_SCANCODE_KP_ENTER:case SDL_SCANCODE_SPACE:
+            confirmWallFinish(panel.wallWarningYes);break;
+        default:break;
+        }
+        return;
+    }
     if(panel.binding){
         if(scancode==SDL_SCANCODE_ESCAPE){panel.binding=false;return;}
         int code=(scancode==SDL_SCANCODE_DELETE||scancode==SDL_SCANCODE_BACKSPACE)?0:scancode;
@@ -443,6 +472,14 @@ void I_Render3DSettingsClick(int x,int y,int button) {
     }
     if(panel.binding)return;
     if(!panel.open||x<0||y<0||x>=width||y>=height)return;
+    if(panel.wallWarning){
+        if(button==3){confirmWallFinish(false);return;}
+        if(y>=rowY(15)&&y<rowY(16)){
+            if(x>=6*cellWidth&&x<24*cellWidth){panel.wallWarningYes=false;if(button==1)confirmWallFinish(false);}
+            else if(x>=30*cellWidth&&x<54*cellWidth){panel.wallWarningYes=true;if(button==1)confirmWallFinish(true);}
+        }
+        return;
+    }
     if(panel.aiWarning){if(button)panel.aiWarning=0;return;}
     int row=y/cellHeight;
     if(row==helpRow&&button==1) {
@@ -554,6 +591,17 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
         drawText("Warning: this can make the game hard,",6,11,bright);
         drawText("and VERY HARD with pistol starts.",6,12,heading);
         drawText("Press any key or click to continue.",6,15,description);
+    }
+    if(panel.wallWarning){
+        fill(24,128,width-48,160,0xff180c08);
+        drawText("HIGHLY EXPERIMENTAL: OUTDOOR WALLS",6,9,heading);
+        drawText("This visual trick can cause incorrect walls,",6,11,bright);
+        drawText("clipping and other rendering glitches.",6,12,bright);
+        drawText("Are you sure you want to enable it?",6,13,heading);
+        fill((panel.wallWarningYes?30:6)*cellWidth,rowY(15),24*cellWidth,cellHeight,selectionBar);
+        drawText("NO - KEEP OFF",6,15,bright);
+        drawText("YES - ENABLE",30,15,bright);
+        drawText("Y: enable   N / Esc: cancel",6,17,description);
     }
     // The renderer repeats the border texels beyond the image, so they stay plain backdrop.
     fill(0,0,width,1,backdrop);fill(0,height-1,width,1,backdrop);

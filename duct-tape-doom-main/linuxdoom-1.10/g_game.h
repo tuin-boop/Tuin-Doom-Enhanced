@@ -73,6 +73,8 @@ void G_Ticker (void);
 boolean G_Responder (event_t*	ev);
 
 void G_ScreenShot (void);
+void G_SetControllerActive (boolean active);
+void G_SetControllerAxes (int moveX, int moveY, int turnX);
 
 
 #endif

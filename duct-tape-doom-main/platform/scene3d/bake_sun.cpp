@@ -119,6 +119,14 @@ void bakeSun() {
     float sunLength=std::hypot(direction[0],direction[1]),sunX=direction[0]/sunLength,sunY=direction[1]/sunLength;
     sunAzimuth[0]=sunX;sunAzimuth[1]=sunY;
     std::atomic<size_t> lit{0};
+    std::vector<std::array<float,4>> gpuPoints;std::vector<uint8_t*> gpuTargets;std::vector<float> gpuFacing;
+    if(settings.gpuBakes) {
+    for(int y=0;y<mapHeight;++y)for(int x=0;x<mapWidth;++x){size_t i=(size_t)y*mapWidth+x;int sector=seamCells[i].own;if(sector==noSector||sectors[sector].floorpic==skyflatnum)continue;gpuPoints.push_back({mapOrigin[0]+(x+.5f)*mapCell,mapOrigin[1]+(y+.5f)*mapCell,bakeMap.sectors[sector].floor+1,(float)sector});gpuTargets.push_back(&contactCells[4*i+2]);gpuFacing.push_back(1);}
+    for(int n:bakeOrder){const BakeStrip &strip=bakeStrips[n];float length=std::hypot(direction[0],direction[1]),face=std::clamp((strip.dy*direction[0]/length-strip.dx*direction[1]/length)*1.5f,0.f,1.f);forStripTexels(strip,[&](size_t i,float x,float y,float z){gpuPoints.push_back({x,y,z,(float)strip.sector});gpuTargets.push_back(&wallBakeCells[4*i+3]);gpuFacing.push_back(face);});}
+    }
+    std::vector<uint8_t> gpuValues;
+    if(gpuSunBake(gpuPoints,direction,gpuValues)){for(size_t i=0;i<gpuValues.size();++i){*gpuTargets[i]=(uint8_t)std::lround(gpuValues[i]*gpuFacing[i]);if(gpuFacing[i]==1&&gpuValues[i])++lit;}fprintf(stderr,"3D sunlight: GPU baked %zu samples.\n",gpuValues.size());}
+    else {
     parallelFor(mapHeight,[&](int y) {
         for(int x=0;x<mapWidth;++x) {
             size_t i=(size_t)y*mapWidth+x;
@@ -129,6 +137,7 @@ void bakeSun() {
         }
     });
     parallelFor((int)bakeOrder.size(),[&](int n) {sunStrip(bakeMap,bakeStrips[bakeOrder[n]],direction);});
+    }
     contactTexture=gpuCreateTexture(GpuFormat::RGBA8,mapWidth,mapHeight,contactCells.data(),mapWidth*4);
     if(!contactTexture)I_Error((char*)"Could not allocate surface maps");
     uploadWallBake();

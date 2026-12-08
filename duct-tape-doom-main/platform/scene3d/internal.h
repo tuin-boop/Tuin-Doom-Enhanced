@@ -732,5 +732,54 @@ inline float decalLift(float x,float y,const Uniforms &camera) {return 0.15f+std
 // which brings the outdoor light in itself, so flow then skips sky sectors.
 inline int flowInputs() {return bakeThingsKey+(settings.windowLight&&settings.bakedLights?2:0);}
 void fluidFiringSmoke(player_t*,int,float,float,float,float,float);
+// sky_layers.cpp: the sky's layers by distance, baked as the sky texture
+// changes; skyLayersUniforms each frame (camera.skyLayers).
+void skyLayersUniforms(Uniforms &camera);
+void skyLayersShutdown();
+// The sky's towers as sky/depth.glsl builds them, in near-ring radii: at
+// skyShrink of the painted height, on a floor skyFloorDrop under the
+// reference eye, their feet reaching out skyFootReach of their height, the
+// far ring skyFarRing out.
+constexpr float skyFloorDrop=0.12f,skyFootReach=0.6f,skyFarRing=2.6f;
+// The layers texture's rows under the painting: eight of settings, then the
+// rock's limits (sky_rock_limit.cpp). sky/clouds.glsl's layerRows is the same.
+constexpr int skyRockLevels=12,skyLayerRows=8+skyRockLevels;
+extern float skyShrink;   // 0.9, less where a painting's cliffs would loom (sky_profiles.cpp)
+// Where the sky's painting stands: its row fraction v shows at rise
+// (skyRowHorizon-v)/skyRowScale. The top edge stays put, so the scale follows the
+// horizon; a tall painting with its ground along the bottom (2025 Heretic)
+// takes a lower horizon to get that ground above it (sky_profiles.cpp).
+extern float skyRowHorizon,skyRowScale;
+// How far down the painting is sky (0 all of it), where ground fills its foot.
+extern int skyPaintRows;
+// What sky_light.cpp lights: the layers texture's bytes as uploaded, the
+// normals read from the painted shading (RG near, BA far), whether there is
+// a far ring, the rings' tallest tops (each in its own radii); serial
+// changes with every bake.
+struct SkyPaint { int w=0,h=0; std::vector<byte> texels,normals; bool far=false; float maxTop[2]={}; unsigned serial=0; };
+const SkyPaint &skyPaint();
+// sky_rock_limit.cpp: how high the rock can reach, into paint's limit rows.
+// city: its boxes, not towers; far: there is a far ring (paint.far is what
+// sky_light.cpp lights, which leaves the city's out).
+void skyRockLimits(SkyPaint &paint,bool city,bool far);
+// sky_sun_block.cpp: how much of the sun's disc the mountains leave the eye,
+// 0 behind them to 1 clear, for what the sun casts through the air (god rays,
+// sunbeams, the dust in them). Kept by skySunUpdate each frame.
+extern float skySunClear;
+void skySunUpdate(const Uniforms &camera,const SkyPaint &paint,bool towers);
+// sky_light.cpp: the towers' light baked per texel for the sun as it stands
+// (skyLayerLight in scene3d.h); skyLightUpdate re-bakes when either changed.
+void skyLightUpdate();
+void skyLightShutdown();
+// sky_city.cpp: whether the level's sky is a painted city (Doom 2's
+// burning skyline), whose own weather is a firestorm (weather.cpp's falling).
+bool skyIsCity();
+constexpr float marsShine=0.75f;  // Phobos: Mars-shine, of the sky light it stands in for
+
+
+void windHeading(float &x,float &y); float windAmount();
+void addDoorwayLights(std::vector<BakeLight>&,std::vector<int>&,int);
+bool gpuSunBake(const std::vector<std::array<float,4>>&,const float*,std::vector<uint8_t>&);
+void roomPulseBegin();void roomPulseAdd(float,float,float,float);float roomPulse(const sector_t*,float);void roomPulseShutdown();
 } // namespace doom3d
 #endif

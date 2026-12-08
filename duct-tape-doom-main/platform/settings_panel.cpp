@@ -364,6 +364,12 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("sun_scatter","Sunbeam scattering",&s.sunScatter,
                     "Sunbeams glow brighter when you look toward the sun through them and fainter from behind, as dust scatters light onward.",
                     [](const Settings &d){return d.sun!=0&&d.sunShafts!=0;}),
+                check("monster_light_blocks","Monsters block live lights",&s.monsterLightBlocks,"Monster silhouettes block individual nearby live lights and the flashlight."),
+                check("flash_rooms","Flashes light the room",&s.flashRooms,"Gunfire and explosions briefly brighten the room where they happen."),
+                check("gpu_bakes","GPU light baking",&s.gpuBakes,"Bake sunlight, sky light and ambient occlusion on the graphics card; CPU fallback when unavailable."),
+                check("doorway_light","Light through doorways",&s.doorwayLight,"Light from brighter rooms spills through their doorways."),
+                check("sky_layers","Detailed skies",&s.skyLayers,"Upstream sky clouds, mountains, cities and hell scenery, built from the map's sky artwork."),
+                check("outdoor_wall_finish","Finish outdoor walls (experimental)",&s.outdoorWallFinish,"Highly experimental. May cause incorrect walls, clipping and rendering glitches. Off by default; enabling requires confirmation. Visual only."),
                 check("sun_disc","Sun in the sky",&s.sunDisc,"A faint sun disc and soft glow where the baked sunlight comes from, over the sky texture's brightest part."),
                 check("dust_motes","Dust motes",&s.dust,"Specks that glint in indoor sunbeams and the flashlight beam."),
                 check("embers","Embers",&s.embers,"A few sparks rise from torches and fires and cool as they climb; where the game's wind blows, it carries them off."),
@@ -478,6 +484,9 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     {"25%","50%","75%","100%","125%","150%","175%","200%"})}},
             {"Rooms",{
                 check("near_miss_sounds","Near-miss bullet sounds",&s.nearMissSounds,"Distant enemy bullets whizz when they pass close without hitting you."),
+                check("room_tails","Traced room reverberation",&s.roomTails,"Trace room echo tails from the map geometry."),
+                choice("sound_output","Sound output",&s.soundOutput,{"Speakers","Headphones KEMAR","Headphones KU100"},{0,1,2},"Measured headphone filters give sounds a direction around and above you."),
+                choice("far_rooms","Far rooms ringing",&s.farRooms,{"Off","One","Three"},{0,1,3},"Hear distant rooms reverberate through their openings."),
                 check("room_acoustics","Room acoustics",&s.roomAcoustics,
                     "Sounds echo off the walls around you and ring on in a tail measured from the room: corridors slap back, "
                     "big metal halls boom, wooden rooms stay dull and the outdoors almost dry."),
@@ -539,9 +548,20 @@ std::vector<OptionTab> optionTabs(Settings &s) {
         option.tip="Press Enter, then a key. Escape cancels; Delete clears. Choose an unused key. Q, F and function keys are reserved. Hold to peek; release to return to center.";
         option.enabled=[](const Settings &d){return d.accelerated&&d.cornerPeek;};return option;
     };
-    tabs.push_back({"Controls",{{"Corner peeking",{
-        check("corner_peek","Corner peeking",&s.cornerPeek,"Hold the left/right peek keys to lean around a corner with a gentle 12-degree view tilt; release to return. Walls stop the camera. Shots originate from the collision-checked leaning view, keeping the crosshair centered. Disabled in demos and multiplayer.",[](const Settings &d){return d.accelerated!=0;}),
-        key("peek_left","Peek left",&s.peekLeft),key("peek_right","Peek right",&s.peekRight)}}}});
+    tabs.push_back({"Controls",{
+        {"Xbox-compatible controller",{
+            check("controller_auto_aim","Controller auto aim",&s.controllerAimAssist,"While holding fire, gently steer toward the nearest visible monster. Applies only while controller input is active; mouse and keyboard remain usable."),
+            slider("controller_sensitivity","Right stick sensitivity",&s.controllerSensitivity,50,200,10,"Adjust how quickly the right stick turns and looks up or down."),
+            choice("controller_fire","Fire button",&s.controllerFireButton,{"Right trigger","A","B","X","Y","LB","RB"},{-1,SDL_GAMEPAD_BUTTON_SOUTH,SDL_GAMEPAD_BUTTON_EAST,SDL_GAMEPAD_BUTTON_WEST,SDL_GAMEPAD_BUTTON_NORTH,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},"Choose the controller control used to fire."),
+            choice("controller_use","Use button",&s.controllerUseButton,{"A","B","X","Y","LB","RB"},{SDL_GAMEPAD_BUTTON_SOUTH,SDL_GAMEPAD_BUTTON_EAST,SDL_GAMEPAD_BUTTON_WEST,SDL_GAMEPAD_BUTTON_NORTH,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},"Choose the controller control used for doors and switches."),
+            choice("controller_run","Run button",&s.controllerRunButton,{"B","LB","RB","LS click","RS click"},{SDL_GAMEPAD_BUTTON_EAST,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,SDL_GAMEPAD_BUTTON_LEFT_STICK,SDL_GAMEPAD_BUTTON_RIGHT_STICK},"Choose the controller control used to run."),
+            choice("controller_wheel","Weapon wheel button",&s.controllerWheelButton,{"Y","X","LB","RB","LS click","RS click"},{SDL_GAMEPAD_BUTTON_NORTH,SDL_GAMEPAD_BUTTON_WEST,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,SDL_GAMEPAD_BUTTON_LEFT_STICK,SDL_GAMEPAD_BUTTON_RIGHT_STICK},"Hold this button to open the weapon wheel."),
+            choice("controller_pda","PDA button",&s.controllerPdaButton,{"Back","Y","X","LS click","RS click"},{SDL_GAMEPAD_BUTTON_BACK,SDL_GAMEPAD_BUTTON_NORTH,SDL_GAMEPAD_BUTTON_WEST,SDL_GAMEPAD_BUTTON_LEFT_STICK,SDL_GAMEPAD_BUTTON_RIGHT_STICK},"Choose the controller control used to open the PDA."),
+            choice("controller_map","Automap button",&s.controllerMapButton,{"X","Back","LB","RB","RS click"},{SDL_GAMEPAD_BUTTON_WEST,SDL_GAMEPAD_BUTTON_BACK,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_STICK},"Choose the controller control used to toggle the automap."),
+            choice("controller_flashlight","Flashlight button",&s.controllerFlashlightButton,{"LS click","RS click","LB","RB"},{SDL_GAMEPAD_BUTTON_LEFT_STICK,SDL_GAMEPAD_BUTTON_RIGHT_STICK,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},"Choose the controller control used to toggle the flashlight.")}},
+        {"Corner peeking",{
+            check("corner_peek","Corner peeking",&s.cornerPeek,"Hold the left/right peek keys to lean around a corner with a gentle 12-degree view tilt; release to return. Walls stop the camera. Shots originate from the collision-checked leaning view, keeping the crosshair centered. Disabled in demos and multiplayer.",[](const Settings &d){return d.accelerated!=0;}),
+            key("peek_left","Peek left",&s.peekLeft),key("peek_right","Peek right",&s.peekRight)}}}});
     return tabs;
 }
 
@@ -583,4 +603,3 @@ void writeOptions(FILE *file,Settings &s) {
     });
 }
 }
-

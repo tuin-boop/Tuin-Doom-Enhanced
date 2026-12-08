@@ -118,18 +118,20 @@ internal static class Data {
         return Arguments(game,bundled.ToArray());
     }
     internal static string Engine() {
-        byte[] bytes;
-        using(var r=Assembly.GetExecutingAssembly().GetManifestResourceStream("doom.exe")) {
-            if(r==null) throw new IOException("The embedded engine is missing.");
-            using(var m=new MemoryStream()) { r.CopyTo(m); bytes=m.ToArray(); }
+        string hash;
+        using(var stamp=Assembly.GetExecutingAssembly().GetManifestResourceStream("doom-engine.sha256")) {
+            if(stamp==null)throw new IOException("The bundled engine version stamp is missing.");
+            using(var reader=new StreamReader(stamp))hash=reader.ReadToEnd().Trim();
         }
-        string hash; using(var sha=SHA256.Create()) hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","");
+        Stream engine=Assembly.GetExecutingAssembly().GetManifestResourceStream("doom.exe");
+        if(engine==null)throw new IOException("The bundled game engine is missing.");
         string dir=Path.Combine(Home,"engine",hash); Directory.CreateDirectory(dir);
         string path=Path.Combine(dir,"doom.exe");
-        bool valid=false;
-        if(File.Exists(path)) using(var sha=SHA256.Create()) using(var f=File.OpenRead(path)) valid=BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")==hash;
-        if(!valid) File.WriteAllBytes(path,bytes);
-        File.Copy(BundledResource("DiggingMaterials.wad"),Path.Combine(dir,"DiggingMaterials.wad"),true);
+        bool valid=File.Exists(path)&&new FileInfo(path).Length==engine.Length;
+        if(!valid)using(var output=File.Create(path))engine.CopyTo(output);
+        engine.Dispose();
+        string materials=Path.Combine(dir,"DiggingMaterials.wad");
+        if(!File.Exists(materials))File.Copy(BundledResource("DiggingMaterials.wad"),materials);
         return path;
     }
     internal static List<string> Scan(IEnumerable<string> roots) {
@@ -254,6 +256,7 @@ internal sealed class Launcher : Form {
     void Play(){PlaySession(false);}
     void PlayLan(){PlaySession(true);}
     async void PlaySession(bool multiplayer) {
+        var launchClock=Stopwatch.StartNew();
         if(games.SelectedItem==null) { BrowseGame();return; }
         play.Enabled=false;
         foreach(Control control in Controls)control.Enabled=false;
@@ -264,25 +267,37 @@ internal sealed class Launcher : Form {
             var files=mods.Items.Cast<string>().ToArray();
             string args=await Task.Run(()=>Data.BundledArguments(game,files));
             string engine=await Task.Run(()=>Data.Engine());
-            status.Text="Checking game files for LAN...";
-            var packs=new[]{Data.BundledResource("FluidWeapons.pk3"),Data.BundledResource("FluidWeapons-SFX.pk3"),Data.BundledResource("FluidMonsters.pk3")};
-            string signature=await Task.Run(()=>LanMenu.Fingerprint(engine,game,packs.Concat(files.Where(f=>Data.FluidPack(f)==0)).ToArray()));
-            if(multiplayer)args+=" -lanmenu";
+            string signature="";
+            if(multiplayer) {
+                status.Text="Checking game files for LAN...";
+                var packs=new[]{Data.BundledResource("FluidWeapons.pk3"),Data.BundledResource("FluidWeapons-SFX.pk3"),Data.BundledResource("FluidMonsters.pk3")};
+                signature=await Task.Run(()=>LanMenu.Fingerprint(engine,game,packs.Concat(files.Where(f=>Data.FluidPack(f)==0)).ToArray()));
+                args+=" -lanmenu";
+            }
             string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Local Games","DERP Solid Maps");
             Directory.CreateDirectory(profile);
             string graphics=Path.Combine(profile,"graphics.cfg");
             if(!File.Exists(graphics))File.Copy(Data.BundledResource("graphics.cfg"),graphics);
-            args+=" -graphics "+Data.Quote(graphics);
+            args+=" -graphics "+Data.Quote(graphics)+" -fullscreen";
             Save();status.Text="Starting Tuin-Doom-Enhanced...";
             var start=new ProcessStartInfo(engine,args) { WorkingDirectory=Data.Home,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
             start.EnvironmentVariables["TUIN_SCREENSHOTS"]=Data.Screenshots;
             start.EnvironmentVariables["TUIN_LAN_SIGNATURE"]=signature;
-            try { start.EnvironmentVariables["TUIN_LAN_ADDRESSES"]=String.Join(" / ",System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()).Where(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork).Select(a=>a.ToString())); } catch(System.Net.Sockets.SocketException) { }
-            using(var p=Process.Start(start)) {
-                var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
+            if(multiplayer)try { start.EnvironmentVariables["TUIN_LAN_ADDRESSES"]=String.Join(" / ",System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()).Where(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork).Select(a=>a.ToString())); } catch(System.Net.Sockets.SocketException) { }
+            string logPath=Path.Combine(Data.Home,"last-game.log");
+            if(File.Exists(logPath))File.Copy(logPath,Path.Combine(Data.Home,"previous-game.log"),true);
+            using(var log=new StreamWriter(logPath,false))
+            using(var p=new Process {StartInfo=start}) {
+                log.AutoFlush=true;
+                object logLock=new object();
+                Action<string,string> record=(source,line)=>{if(line!=null)lock(logLock)log.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" ["+source+"] "+line);};
+                p.OutputDataReceived+=(s,e)=>record("out",e.Data);
+                p.ErrorDataReceived+=(s,e)=>record("err",e.Data);
+                record("launcher","Preparation took "+launchClock.ElapsedMilliseconds+" ms. Starting engine: "+engine);
+                p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();
                 status.Text="Game running. Close the game to return here.";
                 await Task.Run(()=>p.WaitForExit());
-                File.WriteAllText(Path.Combine(Data.Home,"last-game.log"),await stdout+await stderr);
+                record("launcher","Engine exit code: "+p.ExitCode);
                 status.Text=p.ExitCode==0?"Ready":"Game exited with an error. See last-game.log in launcher data.";
             }
         } catch(Exception e) { MessageBox.Show(this,e.Message,"Cannot start game",MessageBoxButtons.OK,MessageBoxIcon.Information);status.Text="Ready"; }

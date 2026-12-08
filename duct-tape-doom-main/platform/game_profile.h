@@ -185,3 +185,11 @@ int Game_MenuSound(game_menu_sound sound);
 }
 #endif
 #endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+int Game_Courtyards(int,int,int*,int);
+#ifdef __cplusplus
+}
+#endif

@@ -17,6 +17,44 @@ layout(location=0) out vec4 outColor;
 #define NO_BEAM_FOG
 #define NO_LOCAL_FOG
 #include "lighting.glsl"
+layout(set=2,binding=2) uniform sampler2D layers;
+layout(set=2,binding=3) uniform sampler2D layerLight;
+layout(set=2,binding=4) uniform sampler2D cloudField;
+layout(set=2,binding=5) uniform sampler3D cloudNoise;
+
+#define WEATHER_RAIN 1.0
+#define WEATHER_SNOW 2.0
+#define WEATHER_NUKAGE 3.0
+#define WEATHER_SAND 4.0
+#define WEATHER_ASH 5.0
+#define WEATHER_FOG 6.0
+#define WEATHER_DRY_ICE 7.0
+#define WEATHER_FIRESTORM 8.0
+uint pcgHash(uint v) {uint s=v*747796405u+2891336453u;uint w=((s>>((s>>28u)+4u))^s)*277803737u;return (w>>22u)^w;}
+float hash3(ivec3 p) {return float(pcgHash(uint(p.x)+pcgHash(uint(p.y)+pcgHash(uint(p.z)))))/4294967295.0;}
+float noise3(vec3 p) {
+    ivec3 i=ivec3(floor(p));vec3 f=fract(p);f=f*f*(3.0-2.0*f);
+    float a=mix(hash3(i),hash3(i+ivec3(1,0,0)),f.x),b=mix(hash3(i+ivec3(0,1,0)),hash3(i+ivec3(1,1,0)),f.x);
+    float d=mix(hash3(i+ivec3(0,0,1)),hash3(i+ivec3(1,0,1)),f.x),e=mix(hash3(i+ivec3(0,1,1)),hash3(i+ivec3(1,1,1)),f.x);
+    return mix(mix(a,b,f.y),mix(d,e,f.y),f.z);
+}
+
+#include "sky/clouds.glsl"
+#include "sky/cloud_state.glsl"
+#include "sky/cloud_field.glsl"
+#include "sky/sun.glsl"
+#include "sky/sun_rake.glsl"
+#include "sky/rainbow.glsl"
+#include "sky/cloud_volume.glsl"
+#include "sky/rock_clouds.glsl"
+#include "sky/depth.glsl"
+#include "sky/city.glsl"
+#include "sky/hell.glsl"
+#include "sky/spire.glsl"
+#include "sky/trees.glsl"
+#include "sky/rays.glsl"
+
+
 void main() {
     vec2 size=vec2(textureSize(image,0));
 #ifdef SURFACE
@@ -31,7 +69,7 @@ void main() {
     // painted top edge stays near 46 degrees up.
     float angle=atan(ray.y,ray.x);
     float rise=ray.z/max(length(ray.xy),1e-4);
-    float v=0.70-rise*0.68;
+    float v=skyHorizon()-rise*skyScale();
     vec2 uv=vec2(-angle/6.2831853*size.x*4.0,clamp(v,0.001,0.999)*size.y);
     bool filtered=c.effects.x>0.0;
     // Light distance softening: blend in a 2x2 texel box so the sky sits a
@@ -44,20 +82,26 @@ void main() {
         soft+=indexed(image,palette,vec2(uv.x+o.x,clamp(uv.y+o.y,0.5,size.y-0.5)),filtered,true).rgb;
     }
     color.rgb=mix(color.rgb,soft/4.0,0.6);
+    float towerDistance=1e30;
+    if(c.skyLayers.w>0.0)color.rgb=skyDepth(ray,vec2(uv.x,v*float(depthSize().y)),towerDistance);
     // The sky's own low-row color, the tint of air at the horizon.
     vec3 low=vec3(0);
     for(int i=0;i<8;++i)
         low+=indexed(image,palette,vec2((float(i)+0.5)*size.x/8.0,size.y*0.92),false,true).rgb;
     low/=8.0;
+    if(c.skyLayers.w>0.0&&cloudSky()&&c.skyExtent.z>0.0)low=hazeColor(depthSize());
+    if(c.skyLayers.w>0.0&&fieldSky())low*=mix(1.0,weatherShade(),0.8);
     // Aerial perspective: contrast and saturation fall toward the horizon,
     // pulled toward a grey-tinted mix of that low color. Restrained overall.
     float air=0.12+0.33*(1.0-smoothstep(0.0,0.6,rise));
+    if(c.skyLayers.w>0.0&&cloudSky()&&towerDistance<1e29)air*=0.4;
+    if(c.skyLayers.w>0.0&&(hellSky()||citySky()))air*=0.3;
     float luma=dot(color.rgb,vec3(0.299,0.587,0.114));
     color.rgb=mix(color.rgb,mix(vec3(luma),low,0.6),air);
     // High-altitude haze in the sky's own upper-row color hides the clamped,
     // stretched top rows. It begins just above the frame top when looking
     // level and is opaque a little past the painted edge.
-    float high=smoothstep(0.12,-0.08,v);
+    float high=c.skyLayers.w>0.0?0.0:smoothstep(0.12,-0.08,v);
     if(high>0.0) {
         vec3 cap=vec3(0);
         for(int i=0;i<8;++i)
@@ -78,10 +122,37 @@ void main() {
     // it; a dither here shimmers over a large part of the sky.
     if(c.fx2.w>0.0) {
         vec3 toward=vec3(cos(c.fx2.z)*cos(c.outdoor.w),sin(c.fx2.z)*cos(c.outdoor.w),sin(c.outdoor.w));
-        float a=acos(clamp(dot(ray,toward),-1.0,1.0));
-        float disc=1.0-smoothstep(0.016,0.024,a),glow=exp(-a*a/0.012)*0.45+exp(-a/0.35)*0.12;
+        vec2 seen=sunSeen(ray);
+        float disc=seen.x,glow=seen.y;
+        if(towerDistance<1e29){disc=0.0;glow=0.0;}
         float amount=saturate(disc*0.75+glow)*c.fx2.w;
         color.rgb=mix(color.rgb,max(color.rgb,c.sun.rgb),saturate(disc*c.fx2.w))+c.sun.rgb*amount*(1.0-disc*0.5);
+    }
+    // Sky depth's cloud deck over the sky and behind the towers, after the
+    // sun so thick cloud hides it, and the god rays the sun casts past them
+    // (sky/clouds.glsl, sky/rays.glsl).
+    if(c.skyLayers.w>0.0) {
+        if(fieldSky()) {
+            // The high layer goes as the weather closes in: under a storm you don't
+            // see it, and through the deck's gaps it stood out as bright patches.
+            if(fieldCirrus())color.rgb=mix(color.rgb,cirrusOver(color.rgb,ray,towerDistance),1.0-volumeWeather().y);
+            color.rgb=volumeOver(color.rgb,ray,towerDistance);
+            color.rgb=volumeScud(color.rgb,ray,towerDistance);
+            if(treeSky())color.rgb=treeHorizon(color.rgb,ray);   // the painting's foot, trees and mist, under the clouds
+        } else if(hellSky()) color.rgb=hellSmoke(color.rgb,ray,towerDistance);   // hell's own: smoke, no fair-weather cloud
+        else {
+            color.rgb=cirrusOver(color.rgb,ray,towerDistance);   // the high layer, under the deck
+            color.rgb=deckOver(color.rgb,ray,towerDistance,hazeColor(depthSize()));
+        }
+        // A city's plumes stand on this side of its skyline and under the deck:
+        // over the clouds and every building. Drawn before the clouds, they
+        // showed only on the towers, which the clouds leave alone.
+        if(citySky()) {
+            vec3 eye=c.eye.xyz-c.skyLayers.xyz;
+            color.rgb=citySmoke(cityLow(color.rgb,eye,ray,towerDistance),eye,ray);
+        }
+        color.rgb=godRays(color.rgb,ray,depthSize());
+        color.rgb=rainbowOver(color.rgb,ray,towerDistance);   // (a sun shower's: skyState.w)
     }
     // Far rain: weather.cpp drops rain only in the map's open sectors near
     // the eye, and the sky (ceilings and the band over lower neighbors
@@ -113,9 +184,10 @@ void main() {
     // An episode whose outdoors lie dark (Game_Mood) dims its sky with them,
     // and its hour can tint it.
     color.rgb*=c.mood.x*c.mood.yzw;
+    if(c.skyLayers.w>0.0&&fieldSky())color.rgb*=skyBurns()?mix(vec3(1),vec3(1.35,1.1,1)*(cloudSky()?0.55:1),c.skyState.y):vec3(mix(1,mix(0.45,0.95,skyDarkness()),c.skyState.y));
     vec4 fog=fogAlong(c.eye.xyz+ray*2000.0);
     color.rgb=(color.rgb*fog.a+fog.rgb)*c.fx.x;
     // Mirror pass (world.frag): the sky is far, but stays a faint reflection.
-    color.a=(c.water.z==0.0&&c.water.w>0.0)?0.35:1.0;
+    color.a=(c.water.z==0.0&&c.water.w>0.0)?0.35:(c.skyLayers.w>0.0?254.0/255.0:1.0);
     outColor=color;
 }

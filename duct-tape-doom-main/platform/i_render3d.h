@@ -11,6 +11,10 @@ void I_Render3DShutdown(void);
 void I_Render3DStartFrame(void);
 void I_Render3DPresent(const unsigned *pixels, const unsigned *palette);
 void I_Render3DLook(float delta);
+float I_Render3DControllerSensitivity(void);
+int I_Render3DControllerBinding(int action);
+void I_Render3DControllerAimPitch(float pitch, int active);
+void I_Render3DWheelCycle(int direction);
 void I_Render3DSettings(void);
 void I_Render3DFullscreenChanged(int enabled);
 /* The in-game F4 panel (settings_menu.cpp), opened by I_Render3DSettings.
@@ -81,6 +85,7 @@ void I_Render3DWheelKey(int down);
 int I_Render3DPeekKey(int scancode,int down);
 void I_Render3DPeekReset(void);
 void I_Render3DWheelMove(float x,float y);
+void I_Render3DWheelStick(float x,float y);
 #ifdef __cplusplus
 }
 #endif

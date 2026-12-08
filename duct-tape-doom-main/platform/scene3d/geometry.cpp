@@ -176,12 +176,159 @@ static void findReflection(const Uniforms &camera) {
         }
     }
 }
-// Vanilla draws sky wherever a sky flat would be, hiding everything past
-// it; sky ceilings and the open band above a lower sky neighbor therefore
-// go into depth with the sky shader. A sky ceiling rises to the tallest
-// sprite in its sector, with sky walls along its edges up to that height,
-// so trees and monsters still stand out against a low sky. skyTops gives
-// each sector's sky height.
+// Decorative building returns extend away from the playable courtyard,
+// perpendicular to the adjoining facade, rather than along its low boundary.
+struct OutdoorFinish {int line,source,texture;Point a,b;float bottom,top,anchor,u;bool existingSide;};
+static const std::vector<OutdoorFinish> &outdoorFinishes() {
+    static std::vector<OutdoorFinish> result;
+    static int level=-1;
+    if(!settings.outdoorWallFinish){result.clear();level=-1;return result;}
+    if(level==r_levelserial)return result;
+    level=r_levelserial;result.clear();
+    std::vector<std::vector<int>> touching(numvertexes);
+    for(int i=0;i<numlines;++i){
+        touching[lines[i].v1-vertexes].push_back(i);
+        touching[lines[i].v2-vertexes].push_back(i);
+    }
+    for(int i=0;i<numlines;++i){
+        const line_t &low=lines[i];
+        if(low.backsector||low.sidenum[0]<0||!low.frontsector||low.special||
+           low.frontsector->ceilingpic!=skyflatnum||sides[low.sidenum[0]].midtexture<=0)continue;
+        float bottom=ceilZ(low.frontsector);
+        for(vertex_t *corner:{low.v1,low.v2}){
+            for(int j:touching[corner-vertexes]){
+                const line_t &facade=lines[j];
+                if(j==i||facade.backsector||facade.sidenum[0]<0||!facade.frontsector||
+                   facade.frontsector->ceilingpic!=skyflatnum)continue;
+                const side_t &art=sides[facade.sidenum[0]];
+                float top=ceilZ(facade.frontsector),dx=units(facade.dx),dy=units(facade.dy),length=std::hypot(dx,dy);
+                if(art.midtexture<=0||top<=bottom+16||top-bottom>512||length<1)continue;
+                // Only facade ends beside a low boundary; do not invent a
+                // corner on a perpendicular existing side wall.
+                float lx=units(low.dx),ly=units(low.dy);
+                bool existingSide=std::abs(dx*ly-dy*lx)>0.05f*length*std::hypot(lx,ly);
+                int texture=art.midtexture;
+                float anchor=(facade.flags&ML_DONTPEGBOTTOM)?floorZ(art.sector)+units(textureheight[texture]):top;
+                if(existingSide){
+                    // Continue an already angled side along its own direction,
+                    // beyond the low boundary. Keeping only its existing face
+                    // left another abrupt cutoff when walking around it.
+                    Point a={units(facade.v1->x),units(facade.v1->y)};
+                    Point b={units(facade.v2->x),units(facade.v2->y)};
+                    float u=units(art.textureoffset),keep=std::min(length,192.0f);
+                    Point end={units(corner->x),units(corner->y)};
+                    float direction=corner==facade.v1?-1.0f:1.0f;
+                    Point far={end.x+direction*dx/length*192,end.y+direction*dy/length*192};
+                    if(corner==facade.v1){
+                        b={a.x+dx/length*keep,a.y+dy/length*keep};
+                        a=far;u-=192;
+                    }else{
+                        a={b.x-dx/length*keep,b.y-dy/length*keep};u+=length-keep;
+                        b=far;
+                    }
+                    result.push_back({i,j,texture,a,b,bottom,top,anchor+units(art.rowoffset),u,true});
+                    continue;
+                }
+                char name[9];R_TextureName(texture,name);
+                if(name[0]=='S'&&name[1]=='W'&&(name[2]=='1'||name[2]=='2')){
+                    // A switch recess borrows nearby plain masonry, while
+                    // keeping the height of the facade actually at the corner.
+                    float nearest=129;
+                    for(int k=0;k<numlines;++k)for(int side=0;side<2;++side){
+                        const line_t &other=lines[k];if(other.sidenum[side]<0)continue;
+                        const side_t &candidate=sides[other.sidenum[side]];
+                        const sector_t *back=side?other.frontsector:other.backsector;
+                        int tex=back?candidate.toptexture:candidate.midtexture;
+                        if(tex<=0||candidate.sector->ceilingpic!=skyflatnum||
+                           (back&&back->ceilingpic==skyflatnum)||ceilZ(candidate.sector)<top)continue;
+                        char plain[9];R_TextureName(tex,plain);
+                        if(plain[0]=='S'&&plain[1]=='W'&&(plain[2]=='1'||plain[2]=='2'))continue;
+                        float gap=std::min(std::hypot(units(other.v1->x-corner->x),units(other.v1->y-corner->y)),
+                                           std::hypot(units(other.v2->x-corner->x),units(other.v2->y-corner->y)));
+                        if(gap<nearest){nearest=gap;texture=tex;}
+                    }
+                    if(nearest>128)continue;
+                }
+                Point a={units(corner->x),units(corner->y)};
+                // Map fronts face right of their oriented line. The left
+                // normal therefore goes back into the building, away from play.
+                Point b={a.x-dy/length*192,a.y+dx/length*192};
+                if(corner==low.v2)std::swap(a,b);
+                float u=units(art.textureoffset)+(corner==facade.v2?length:0);
+                result.push_back({i,j,texture,a,b,bottom,top,anchor+units(art.rowoffset),u,false});
+            }
+        }
+    }
+    fprintf(stderr,"Outdoor wall finish: %zu cosmetic returns\n",result.size());
+    return result;
+}
+static void outdoorFinishGeometry(const Uniforms &camera,const std::vector<float> &skyTop) {
+    static int diagnosticLevel=-1;
+    if(M_CheckParm((char*)"-verifywallfinish")&&diagnosticLevel!=r_levelserial){
+        diagnosticLevel=r_levelserial;
+        fprintf(stderr,"Wall finish view: %.2f %.2f %.2f yaw %.2f\n",camera.eye[0],camera.eye[1],camera.eye[2],std::atan2(camera.forward[1],camera.forward[0])*180/doomPi);
+        for(int n=0;n<numlines;++n){const line_t &l=lines[n];if(l.backsector||l.sidenum[0]<0||!l.frontsector||l.frontsector->ceilingpic!=skyflatnum)continue;
+            const side_t &art=sides[l.sidenum[0]];char name[9];R_TextureName(art.midtexture,name);
+            fprintf(stderr,"Wall finish boundary %d: %.0f %.0f -> %.0f %.0f top %.0f sector %d tex %s\n",n,units(l.v1->x),units(l.v1->y),units(l.v2->x),units(l.v2->y),ceilZ(l.frontsector),int(l.frontsector-sectors),name);}
+    }
+    for(const auto &f:outdoorFinishes()){
+        const line_t &low=lines[f.line],&source=lines[f.source];
+        if(std::abs(ceilZ(low.frontsector)-f.bottom)>0.1f||std::abs(ceilZ(source.frontsector)-f.top)>0.1f)continue;
+        // Match the *visible* top of the adjoining facade, including the
+        // original map's low sky ceilings. They can clip that facade lower
+        // than its sector ceiling when the camera moves sideways.
+        Point corner=std::hypot(f.a.x-units(source.v1->x),f.a.y-units(source.v1->y))<0.1f||
+                     std::hypot(f.a.x-units(source.v2->x),f.a.y-units(source.v2->y))<0.1f?f.a:f.b;
+        float mx=(units(source.v1->x)+units(source.v2->x))*0.5f;
+        float my=(units(source.v1->y)+units(source.v2->y))*0.5f;
+        // Sample just inside the facade to avoid ambiguous shared BSP edges.
+        corner.x+=(mx-corner.x)*0.001f;corner.y+=(my-corner.y)*0.001f;
+        auto visibleTop=[&](float z){
+            float rx=corner.x-camera.eye[0],ry=corner.y-camera.eye[1],rz=z-camera.eye[2];
+            for(size_t n=0;n+2<skyVertices.size();n+=3){
+                const Vertex &a=skyVertices[n],&b=skyVertices[n+1],&c=skyVertices[n+2];
+                float ex=b.x-a.x,ey=b.y-a.y,ez=b.z-a.z;
+                float fx=c.x-a.x,fy=c.y-a.y,fz=c.z-a.z;
+                float px=ry*fz-rz*fy,py=rz*fx-rx*fz,pz=rx*fy-ry*fx;
+                float det=ex*px+ey*py+ez*pz;if(std::abs(det)<0.0001f)continue;
+                float tx=camera.eye[0]-a.x,ty=camera.eye[1]-a.y,tz=camera.eye[2]-a.z;
+                float u=(tx*px+ty*py+tz*pz)/det;if(u<0||u>1)continue;
+                float qx=ty*ez-tz*ey,qy=tz*ex-tx*ez,qz=tx*ey-ty*ex;
+                float v=(rx*qx+ry*qy+rz*qz)/det;if(v<0||u+v>1)continue;
+                float t=(fx*qx+fy*qy+fz*qz)/det;
+                if(t>0.0001f&&t<0.9999f)return false;
+            }
+            return true;
+        };
+        float top=f.top;
+        if(!f.existingSide&&!visibleTop(top)){
+            float lo=f.bottom,hi=top;if(!visibleTop(lo+0.01f))continue;
+            for(int step=0;step<12;++step){float mid=(lo+hi)*0.5f;if(visibleTop(mid))lo=mid;else hi=mid;}
+            top=lo;
+        }
+        if(top<=f.bottom+0.25f)continue;
+        float dx=units(low.dx),dy=units(low.dy),norm=std::hypot(dx,dy);
+        float nx=-dy/norm,ny=dx/norm,plane=nx*units(low.v1->x)+ny*units(low.v1->y);
+        auto panel=[&](Point a,Point b,int texture,float u,float anchor){
+            if((b.x-a.x)*(camera.eye[1]-a.y)-(b.y-a.y)*(camera.eye[0]-a.x)>=0)return;
+            int tex=texturetranslation[texture];wallImage(tex);
+            float length=std::hypot(b.x-a.x,b.y-a.y),light=lighting(source.frontsector);
+            if(std::abs(b.y-a.y)<0.01f)light=std::max(0.1f,light-0.04f);
+            if(std::abs(b.x-a.x)<0.01f)light=std::min(1.0f,light+0.04f);
+            unsigned mode=sectorMode(source.frontsector)|MODE_SCENERY_RETURN;
+            Vertex v[4]={{a.x,a.y,top,u,anchor-top,light,mode},
+                         {b.x,b.y,top,u+length,anchor-top,light,mode},
+                         {b.x,b.y,f.bottom,u+length,anchor-f.bottom,light,mode},
+                         {a.x,a.y,f.bottom,u,anchor-f.bottom,light,mode}};
+            for(auto &vertex:v){vertex.red=nx;vertex.green=ny;vertex.blue=plane;
+                vertex.sunU=skyTop[low.frontsector-sectors];vertex.sunV=f.bottom;}
+            quad(batches[tex],v[0],v[1],v[2],v[3]);
+        };
+        panel(f.a,f.b,f.texture,f.u,f.anchor);
+    }
+}
+// Original sky ceilings and curtains continue to hide everything beyond
+// the playable map, independently of decorative wall returns.
 static const std::vector<float> &skyTops(float fraction) {
     static std::vector<float> skyTop;skyTop.resize(numsectors);
     for(int i=0;i<numsectors;++i) {
@@ -279,8 +426,10 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
                     addWall(line,side,a,b,bottom,top,s.midtexture,anchor,light,facing,3);
                 }
             }
-            if(front->ceilingpic==skyflatnum)
-                skyWall(a,b,back&&back->ceilingpic==skyflatnum?std::max(skyTop[back-sectors],floor):ceil,skyTop[front-sectors]);
+            if(front->ceilingpic==skyflatnum){
+                float bottom=back&&back->ceilingpic==skyflatnum?std::max(skyTop[back-sectors],floor):ceil;
+                skyWall(a,b,bottom,skyTop[front-sectors]);
+            }
         }
     }
 }
@@ -566,6 +715,7 @@ void geometry(const Uniforms &camera,float fraction) {
     if(!buildSolidScene(fraction)){
         flatGeometry(skyTop);timing(3);
         wallGeometry(camera,skyTop,planGlassCaptures(camera));
+        outdoorFinishGeometry(camera,skyTop);
         buildDigMesh();
         buildSolidMapMesh();
     }

@@ -835,6 +835,8 @@ P_SetupLevel
     // will be set by player think.
     players[consoleplayer].viewz = 1; 
 
+    extern void I_LevelEnding(void);
+    I_LevelEnding();
     // Make sure all sounds are stopped before Z_FreeTags.
     S_Start ();			
 

@@ -88,3 +88,5 @@ void I_DirectorSetPitch(float pitch) { director_pitch = pitch; }
 int I_DirectorPlace(float *out) { (void)out; return 0; }
 int I_TestDirectorClosePlacement(void) { return 0; }
 int I_TestDirectorNoBob(void) { return 0; }
+void I_Render3DControllerAimPitch(float pitch, int active) { (void)pitch; (void)active; }
+void I_LevelEnding(void) { }

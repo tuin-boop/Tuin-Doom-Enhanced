@@ -31,6 +31,7 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 #include "doomdef.h"
 #include "i_lan.h"
@@ -73,6 +74,7 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 // SKY handling - still the wrong place.
 #include "r_data.h"
 #include "r_sky.h"
+#include "r_main.h"
 
 
 
@@ -110,6 +112,74 @@ int             gameepisode;
 int             gamemap;
 
 boolean         paused;
+boolean         controlleractive;
+boolean         controlleraimassist = true;
+static int      controllermovex, controllermovey, controllerturnx;
+extern void I_Render3DControllerAimPitch(float pitch, int active);
+void G_SetControllerActive (boolean active) { controlleractive = active; }
+void G_SetControllerAxes (int moveX, int moveY, int turnX)
+{
+    controllermovex = moveX < -127 ? -127 : moveX > 127 ? 127 : moveX;
+    controllermovey = moveY < -127 ? -127 : moveY > 127 ? 127 : moveY;
+    controllerturnx = turnX < -254 ? -254 : turnX > 254 ? 254 : turnX;
+}
+
+/* While firing with a controller, gently steer toward the nearest visible
+ * monster in front of the player, including its vertical position. */
+static int ControllerAimCorrection (mobj_t *player)
+{
+    thinker_t *thinker;
+    mobj_t *target, *closest = NULL;
+    fixed_t distance, closestDistance = 1024 * FRACUNIT;
+    int32_t bestDelta = 0;
+    const int32_t aimArc = (int32_t)0x18e38e38; /* 35 degrees */
+    const int maxTurn = 910; /* 5 degrees per tic */
+
+    if (!player || !(player->flags & MF_SHOOTABLE))
+    {
+        I_Render3DControllerAimPitch(0, 0);
+        return 0;
+    }
+
+    for (thinker = thinkercap.next; thinker != &thinkercap; thinker = thinker->next)
+    {
+        if (thinker->function.acp1 != (actionf_p1)P_MobjThinker)
+            continue;
+        target = (mobj_t *)thinker;
+        if (target == player || target->player || target->health <= 0 ||
+            !(target->flags & MF_COUNTKILL))
+            continue;
+        distance = P_AproxDistance(target->x - player->x, target->y - player->y);
+        if (distance >= closestDistance)
+            continue;
+        int32_t delta = (int32_t)(R_PointToAngle2(player->x, player->y,
+                                                  target->x, target->y) - player->angle);
+        if (delta > aimArc || delta < -aimArc)
+            continue;
+        /* Sight checks walk map geometry. Reject distant and off-axis monsters
+         * first so auto-aim stays cheap in crowded maps such as Chillax. */
+        if (!P_CheckSight(player, target))
+            continue;
+        closestDistance = distance;
+        bestDelta = delta;
+        closest = target;
+    }
+
+    if (!closest)
+    {
+        I_Render3DControllerAimPitch(0, 0);
+        return 0;
+    }
+    {
+        float horizontal = (float)closestDistance / FRACUNIT;
+        float vertical = (float)(closest->z + closest->height / 2 - player->player->viewz) / FRACUNIT;
+        I_Render3DControllerAimPitch(atan2f(vertical, horizontal), 1);
+    }
+    int correction = bestDelta / 65536;
+    if (correction > maxTurn) correction = maxTurn;
+    if (correction < -maxTurn) correction = -maxTurn;
+    return correction;
+}
 boolean         sendpause;             	// send a pause event next tic
 boolean         sendsave;             	// send a save event next tic
 boolean         usergame;               // ok to save / end game
@@ -313,10 +383,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    //	fprintf(stderr, "strafe left\n");
 	    side -= sidemove[speed];
 	}
-	if (joyxmove > 0)
-	    side += sidemove[speed];
-	if (joyxmove < 0)
-	    side -= sidemove[speed];
+	if (joyxmove)
+	    side += sidemove[speed] * joyxmove / 127;
 
     }
     else
@@ -325,10 +393,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    cmd->angleturn -= angleturn[tspeed];
 	if (gamekeydown[key_left])
 	    cmd->angleturn += angleturn[tspeed];
-	if (joyxmove > 0)
-	    cmd->angleturn -= angleturn[tspeed];
-	if (joyxmove < 0)
-	    cmd->angleturn += angleturn[tspeed];
+	if (joyxmove)
+	    cmd->angleturn -= angleturn[tspeed] * joyxmove / 127;
     }
 
     if (gamekeydown[key_up])
@@ -341,10 +407,22 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	// fprintf(stderr, "down\n");
 	forward -= forwardmove[speed];
     }
-    if (joyymove < 0)
-	forward += forwardmove[speed];
-    if (joyymove > 0)
-	forward -= forwardmove[speed];
+    if (joyymove)
+	forward -= forwardmove[speed] * joyymove / 127;
+    /* Keep controller inputs independent from mouse strafe/turn state so
+     * keyboard, mouse and controller can be mixed freely. */
+    if (controllermovex)
+	side += sidemove[speed] * controllermovex / 127;
+    if (controllermovey)
+	forward -= forwardmove[speed] * controllermovey / 127;
+    if (controllerturnx)
+	cmd->angleturn -= angleturn[tspeed] * controllerturnx * 5 / (127 * 4);
+    if (controlleractive && controlleraimassist && joybuttons[0] &&
+        gamestate == GS_LEVEL && !menuactive && !paused &&
+        players[consoleplayer].mo)
+        cmd->angleturn += ControllerAimCorrection(players[consoleplayer].mo);
+    else
+        I_Render3DControllerAimPitch(0, 0);
     if (gamekeydown[key_straferight])
 	side += sidemove[speed];
     if (gamekeydown[key_strafeleft])

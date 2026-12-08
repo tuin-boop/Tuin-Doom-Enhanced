@@ -242,13 +242,13 @@ void drawWorld(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,SDL_GPUGrap
                SDL_GPUGraphicsPipeline *coverage,SDL_GPUGraphicsPipeline *cutout,bool sprites) {
     SDL_BindGPUGraphicsPipeline(pass,opaque);bindWorld(pass,reflection);
     for(const auto &batch:batches) if(opaqueBatch(batch)) {bindSurface(command,pass,batch.first,3);drawVertices(pass,batch.second);}
-    SDL_GPUTextureSamplerBinding skyImage[]={{gpu(wallImage(skytexture).texture),linearRepeat},{paletteTexture,nearestClamp}};
+    SDL_GPUTextureSamplerBinding skyImage[]={{gpu(wallImage(skytexture).texture),linearRepeat},{paletteTexture,nearestClamp},{gpu(skyLayersImage()),nearestClamp},{gpu(skyLayerLight()),nearestClamp},{gpu(skyCloudField()),linearRepeat},{gpu(skyCloudNoise()),linearRepeat}};
     if(!skyVertices.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass,skySurface);SDL_BindGPUFragmentSamplers(pass,0,skyImage,2);
+        SDL_BindGPUGraphicsPipeline(pass,skySurface);SDL_BindGPUFragmentSamplers(pass,0,skyImage,6);
         drawVertices(pass,skyVertices);
     }
     SDL_BindGPUGraphicsPipeline(pass,sky);
-    SDL_BindGPUFragmentSamplers(pass,0,skyImage,2);
+    SDL_BindGPUFragmentSamplers(pass,0,skyImage,6);
     SDL_DrawGPUPrimitives(pass,3,1,0,0);
     auto cutouts=[&](SDL_GPUGraphicsPipeline *pipeline) {
         SDL_BindGPUGraphicsPipeline(pass,pipeline);bindWorld(pass,reflection);

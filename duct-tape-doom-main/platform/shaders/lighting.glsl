@@ -47,7 +47,9 @@ bool flashPasses(uint j,vec3 origin3,vec3 delta,inout float low,inout float high
     if(t>0.001*det&&t<0.999*det&&u>=0.0&&u<=det) {
         // The ray from height s on the span crosses at hit+s*lever.
         float along=t/det,hit=origin3.z+delta.z*along,lever=1.0-along;
-        vec2 opening=uintBitsToFloat(lightWords[j+1u]).xy+vec2(0.02,-0.02);
+        vec4 limits=uintBitsToFloat(lightWords[j+1u]);
+        if(limits.z<0.0) return hit<limits.x||hit>limits.y;
+        vec2 opening=limits.xy+vec2(0.02,-0.02);
         if(opening.x>=opening.y) return false;
         float below=(opening.x-hit)/lever,above=(opening.y-hit)/lever;
         if(below>=high||above<=low) return false;

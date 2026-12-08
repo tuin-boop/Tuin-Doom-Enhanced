@@ -1066,7 +1066,8 @@ P_SpawnPlayerMissile
     
     // Free look follows the crosshair, even if classic auto-aim sees a
     // monster at a different height. Preserve demo/network trajectories.
-    boolean aimed = source->player && (lan_session ? lan_pitch[source->player-players]!=32767 : freeaim && !demoplayback && !demorecording && !netgame);
+    boolean controllerAssist=source->player==&players[consoleplayer]&&controlleractive&&controlleraimassist;
+    boolean aimed = source->player && !controllerAssist && (lan_session ? lan_pitch[source->player-players]!=32767 : freeaim && !demoplayback && !demorecording && !netgame);
     fixed_t horizontal = FRACUNIT;
     an = source->angle;
     if (aimed) {

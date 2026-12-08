@@ -133,7 +133,7 @@ endif()
 # platform/game_profile.h. The shared platform sources (renderer, audio, F4
 # panel) are compiled into each game program against that game's headers.
 add_library(doom_game INTERFACE)
-target_sources(doom_game INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/platform/games/doom/profile.c"
+target_sources(doom_game INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/platform/games/doom/profile.c" "${CMAKE_CURRENT_SOURCE_DIR}/platform/games/doom/map_fixes.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/platform/games/doom/materials.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/platform/games/doom/authored.c")
 target_link_libraries(doom_game INTERFACE doom_core)
@@ -266,7 +266,35 @@ if(DOOM_BUILD_SDL)
     endif()
     # The 3D scene, one file per subsystem; scene3d/internal.h holds what they share.
     set(DOOM_SCENE3D_SOURCES
+        platform/rooms.c
+        platform/scene3d/bake_doorways.cpp
+        platform/scene3d/room_pulse.cpp
+        platform/audio/convolver.c
+        platform/audio/fft.c
+        platform/audio/far_tail.c
+        platform/audio/room_ir.c
+        platform/audio/room_trace.c
+        platform/audio/room_records.c
+        platform/audio/room_grid.c
+        platform/audio/room_tails.c
+        platform/audio/room_reverbs.c
+        platform/audio/hrtf.c
         platform/scene3d/atmosphere.cpp
+        platform/scene3d/sky_city.cpp
+        platform/scene3d/sky_cloud_field.cpp
+        platform/scene3d/sky_cloud_noise.cpp
+        platform/scene3d/sky_clouds_bake.cpp
+        platform/scene3d/sky_hell.cpp
+        platform/scene3d/sky_layers.cpp
+        platform/scene3d/sky_light.cpp
+        platform/scene3d/sky_overlap.cpp
+        platform/scene3d/sky_profiles.cpp
+        platform/scene3d/sky_relief.cpp
+        platform/scene3d/sky_rock_limit.cpp
+        platform/scene3d/sky_spire.cpp
+        platform/scene3d/sky_sun_block.cpp
+        platform/scene3d/sky_tendrils.cpp
+        platform/scene3d/sky_trees.cpp
         platform/scene3d/bake_atlas.cpp
         platform/scene3d/bake_indirect.cpp
         platform/scene3d/bake_lights.cpp
@@ -309,6 +337,8 @@ if(DOOM_BUILD_SDL)
     )
     # The SDL_gpu backend that draws it; gpu3d/internal.h holds what its files share.
     set(DOOM_GPU3D_SOURCES
+        platform/gpu3d/compute.cpp
+        platform/scene3d/gpu_sky_bakes.cpp
         platform/gpu3d/device.cpp
         platform/gpu3d/draw.cpp
         platform/gpu3d/frame.cpp

@@ -27,6 +27,7 @@
 #define MODE_STIPPLED        1024u // decal pass only: a hard silhouette's edge breaks into a stipple
 #define MODE_WET_SPRITE      2048u // airborne blood glints like floor blood (needs MODE_RELIT)
 #define MODE_GLOWING_EYES    4096u // a living monster: its eyes glow (eyeGlow in indexed.glsl)
+#define MODE_SCENERY_RETURN  4096u // non-sprite only: decorative wall in front of the original sky mask
 #define MODE_DEAD_GLOW       8192u // a shot-out lamp or screen: its glowing texels go dark (shot_lights.cpp)
 #define MODE_VOXEL           16384u // sprite lighting on native voxel mesh faces
 #define MODE_LAMP_OFF        16384u // temporarily unpowered, without physical glass damage
