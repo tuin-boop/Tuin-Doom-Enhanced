@@ -89,6 +89,7 @@ set(DOOM_SOURCES
     linuxdoom-1.10/p_telept.c
     linuxdoom-1.10/p_tick.c
     linuxdoom-1.10/p_user.c
+    linuxdoom-1.10/p_tiny.c
     linuxdoom-1.10/r_bsp.c
     linuxdoom-1.10/r_data.c
     linuxdoom-1.10/r_draw.c
@@ -325,6 +326,10 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/map.cpp
         platform/scene3d/relight.cpp
         platform/scene3d/scene.cpp
+        platform/scene3d/video_wall.cpp
+        platform/scene3d/picture_wall.cpp
+        platform/scene3d/graffiti.cpp
+        platform/scene3d/graffiti_can.cpp
         platform/scene3d/shadows.cpp
         platform/scene3d/shot_lights.cpp
         platform/scene3d/sprite_normals.cpp
@@ -356,7 +361,10 @@ if(DOOM_BUILD_SDL)
             return()
         endif()
         target_sources(${target} PRIVATE ${DOOM_SCENE3D_SOURCES} ${DOOM_GPU3D_SOURCES} platform/settings_panel.cpp
-            platform/settings_menu.cpp)
+            platform/settings_menu.cpp platform/video_player.cpp)
+        if(WIN32)
+            target_link_libraries(${target} PRIVATE mfplat mfreadwrite mfuuid ole32 propsys)
+        endif()
         set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
         target_compile_definitions(${target} PRIVATE DOOM_RENDER3D)
     endfunction()
@@ -415,6 +423,13 @@ if(DOOM_BUILD_SDL)
     endif()
     # Heretic is intentionally omitted from this Doom distribution.
     if(BUILD_TESTING)
+        add_executable(doom-menu-birthday-tests tests/menu_birthdays.c)
+        if(WIN32)
+            add_executable(doom-video-tests tests/video_player.cpp platform/video_player.cpp)
+            target_compile_features(doom-video-tests PRIVATE cxx_std_17)
+            target_link_libraries(doom-video-tests PRIVATE SDL3::SDL3 mfplat mfreadwrite mfuuid ole32 propsys)
+        endif()
+        add_test(NAME main-menu-birthdays COMMAND doom-menu-birthday-tests)
         add_executable(doom-movement-audio-tests tests/movement_audio.c
             platform/audio/resample.c platform/audio/treble.c platform/audio/step_synth.c)
         target_include_directories(doom-movement-audio-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linuxdoom-1.10"

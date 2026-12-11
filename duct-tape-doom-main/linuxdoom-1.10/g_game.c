@@ -194,6 +194,7 @@ boolean         viewactive;
 boolean         deathmatch;           	// only if started as net death
 boolean         netgame;                // only true if packets are broadcast
 boolean         playeringame[MAXPLAYERS];
+int r_spraytool=0; /* Local cosmetic tool: never emits weapon attacks. */
 player_t        players[MAXPLAYERS];
 
 int             consoleplayer;          // player taking events and displaying
@@ -347,7 +348,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	consistancy[consoleplayer][maketic%BACKUPTICS];
 
 
-    if(R_WeaponAux)R_WeaponAux(!menuactive&&!paused&&mousebuttons[1]&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO)),!menuactive&&!paused&&gamekeydown['r']);
+    if(R_WeaponAux)R_WeaponAux(!r_spraytool&&!menuactive&&!paused&&mousebuttons[1]&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO)),!r_spraytool&&!menuactive&&!paused&&gamekeydown['r']);
     strafe = gamekeydown[key_strafe] || ((!R_WeaponAux||mousebstrafe!=1)&&mousebuttons[mousebstrafe])
 	|| joybuttons[joybstrafe];
     speed = gamekeydown[key_speed] || joybuttons[joybspeed];
@@ -417,7 +418,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	forward -= forwardmove[speed] * controllermovey / 127;
     if (controllerturnx)
 	cmd->angleturn -= angleturn[tspeed] * controllerturnx * 5 / (127 * 4);
-    if (controlleractive && controlleraimassist && joybuttons[0] &&
+    if (!r_spraytool && controlleractive && controlleraimassist && joybuttons[0] &&
         gamestate == GS_LEVEL && !menuactive && !paused &&
         players[consoleplayer].mo)
         cmd->angleturn += ControllerAimCorrection(players[consoleplayer].mo);
@@ -429,14 +430,14 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	side -= sidemove[speed];
 
     // Cheat alternate fire uses an otherwise unused command bit (single player only).
-    if(!menuactive&&!paused&&!netgame&&!demoplayback&&!demorecording&&mousebuttons[1]
+    if(!r_spraytool&&!menuactive&&!paused&&!netgame&&!demoplayback&&!demorecording&&mousebuttons[1]
        &&players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))
         cmd->buttons|=BT_ATTACK|BT_ROMERO_ALT;
     // buttons
     cmd->chatchar = HU_dequeueChatChar();
 
-    if (gamekeydown[key_fire] || mousebuttons[mousebfire]
-	|| joybuttons[joybfire])
+    if (!r_spraytool && (gamekeydown[key_fire] || mousebuttons[mousebfire]
+	|| joybuttons[joybfire]))
 	cmd->buttons |= BT_ATTACK;
 
     if (gamekeydown[P_UseUZMovement()?'e':key_use] || joybuttons[joybuse] )

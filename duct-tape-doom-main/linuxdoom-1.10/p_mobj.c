@@ -35,6 +35,7 @@ rcsid[] = "$Id: p_mobj.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_tiny.h"
 #include "p_solid.h"
 #include "p_fluid.h"
 #include "m_arcade.h"
@@ -416,9 +417,9 @@ void P_ZMovement (mobj_t* mo)
     else if (! (mo->flags & MF_NOGRAVITY) )
     {
 	if (mo->momz == 0)
-	    mo->momz = -GRAVITY*2;
+	    mo->momz = -GRAVITY*2/(P_TinyActor(mo)?TINY_FACTOR:1);
 	else
-	    mo->momz -= GRAVITY;
+	    mo->momz -= GRAVITY/(P_TinyActor(mo)?TINY_FACTOR:1);
     }
 	
     if (mo->z + mo->height > mo->ceilingz)
@@ -788,6 +789,7 @@ void P_SpawnPlayer (mapthing_t* mthing)
     p->extralight = 0;
     p->fixedcolormap = 0;
     p->viewheight = VIEWHEIGHT;
+    P_TinyRelease();
 
     {extern void P_DigSetupPlayer(player_t*);P_DigSetupPlayer(p);SV_Player(p);}
     // setup gun psprite
@@ -1085,7 +1087,7 @@ P_SpawnPlayerMissile
     }
     x = source->x;
     y = source->y;
-    z = source->z + 4*8*FRACUNIT;
+    z = source->z + 4*8*FRACUNIT/(P_TinyActor(source)?TINY_FACTOR:1);
 	
     P_PeekShotOrigin(source,&x,&y,&z);
     th = P_SpawnMobj (x,y,z, type);

@@ -37,6 +37,7 @@ set(shaders
     "solid_frag|flat.frag|SOLID"
     "heat_frag|flat.frag|HEAT"
     "hud_frag|hud.frag|"
+    "paint_frag|paint.frag|"
     "emission_frag|emission.frag|"
     "blur_frag|blur.frag|"
     "mist_frag|mist.frag|"

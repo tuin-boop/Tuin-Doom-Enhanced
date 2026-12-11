@@ -34,6 +34,7 @@ rcsid[] = "$Id: p_user.c,v 1.3 1997/01/28 22:08:29 b1 Exp $";
 #include "d_event.h"
 
 #include "p_local.h"
+#include "p_tiny.h"
 
 #include "doomstat.h"
 
@@ -82,7 +83,7 @@ boolean P_DebugAllowed (void)
 
 boolean P_Flying (void)
 {
-    return debugfly && P_DebugAllowed ();
+    return (debugfly || P_TinyFlying()) && P_DebugAllowed ();
 }
 
 // "No target": monsters neither see nor hear the player.
@@ -184,6 +185,7 @@ P_Thrust
 //
 void P_CalcHeight (player_t* player) 
 {
+    if(P_TinyActor(player->mo)){player->bob=0;player->viewheight=VIEWHEIGHT/TINY_FACTOR;player->deltaviewheight=0;player->viewz=player->mo->z+player->viewheight;return;}
     int		angle;
     fixed_t	bob;
     
@@ -267,6 +269,7 @@ void P_MovePlayer (player_t* player)
 	
     player->mo->angle += (cmd->angleturn<<16);
 
+    if(P_TinyActor(player->mo)&&P_DebugAllowed()){onground=player->mo->z<=player->mo->floorz;P_TinyMove(player);return;}
     if (P_Flying ())
     {
 	onground = false;
@@ -380,6 +383,7 @@ void P_PlayerThink (player_t* player)
 	    P_RemoveMonsters ();
     }
 
+    P_TinyTick(player);
     // fixme: do this in the cheat code
     if (player->cheats & CF_NOCLIP)
 	player->mo->flags |= MF_NOCLIP;

@@ -1,6 +1,7 @@
 /* Drawing helpers: the per-frame upload of vertices and light and sector
    data, resource binding, and the world and overlay draws the passes share. */
 #include "internal.h"
+#include "../scene3d/graffiti.h"
 #include <set>
 
 namespace gpu3d {
@@ -281,6 +282,10 @@ void drawOverlays(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,const Fr
             SDL_GPUTextureSamplerBinding image[]={{gpu(draw.image->texture),linearRepeat},{paletteTexture,nearestClamp},{gpu(draw.image->texture),linearRepeat}};
             SDL_BindGPUFragmentSamplers(pass,0,image,3);drawVertices(pass,draw.vertices);
         }
+    }
+    if(!graffitiCan.empty()){
+        setView(pass,view.worldX,view.worldY,view.worldW,view.worldH,&full);
+        SDL_BindGPUGraphicsPipeline(pass,depth?sprayerPipeline:overlaySprayerPipeline);drawVertices(pass,graffitiCan);
     }
     setView(pass,0,view.uiY,width,view.uiHeight,&full);
     SDL_BindGPUGraphicsPipeline(pass,depth?hudPipeline:overlayHudPipeline);

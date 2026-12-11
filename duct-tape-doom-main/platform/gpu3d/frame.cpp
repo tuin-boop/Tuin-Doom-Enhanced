@@ -5,6 +5,10 @@ extern "C" float I_PhotoFlash(void);
    glass reflections, depth for the mist, the main view with mist and overlays,
    bloom), then presented with the HUD and the settings panel. */
 #include "internal.h"
+#include "../video_player.h"
+#include "../scene3d/video_wall.h"
+#include "../scene3d/picture_wall.h"
+#include "../scene3d/graffiti.h"
 extern "C" int Arcade_PodiumRect(float*);
 extern "C" int Arcade_MenuOpen(void);
 extern "C" int director_view_active;
@@ -15,6 +19,13 @@ namespace gpu3d {
 // coordinates place the 640x400 image at a whole-pixel scale in the middle;
 // beyond it the clamped border texels dim the view.
 static std::vector<Vertex> settingsQuad;
+static std::vector<Vertex> videoQuad,videoBackdropQuad;
+static GpuTextureRef videoTexture,videoBackdrop;
+static GpuTextureRef videoBezel;
+static GpuTextureRef picturePreviewTexture;
+static std::vector<Vertex> picturePreviewQuad;
+static int videoWidth=0,videoHeight=0;
+static uint64_t videoSerial=0;
 static std::vector<Vertex> toastyQuad,romeroQuad,arcadePodiumQuad;
 static std::vector<Vertex> arcadeRankQuad,scanQuad,pdaCursorQuad,scanPanelQuad;
 static SDL_GPUTexture *scanColor=nullptr,*scanDepth=nullptr;
@@ -59,6 +70,21 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
         SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
         SDL_GPUTextureSamplerBinding lettering={gpu(arcadeRankTexture),nearestClamp};
         SDL_BindGPUFragmentSamplers(pass,0,&lettering,1);drawVertices(pass,arcadeRankQuad);
+    }
+    if(!videoBackdropQuad.empty()&&videoBackdrop){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding background={gpu(videoBackdrop),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&background,1);drawVertices(pass,videoBackdropQuad);
+    }
+    if(!videoQuad.empty()&&videoTexture){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding movie={gpu(videoTexture),linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&movie,1);drawVertices(pass,videoQuad);
+    }
+    if(!picturePreviewQuad.empty()&&picturePreviewTexture){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding image={gpu(picturePreviewTexture),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&image,1);drawVertices(pass,picturePreviewQuad);
     }
     if(!settingsQuad.empty()) {
         SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
@@ -288,6 +314,23 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,const
     for(const auto &batch:effectBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,effectAddPipeline);
     for(const auto &batch:effectAddBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
+    SDL_BindGPUGraphicsPipeline(pass,paintPipeline);
+    for(const auto &paint:graffitiDraws){SDL_GPUTextureSamplerBinding image={gpu(paint.texture),linearClamp};SDL_BindGPUFragmentSamplers(pass,0,&image,1);drawVertices(pass,paint.vertices);}
+    SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,graffitiMist);
+    if(videoTexture&&!videoWallPicture.empty()){
+        SDL_BindGPUGraphicsPipeline(pass,videoWallPipeline);
+        SDL_GPUTextureSamplerBinding bezel={gpu(videoBezel),linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&bezel,1);drawVertices(pass,videoWallBorder);
+        SDL_GPUTextureSamplerBinding picture={gpu(videoTexture),linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&picture,1);drawVertices(pass,videoWallPicture);
+    }
+    if(!pictureWallDraws.empty()){
+        SDL_BindGPUGraphicsPipeline(pass,pictureWallPipeline);
+        for(const auto &picture:pictureWallDraws){
+            SDL_GPUTextureSamplerBinding image={gpu(picture.texture),nearestClamp};
+            SDL_BindGPUFragmentSamplers(pass,0,&image,1);drawVertices(pass,picture.vertices);
+        }
+    }
     SDL_BindGPUGraphicsPipeline(pass,crestPipeline);drawVertices(pass,crestVertices);
     // Window glass over everything behind it, shards included; it writes no depth.
     if(!glassVertices.empty()) {
@@ -429,6 +472,8 @@ static void submitProfiled(SDL_GPUCommandBuffer *render,uint64_t frameStart) {
     profile.frame.cpuMs=(submit-frameStart)/1e6;profile.frame.gpuMs=(done-submit)/1e6;
 }
 void releaseReflection() {
+    picturePreviewTexture.reset();picturePreviewQuad.clear();
+    videoTexture.reset();videoBackdrop.reset();videoBezel.reset();videoSerial=0;videoWidth=videoHeight=0;
     release(scanColor);release(scanDepth);
     for(MirrorTarget *t:{&liquidMirror,&glassMirror}) {release(t->color);release(t->depth);t->width=t->height=0;}
     release(probeAtlas);release(probeDepth);probeAtlasSerial=~0u;
@@ -478,7 +523,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     bool msaa=sampleCount!=SDL_GPU_SAMPLECOUNT_1;
     // Transient quads join the frame upload; textures created while drawing
     // go through the upload command buffer, which is submitted first.
-    std::vector<SpriteDraw> weapons;if(worldPending&&!director_view_active)weapons=weaponDraws(camera);
+    std::vector<SpriteDraw> weapons;if(worldPending&&!director_view_active&&!I_GraffitiEquipped())weapons=weaponDraws(camera);
     // Keep the original weapon scale, but allow its artwork outside the 4:3
     // UI rectangle. A full scissor alone cannot undo clip-space clipping.
     for(auto &draw:weapons)for(auto &v:draw.vertices)
@@ -495,6 +540,101 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     for(auto &v:hud)v.x=(v.x*view.uiWidth+2*view.uiX+view.uiWidth-width)/width;
     std::vector<Vertex> cross;if(!director_view_active&&!pdaActive)cross=crosshairVertices(view.worldW,view.worldH);
     std::vector<const std::vector<Vertex>*> transient={&hud,&cross};
+    videoPlayer::pump();
+    pictureWallPump();
+    // Keep source detail at the actual display size, including fullscreen.
+    // The small overlay only needs its own pixels, never a full 4K upload.
+    videoPlayer::setOutputSize((videoPlayer::fullscreen||videoPlayer::onWall)?(int)drawableWidth:(int)std::ceil(drawableWidth*std::clamp(videoPlayer::size,15,40)*.01f),
+        (videoPlayer::fullscreen||videoPlayer::onWall)?(int)drawableHeight:(int)std::ceil(drawableHeight*.45f));
+    videoPlayer::Frame movie;
+    if(videoPlayer::frame(movie,videoSerial)){
+        videoSerial=movie.serial;
+        if(movie.rgba.empty()){videoTexture.reset();videoWidth=videoHeight=0;}
+        else {
+            if(!videoTexture||videoWidth!=movie.width||videoHeight!=movie.height){
+                videoTexture.reset();videoTexture=gpuCreateTexture(GpuFormat::RGBA8,movie.width,movie.height,movie.rgba.data(),movie.width*4);
+            }else gpuUpdateTexture(videoTexture,GpuFormat::RGBA8,{{0,0,movie.width,movie.height}},movie.rgba.data(),movie.width*4);
+            videoWidth=movie.width;videoHeight=movie.height;
+        }
+    }
+    // Hidden render checks can exercise the same four-tap transition.
+    static bool fullVideoChecked=false;
+    if(!fullVideoChecked&&videoWidth&&M_CheckParm((char*)"-rendercheck")&&M_CheckParm((char*)"-renderfullvideo")){
+        uint64_t time=SDL_GetTicks();videoPlayer::resetUseTaps();
+        for(int i=0;i<4;++i)videoPlayer::useTap(time+i*100);
+        fullVideoChecked=true;
+    }
+    videoWallBuild(camera,videoHeight?(float)videoWidth/videoHeight:0);
+    static bool wallVideoChecked=false;
+    if(!wallVideoChecked&&videoWidth&&M_CheckParm((char*)"-rendercheck")&&M_CheckParm((char*)"-renderwallvideo")){
+        uint64_t time=SDL_GetTicks();videoPlayer::resetUseTaps();
+        for(int i=0;i<3;++i)videoPlayer::useTap(time+i*100);
+        videoPlayer::updateUseTaps(time+601);
+        if(!videoPlayer::onWall)I_Error((char*)"Video wall check: no suitable wall at this viewpoint");
+        videoWallBuild(camera,(float)videoWidth/videoHeight);
+        if(videoWallPicture.size()!=6||videoWallBorder.size()!=6)I_Error((char*)"Video wall check: missing framed picture");
+        if(M_CheckParm((char*)"-renderwallresize")){
+            auto span=[](){const auto &v=videoWallPicture;return std::hypot(v[1].x-v[0].x,v[1].y-v[0].y);};
+            float initial=span();
+            if(!videoWallScroll(-2))I_Error((char*)"Video wall resize: aimed screen did not accept scrolling");
+            videoWallBuild(camera,(float)videoWidth/videoHeight);float small=span();
+            if(small>=initial)I_Error((char*)"Video wall resize: scroll down did not shrink screen");
+            if(!videoWallScroll(4))I_Error((char*)"Video wall resize: scroll up was not accepted");
+            videoWallBuild(camera,(float)videoWidth/videoHeight);
+            if(span()<=small)I_Error((char*)"Video wall resize: scroll up did not enlarge screen");
+            Uniforms away=camera;away.forward[0]*=-1;away.forward[1]*=-1;
+            videoWallBuild(away,(float)videoWidth/videoHeight);
+            if(videoWallScroll(1))I_Error((char*)"Video wall resize: scrolling away from screen changed it");
+            videoWallBuild(camera,(float)videoWidth/videoHeight);
+        }
+        wallVideoChecked=true;
+    }
+    graffitiBuild(camera);
+    for(const auto &paint:graffitiDraws)transient.push_back(&paint.vertices);
+    transient.push_back(&graffitiMist);
+    transient.push_back(&graffitiCan);
+    pictureWallBuild(camera);
+    for(const auto &picture:pictureWallDraws)transient.push_back(&picture.vertices);
+    int pngWidth=0,pngHeight=0;bool pngFull=false;
+    picturePreviewTexture=pictureWallPreview(pngWidth,pngHeight,pngFull);picturePreviewQuad.clear();
+    if(picturePreviewTexture&&pngWidth&&pngHeight){
+        float w=drawableWidth*(pngFull?1.f:.25f),h=w*pngHeight/pngWidth;
+        float maxH=drawableHeight*(pngFull?1.f:.45f);if(h>maxH){w*=maxH/h;h=maxH;}
+        float x=pngFull?(drawableWidth-w)*.5f:std::max(8.f,drawableHeight*.012f);
+        float y=pngFull?(drawableHeight-h)*.5f:std::max(8.f,drawableHeight*.012f);
+        screenQuad(picturePreviewQuad,2*x/drawableWidth-1,1-2*y/drawableHeight,2*w/drawableWidth,2*h/drawableHeight,0,0,1,1);
+        transient.push_back(&picturePreviewQuad);
+    }
+    if(!videoWallPicture.empty()&&videoTexture){
+        if(!videoBezel){
+            unsigned bezel[64*64];
+            for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+                int edge=std::min({x,y,63-x,63-y});
+                unsigned grey=edge==0?10:edge==1?112:edge==2?62:edge==3?22:14;
+                bezel[y*64+x]=0xff000000u|grey|(grey<<8)|(grey<<16);
+                if(y>=60&&y<=61&&x>=49&&x<=54)bezel[y*64+x]=0xff55e088u;
+            }
+            videoBezel=gpuCreateTexture(GpuFormat::RGBA8,64,64,bezel,64*4);
+        }
+        transient.push_back(&videoWallBorder);transient.push_back(&videoWallPicture);
+    }
+    videoQuad.clear();videoBackdropQuad.clear();
+    if(videoPlayer::visible&&!videoPlayer::onWall&&videoTexture&&videoWidth&&videoHeight){
+        float vw=drawableWidth*std::clamp(videoPlayer::size,15,40)*.01f;
+        float vh=vw*videoHeight/videoWidth;
+        if(vh>drawableHeight*.45f){vw*=drawableHeight*.45f/vh;vh=drawableHeight*.45f;}
+        float margin=std::max(8.f,drawableHeight*.012f);
+        float x=margin,y=margin;
+        if(videoPlayer::fullscreen){
+            const unsigned black=0xff000000u;
+            if(!videoBackdrop)videoBackdrop=gpuCreateTexture(GpuFormat::RGBA8,1,1,&black,4);
+            screenQuad(videoBackdropQuad,-1,1,2,2,0,0,1,1);transient.push_back(&videoBackdropQuad);
+            vw=std::min((float)drawableWidth,(float)drawableHeight*videoWidth/videoHeight);vh=vw*videoHeight/videoWidth;
+            x=(drawableWidth-vw)*.5f;y=(drawableHeight-vh)*.5f;
+        }
+        screenQuad(videoQuad,2*x/drawableWidth-1,1-2*y/drawableHeight,2*vw/drawableWidth,2*vh/drawableHeight,0,0,1,1);
+        transient.push_back(&videoQuad);
+    }
     const float scanShift=scanPanelVisible&&!pdaActive?width-view.uiX-view.uiWidth+scanPopupSlide*view.uiWidth/320:0.f;
     scanPanelQuad.clear();
     if(scanPanelVisible&&!pdaActive){screenQuad(scanPanelQuad,2*(view.uiX+scanShift)/width-1,1-2*view.uiY/height,2*view.uiWidth/width,2*view.uiHeight/height,0,0,1,1);for(auto &v:scanPanelQuad)v.light=scanPopupAlpha;transient.push_back(&scanPanelQuad);}

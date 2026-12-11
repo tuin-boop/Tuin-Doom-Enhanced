@@ -17,6 +17,8 @@ The Windows launcher includes the engine and the supplied FluidWeapons, FluidWea
 
 ## Latest update
 
+The December 11 update adds **wall-mounted MP4/WebM videos with live colored lighting**, **transparent PNG wall pictures**, a **voxel graffiti sprayer with a color wheel**, **ant-size Tiny mode with walking and jetpack flight**, and **calendar birthday messages**. Start in **F4 > Video**, **F4 > Graffiti**, or **F4 > Game > Tiny explorer**. [Latest release notes](docs/changes/RELEASE-2026-12-11-WALL-VIDEO.md).
+
 The December 8 update adds **detailed Doom 1/2 skies**, steadier cloud motion and smoother sky gradients; **doorway lighting, room-wide flashes and monster light blocking**; **map-traced room reverberation and optional headphone spatial audio**; and **Xbox controller support** with configurable buttons, sensitivity, controller-only aim assistance and stick-based weapon selection. CPU light baking remains the default; optional GPU baking covers sunlight, sky light and ambient occlusion.
 
 **Finish outdoor walls** is a **highly experimental visual option**, **off by default**, under **F4 > Atmosphere > Air**. Enabling it requires confirmation, with **No** selected initially. It can extend nearby wall textures around exposed building corners without changing collision or shooting, but may produce incorrect walls or clipping on some maps. [Full December release notes](docs/changes/RELEASE-2026-12-08-SKIES-AUDIO.md).
@@ -38,6 +40,33 @@ Type `johnromerogod` for the optional sticky/drunken rocket cheat. Right-click l
 Compatible classic/Boom map WADs are supported; arbitrary GZDoom/UDMF maps and general ZScript are not supported. Native voxel models do not implement the pack's scripts or sprite-specific deformation. Destruction can bypass map progression; performance depends on map complexity and accumulated damage.
 
 ## Features added in this version
+
+### Tiny explorer
+
+- **F4 > Game > Shrink to ant size** makes your body, collision radius, eye height, walking speed and gravity 1/128 of normal size. New levels start at normal size; saves retain the actual body size. Single player only.
+- **Tiny jetpack** starts enabled: WASD flies toward your view, Space rises, C descends, and Shift boosts. Release movement to hover. Controller: A rises, B descends, and left stick click boosts. Switch the jetpack off in F4 to walk; Space gives a tiny jump.
+- **Return to normal size** restores you where you are. Growth is blocked under low ceilings or inside narrow gaps; move to an open area and try again. Walls and solid things still block movement.
+
+### Graffiti sprayer
+
+- **F4 > Graffiti** is the only way to equip the spray can. Open **Color wheel...** and click or drag to choose any paint color; the center is white and the rim is saturated. The adjacent brightness slider reaches black. **Choose color** applies it; **Cancel** or Escape keeps your previous color. Arrows adjust the color, Tab switches to brightness, and Enter applies. Twelve presets remain available. Adjust spray size and pressure, then choose **Equip sprayer**.
+- Hold **left mouse**, the configured keyboard fire key, or **controller fire** while aiming at a nearby solid wall; move your aim to draw. Right mouse or **Put sprayer away** returns to the normal weapon. Number keys also put the can away. Your weapon does not shoot while the sprayer is equipped.
+- Aerosol paint has scattered droplets, soft overspray, distance-dependent spread and gradual color/opacity buildup. A genuine voxel spray can (without arms or hands), drifting mist and a quiet spray hiss accompany it. The selected paint colors the can's label, and mist comes from the modeled nozzle. No ammo is consumed.
+- **Clear graffiti** removes the paint. This is local cosmetic wall paint, cleared on level changes or loading a save; it is not saved or sent to other multiplayer players. Paint memory is bounded to 64 wall faces and 64 MB, with only changed texture regions uploaded during spraying.
+
+### In-game video player
+
+- **F4 > Video > Choose video...** opens a local **MP4 or WebM** video in the top-left corner while you play. Playback uses the installed Windows media codecs; no extra player or executable is required. H.264/AAC MP4 and VP8/Vorbis or VP9/Opus WebM are tested; other codec combinations depend on Windows codec availability.
+- Pause/resume, restart, skip back/forward thirty seconds, four sizes, independent audio volume, looping, and stop controls are in the same tab. Turning **Show video** off pauses both picture and audio.
+- During playback, **Numpad +** or **]** skips forward thirty seconds; **Numpad -** or **[** goes back thirty seconds. Hold the key to repeat after the keyboard's initial repeat delay, at most five skips per second; release it to stop. These work for corner, fullscreen, and wall videos, and only handle the keys when a video is visible.
+- While a video is playing in the corner, tap **Use** (normally **E**, or the controller Use button) **three times quickly while facing a nearby wall** to mount it there in a framed screen. It waits 400 ms after the third tap to distinguish it from a fourth. **Four taps from the corner** select fullscreen instead; **four while fullscreen or wall-mounted** stop and hide the video and silence its audio. Holding the key does not count; taps must be within 400 ms of one another. Screens preserve the video's proportions, stay on the selected wall, and are hidden by intervening map geometry and monsters. Changing levels returns a wall video to the corner.
+- Aim at a wall-mounted video and **scroll up/down** to enlarge/shrink it. The picture keeps its proportions and bezel, and its maximum size fits the selected wall surface. Scrolling elsewhere does not resize it.
+- Ordinary Use presses still open doors and activate switches while a wall video plays, on keyboard and controller. The fourth rapid tap is handled by the video shortcut.
+- To change a mounted video's file, use **F4 > Video > Choose video...** as usual. The new MP4/WebM replaces it on the same wall, keeping the frame's position and size. Different video proportions fit inside that frame; cancelling the picker or selecting an unsupported file keeps the previous movie.
+- **F4 > Video > Load PNG pictures...** is a separate picture option. Choose one or several PNGs; each appears in the top-left corner, then **three quick Use/E taps at a wall** place it. Earlier pictures remain when you load and place more. A multi-file selection advances to the next preview after each placement.
+- PNG transparency, including translucent edges, is preserved on the preview and wall, with crisp pixel-art scaling. Aim at a picture and scroll to resize it. Four quick Use taps remove the aimed picture; the menu also offers removal, clearing placed pictures, and cancelling a preview. Placements last for the current level. Up to 64 pictures and 256 MB of loaded image textures are supported, with source PNGs up to 4096 pixels per side.
+- Wall screens cast live colored light from six areas (three across, two down). Each area's predominant visible hue controls the light color; picture brightness controls intensity, so small bright alerts cannot overpower a larger darker picture. The lower image illuminates the floor independently of the upper image. Colors blend smoothly, the glow scales with the screen, and existing wall/doorway occlusion keeps it from shining through solid walls. Pausing holds the picture's light; stopping or hiding the video removes it.
+- Off at startup; the movie is not automatically reopened next session. Decoding starts only when a file is selected, runs on a separate worker, and keeps a bounded frame/audio buffer. Video resolution adapts to its physical display size: the corner overlay uses smaller frames, while fullscreen preserves source detail up to 4K, independent of the game's render-resolution setting. Source dimensions up to 4096 pixels per side are accepted; video proportions are preserved and smaller sources are not enlarged during decoding.
 
 ### Weapons and bundled mods
 

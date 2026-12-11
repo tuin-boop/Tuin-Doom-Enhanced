@@ -24,6 +24,7 @@
 extern "C" {
 #include "doomdef.h"
 #include "doomstat.h"
+#include "p_tiny.h"
 #include "r_state.h"
 #include "r_sky.h"
 #include "doomdata.h"

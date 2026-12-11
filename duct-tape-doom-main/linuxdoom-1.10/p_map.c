@@ -37,6 +37,7 @@ rcsid[] = "$Id: p_map.c,v 1.5 1997/02/03 22:45:11 b1 Exp $";
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_tiny.h"
 #include "p_solid.h"
 #include "p_digwall.h"
 
@@ -363,6 +364,8 @@ boolean PIT_CheckThing (mobj_t* thing)
     if (thing == tmthing)
 	return true;
     
+    if(P_TinyActor(tmthing)&&(tmthing->z>=thing->z+thing->height||tmthing->z+tmthing->height<=thing->z))return true;
+
     // check for skulls slamming into things
     if (tmthing->flags & MF_SKULLFLY)
     {
@@ -649,7 +652,7 @@ P_TryMove
 	    return false;	// mobj must lower itself to fit
 
 	if ( !(thing->flags&MF_TELEPORT)
-	     && tmfloorz - thing->z > 24*FRACUNIT )
+	     && tmfloorz - thing->z > 24*FRACUNIT/(P_TinyActor(thing)?TINY_FACTOR:1) )
 	    return false;	// too big a step up
 
 	if ( !(thing->flags&(MF_DROPOFF|MF_FLOAT))
@@ -840,7 +843,7 @@ boolean PTR_SlideTraverse (intercept_t* in)
     if (opentop - slidemo->z < slidemo->height)
 	goto isblocking;		// mobj is too high
 
-    if (openbottom - slidemo->z > 24*FRACUNIT )
+    if (openbottom - slidemo->z > 24*FRACUNIT/(P_TinyActor(slidemo)?TINY_FACTOR:1) )
 	goto isblocking;		// too big a step up
 
     // this line doesn't block movement
@@ -1349,7 +1352,7 @@ P_AimLineAttack
     
     x2 = x1 + (distance>>FRACBITS)*finecosine[angle];
     y2 = y1 + (distance>>FRACBITS)*finesine[angle];
-    shootz = t1->z + (t1->height>>1) + 8*FRACUNIT;
+    shootz = t1->z + (t1->height>>1) + 8*FRACUNIT/(P_TinyActor(t1)?TINY_FACTOR:1);
 
     P_PeekShotOrigin(t1,&x1,&y1,&shootz);
     x2=x1+(distance>>FRACBITS)*finecosine[angle];
@@ -1396,7 +1399,7 @@ P_LineAttack
     la_damage = damage;
     x2 = x1 + (distance>>FRACBITS)*finecosine[angle];
     y2 = y1 + (distance>>FRACBITS)*finesine[angle];
-    shootz = t1->z + (t1->height>>1) + 8*FRACUNIT;
+    shootz = t1->z + (t1->height>>1) + 8*FRACUNIT/(P_TinyActor(t1)?TINY_FACTOR:1);
     attackrange = distance;
     aimslope = slope;
     if (la_freeaim)

@@ -11,7 +11,7 @@ float cornerPeekRoll=0;
 float cornerPeekAim[2]={};
 static uint64_t peekClock=0;
 static bool peekAllowed(){
-    return settings.accelerated&&settings.cornerPeek&&gamestate==GS_LEVEL&&!menuactive&&!paused
+    return settings.accelerated&&settings.cornerPeek&&!P_TinyActive()&&gamestate==GS_LEVEL&&!menuactive&&!paused
         &&!I_Render3DSettingsOpen()&&!demoplayback&&!demorecording&&!netgame
         &&displayplayer==consoleplayer&&players[displayplayer].health>0&&players[displayplayer].mo;
 }

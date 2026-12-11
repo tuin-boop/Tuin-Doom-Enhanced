@@ -5,9 +5,14 @@ extern "C" {
 #include "p_arena.h"
 }
 extern "C" int Menu_BrandOpen(void);
+extern "C" void M_StartControlPanel(void);
 /* The scene's public state, its lifecycle and the per-frame entry points
    (prepareFrame), plus the backend-independent I_Render3D calls. */
 #include "internal.h"
+#include "../video_player.h"
+#include "video_wall.h"
+#include "picture_wall.h"
+#include "graffiti.h"
 #include "../shaders/feature_flags.h"
 #include "modern_hud.h"
 #include "weapon_wheel.h"
@@ -108,6 +113,23 @@ static double worldInterpolation(uint64_t now){
 static void beforeTic() {
     if(gamestate!=GS_LEVEL||!players[displayplayer].mo||paused) {tickTime=0;return;}
     renderViewPlace(players[displayplayer]);
+    static unsigned tinyCheckLevel=~0u;
+    if(M_CheckParm((char*)"-rendertiny")&&tinyCheckLevel!=r_levelserial){
+        tinyCheckLevel=r_levelserial;
+        player_t &p=players[displayplayer];mobj_t *m=p.mo;int oldJet=tinyJetpack;ticcmd_t oldCmd=p.cmd;
+        if(!P_SetTiny(&p,true)||m->height!=mobjinfo[MT_PLAYER].height/TINY_FACTOR||m->radius!=mobjinfo[MT_PLAYER].radius/TINY_FACTOR)I_Error((char*)"Tiny check: collision body did not shrink");
+        tinyJetpack=1;p.cmd={};P_TinyKey(' ',1);P_TinyMove(&p);if(m->momz<=0)I_Error((char*)"Tiny check: jetpack did not rise");
+        P_TinyRelease();P_TinyKey('c',1);P_TinyMove(&p);if(m->momz>=0)I_Error((char*)"Tiny check: jetpack did not descend");
+        P_TinyRelease();P_TinyMove(&p);if(m->momz)I_Error((char*)"Tiny check: hover did not stop");
+        tinyJetpack=0;p.cmd.forwardmove=25;P_TinyMove(&p);if(std::hypot(float(m->momx),float(m->momy))>FRACUNIT/4)I_Error((char*)"Tiny check: walking speed was not scaled");
+        sector_t *sector=m->subsector->sector;fixed_t ceiling=sector->ceilingheight;sector->ceilingheight=m->floorz+2*FRACUNIT;
+        if(P_SetTiny(&p,false))I_Error((char*)"Tiny check: grew into a low ceiling");sector->ceilingheight=ceiling;
+        if(!P_SetTiny(&p,false)||m->height!=mobjinfo[MT_PLAYER].height)I_Error((char*)"Tiny check: failed to grow in open space");
+        if(!P_SetTiny(&p,true))I_Error((char*)"Tiny check: failed to shrink again");
+        tinyJetpack=oldJet;p.cmd=oldCmd;P_TinyRelease();
+        fprintf(stderr,"Tiny mode check passed: 1/128 body, walk speed, rise/descend/hover, blocked growth and normal restoration.\n");
+    }
+
     mobj_t *mo=players[displayplayer].mo;
     snapshotWeaponPositions();
     oldEye[0]=units(mo->x);oldEye[1]=units(mo->y);oldEye[2]=units(players[displayplayer].viewz);
@@ -216,12 +238,17 @@ void applySettings() {
     bakedAuthored=settings.authored;
 }
 void sceneInit(SDL_Window *window) {
+    videoPlayer::setWallHandler(videoWallPlace);
     gameWindow=window;
     int config=M_CheckParm((char*)"-graphics");
     if(config&&config+1<myargc)graphicsConfig=myargv[config+1];
     loadSettings();if(M_CheckParm((char*)"-classic"))settings.accelerated=0;
     if(M_CheckParm((char*)"-fullscreen"))settings.fullscreen=1;
-    if(M_CheckParm((char*)"-rendercheck"))settings.accelerated=1;
+    if(M_CheckParm((char*)"-rendercheck")){settings.accelerated=1;videoPlayer::volume=0;videoPlayer::pump();}
+    int video=M_CheckParm((char*)"-video");
+    if(video&&video+1<myargc)videoPlayer::open(myargv[video+1]);
+    int png=M_CheckParm((char*)"-png");
+    if(png&&png+1<myargc)pictureWallLoad(myargv[png+1]);
     int fov=M_CheckParm((char*)"-fov");if(fov&&fov+1<myargc)settings.fov=std::clamp((float)atof(myargv[fov+1]),60.0f,120.0f);
     flashlightOn=M_CheckParm((char*)"-flashlight")!=0&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT);
     int tintOption=M_CheckParm((char*)"-flashlighttint");
@@ -233,6 +260,9 @@ void sceneInit(SDL_Window *window) {
     if(paletteOption&&paletteOption+1<myargc)settings.palette=atoi(myargv[paletteOption+1])!=0;
 }
 void sceneShutdown() {
+    graffitiShutdown();
+    pictureWallShutdown();
+    videoPlayer::setWallHandler(nullptr);videoWallReset();
     roomPulseShutdown();skyLayersShutdown();skyLightShutdown();
     arcadePodiumTexture.reset();arcade_podium_hires=0;
     arcadeRankTexture.reset();
@@ -251,6 +281,9 @@ void sceneShutdown() {
 // A new level, or the first after shutdown: each part forgets the last
 // level, then the map and what is built from it at level load.
 static void startLevel() {
+    graffitiClear();I_GraffitiPutAway();
+    pictureWallClear();
+    videoWallReset();
     loadingStage(LoadStage::Map);
     stopRelight();
     vertexSections.clear();batches.clear();shadowBatches.clear();mirrorBatches.clear();clearSurfaceLights();shotLightsShutdown();
@@ -397,7 +430,7 @@ FrameView prepareFrame(int w,int h) {
     uint64_t prepareStart=profileStart();
     static unsigned profileSerial;
     if(profile.enabled) {profile.frame=I_Render3DFrameProfile{};profile.frame.serial=++profileSerial;pitch=0;}
-    camera.projection[2]=1;camera.projection[3]=32768;
+    camera.projection[2]=P_TinyActor(players[displayplayer].mo)?.0625f:1;camera.projection[3]=32768;
     camera.style[0]=settings.ps2Style&&worldPending;
     camera.effects[0]=settings.filter;camera.effects[1]=settings.retro;
     camera.texFilter[0]=settings.sharpSoftness;camera.texFilter[1]=settings.paletteMips&&settings.filter;
@@ -687,6 +720,8 @@ static int renderFramesTaken=0;
 bool renderCheckDue() {
     int after=renderArg("-rendertic",10)+renderFramesTaken*std::max(1,renderArg("-renderevery",1));
     bool due=M_CheckParm((char*)"-rendercheck")&&worldPending&&gametic>after;
+    if(due&&M_CheckParm((char*)"-video")&&videoPlayer::status().find("Cannot play")==std::string::npos&&videoPlayer::progress().seconds<.15)return false;
+    if(due&&M_CheckParm((char*)"-rendermainmenu")&&!menuactive){M_StartControlPanel();return false;}
     if(due&&M_CheckParm((char*)"-rendersettings")&&!I_Render3DSettingsOpen()) {I_Render3DSettingsMenu();return false;}
     return due;
 }

@@ -333,6 +333,11 @@ void I_InitSound(void)
 }
 void I_ShutdownSound(void)
 {
+#ifdef DOOM_RENDER3D
+    /* Stop the video worker before SDL tears down the audio subsystem. */
+    extern void I_VideoShutdown(void);
+    I_VideoShutdown();
+#endif
     I_LevelEnding();
     Game_TraceShots(NULL);
     SDL_DestroyAudioStream(stream); stream = NULL;

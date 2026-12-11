@@ -32,6 +32,8 @@ rcsid[] = "$Id: m_menu.c,v 1.7 1997/02/03 22:45:10 b1 Exp $";
 #include <fcntl.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <time.h>
+#include "m_birthdays.h"
 
 
 #include "doomdef.h"
@@ -2039,7 +2041,7 @@ void M_Drawer (void)
     if (currentMenu->routine)
 	currentMenu->routine();         // call Draw routine
     
-    if(currentMenu==&MainDef)menu_brand();
+    if(currentMenu==&MainDef){menu_brand();menu_birthday();}
 
     // DRAW MENU
     x = currentMenu->x;

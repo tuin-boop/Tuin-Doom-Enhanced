@@ -235,6 +235,50 @@ static void menu_brand(void){
     }
     arcade_rank_tint=0;
 }
+/* Calendar shout-outs use the computer's local date, independent of IWAD.
+   -birthdaydate YYYY-MM-DD is a preview override; it never changes the clock. */
+static void menu_birthday(void){
+    static time_t checked=(time_t)-1;
+    static int year,month,day;
+    time_t now=time(NULL);
+    if(now!=checked){
+        checked=now;struct tm *date=localtime(&now);
+        if(date){year=date->tm_year+1900;month=date->tm_mon+1;day=date->tm_mday;}
+        else year=month=day=0;
+    }
+    int preview=M_CheckParm("-birthdaydate");
+    if(preview&&preview+1<myargc){
+        int y,m,d;char extra;
+        if(sscanf(myargv[preview+1],"%d-%d-%d%c",&y,&m,&d,&extra)==3){year=y;month=m;day=d;}
+    }
+    int birthday=MenuBirthday_Find(year,month,day);if(birthday<0)return;
+    const menu_birthday_t *game=&menu_birthdays[birthday];
+    int saved_ink=arcade_ink;char age[16];snprintf(age,sizeof(age),"%d",year-game->year);
+    arcade_init_colors();
+    arcade_box(3,66,57,107,0);
+    arcade_box(3,66,57,1,arcade_colors[(arcade_clock/7)%7]);
+    arcade_box(3,172,57,1,arcade_colors[(arcade_clock/7+3)%7]);
+    arcade_box(3,66,1,107,arcade_shades[1][6]);arcade_box(59,66,1,107,arcade_shades[1][6]);
+    arcade_ink=4;
+    arcade_font(31-arcade_width("HAPPY")/2,75,"HAPPY",1);
+    arcade_font(31-arcade_width("BIRTHDAY!")/2,85,"BIRTHDAY!",1);
+    arcade_ink=1;
+    arcade_font(31-arcade_width(game->name)/2,101,game->name,1);
+    if(*game->second)arcade_font(31-arcade_width(game->second)/2,109,game->second,1);
+    arcade_ink=4;arcade_font(31-arcade_width(age),122,age,2);
+    arcade_font(31-arcade_width("YEARS OLD!")/2,139,"YEARS OLD!",1);
+    arcade_ink=1;
+    arcade_font(31-arcade_width(game->cheer)/2,153,game->cheer,1);
+    arcade_font(31-arcade_width(game->cheer_second)/2,162,game->cheer_second,1);
+    /* Cosmetic confetti has its own deterministic motion, never gameplay RNG. */
+    for(int i=0;i<10;++i){
+        int x=7+(i*19+arcade_clock/5)%48,y=69+(i*23+arcade_clock/2)%99;
+        if((y>91&&y<98)||(y>145&&y<151)||y<73){
+            arcade_box(x,y,1,2,arcade_colors[(i+arcade_clock/9)%7]);
+        }
+    }
+    arcade_ink=saved_ink;arcade_rank_tint=0;
+}
 static void arcade_text(int x,int y,const char *s){int scale=arcade_width(s)*2<=304-x?2:1;arcade_font(x,y,s,scale);}
 static void arcade_center(int y,const char *s){int scale=arcade_width(s)*2<=288?2:1;arcade_font(160-arcade_width(s)*scale/2,y,s,scale);}
 static void arcade_small(int center,int y,const char *s){char label[32];snprintf(label,sizeof(label),"%s",s);while(arcade_width(label)*2>48&&strlen(label)>1)label[strlen(label)-1]=0;arcade_font(center-arcade_width(label),y,label,2);}

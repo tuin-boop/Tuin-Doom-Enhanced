@@ -1,6 +1,7 @@
 /* Dynamic lights collected each frame: muzzle flashes, projectiles,
    decorations, barrels and door spill, packed for the GPU. */
 #include "internal.h"
+#include "video_wall.h"
 #include "frame_workers.h"
 extern "C" {
 #include "p_local.h"
@@ -321,6 +322,7 @@ void collectFlashes(float fraction,const Uniforms &camera) {
         float strength=p.strength*doom_flash_fade(leveltime-p.tic,fraction);
         if(strength>0) {appendLight(p.x,p.y,p.z,p.radius,strength,p.color,p.source,0.75f);roomPulseAdd(p.x,p.y,p.radius,strength);}
     }
+    videoWallLights(camera);
     // Live WAD missile objects supply continuous light, including their bright
     // impact frames. Keep the nearest eight so rapid fire has a bounded cost.
     struct Candidate {mobj_t *thing;float distance;};

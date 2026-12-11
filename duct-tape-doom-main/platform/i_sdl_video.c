@@ -4,6 +4,7 @@ extern int r_photoactive;
 #include <string.h>
 #include "doomdef.h"
 #include "doomstat.h"
+#include "p_tiny.h"
 #include "d_main.h"
 #include "g_game.h"
 #include "d_event.h"
@@ -15,6 +16,15 @@ extern int r_photoactive;
 #include <SDL3/SDL.h>
 #ifdef DOOM_RENDER3D
 #include "i_render3d.h"
+extern int I_VideoUseTap(uint64_t milliseconds);
+extern int I_VideoFullscreen(void);
+extern int I_VideoSeekHotkey(int direction);
+extern int I_VideoWallScroll(float steps);
+extern void I_VideoResetUseTaps(void);
+extern int key_use,key_fire;
+extern int I_GraffitiEquipped(void);
+extern void I_GraffitiFire(int,int),I_GraffitiRelease(void),I_GraffitiPutAway(void);
+static boolean videoUsePadConsumed;
 static boolean accel;
 #endif
 
@@ -106,9 +116,16 @@ static void controllerButton(const SDL_GamepadButtonEvent *event,boolean down)
         default: break;
     }
     if(scan!=SDL_SCANCODE_UNKNOWN)controllerKey(scan,down);
+#ifdef DOOM_RENDER3D
+    if(!down&&event->button==controllerBinding(1,SDL_GAMEPAD_BUTTON_SOUTH))videoUsePadConsumed=false;
+#endif
     if(menuactive||gamestate!=GS_LEVEL||paused)return;
 #ifdef DOOM_RENDER3D
     if(accel&&I_Render3DSettingsOpen())return;
+    if(accel&&!P_TinyFlying()&&!I_PdaOpen()&&!I_Render3DWheelOpen()&&!r_photoactive&&event->button==controllerBinding(1,SDL_GAMEPAD_BUTTON_SOUTH)){
+        if(!down)videoUsePadConsumed=false;
+        else {int wasFullscreen=I_VideoFullscreen();int changed=I_VideoUseTap(SDL_GetTicks());if(wasFullscreen||changed)videoUsePadConsumed=true;}
+    }
 #endif
     if(event->button==controllerBinding(3,SDL_GAMEPAD_BUTTON_NORTH))controllerKey(SDL_SCANCODE_Q,down);
     if(event->button==controllerBinding(4,SDL_GAMEPAD_BUTTON_BACK))controllerKey(SDL_SCANCODE_P,down);
@@ -123,6 +140,9 @@ static void controllerButton(const SDL_GamepadButtonEvent *event,boolean down)
 
 static void releaseGamepadButtons(void)
 {
+#ifdef DOOM_RENDER3D
+    videoUsePadConsumed=false;
+#endif
     if(!gamepad)return;
     SDL_JoystickID id=SDL_GetGamepadID(gamepad);
     for(int button=0;button<SDL_GAMEPAD_BUTTON_COUNT;++button)if(gamepadButtonDown[button]) {
@@ -151,6 +171,10 @@ static void sampleGamepad(boolean focused)
     if(seconds>0.05f)seconds=0.05f;
     controllerLastSample=now;
     if(!gamepad||!focused) {
+        P_TinyPad(0,0,0);
+#ifdef DOOM_RENDER3D
+        if(accel)I_GraffitiFire(4,0);
+#endif
         if(gamepad)post(ev_joystick,0,0,0);
         G_SetControllerAxes(0,0,0);G_SetControllerActive(false);controllerLastInput=0;return;
     }
@@ -171,7 +195,16 @@ static void sampleGamepad(boolean focused)
         fire=controllerActionDown(0,-1)?1:0;
         speed=controllerActionDown(2,SDL_GAMEPAD_BUTTON_EAST)?4:0;
         use=controllerActionDown(1,SDL_GAMEPAD_BUTTON_SOUTH)?8:0;
+#ifdef DOOM_RENDER3D
+        if(accel&&(I_VideoFullscreen()||videoUsePadConsumed))use=0;
+#endif
     }
+#ifdef DOOM_RENDER3D
+    if(accel)I_GraffitiFire(4,inGame&&!wheelOpen&&fire);
+    if(accel&&I_GraffitiEquipped())fire=0;
+#endif
+    P_TinyPad(inGame&&!wheelOpen&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_SOUTH),inGame&&!wheelOpen&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_EAST),inGame&&!wheelOpen&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    if(P_TinyFlying()){use=0;speed=0;}
     float sensitivity=1.0f;
 #ifdef DOOM_RENDER3D
     if(accel)sensitivity=I_Render3DControllerSensitivity();
@@ -338,11 +371,13 @@ void I_StartTic(void)
     if (!window)
         return;
     boolean focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    if(M_CheckParm("-rendercheck"))focused=false; /* Hidden checks must not capture live input. */
 #ifdef DOOM_TEST_DRIVER
     focused = false; /* Automated input must not capture the user's mouse. */
 #endif
 #ifdef DOOM_RENDER3D
     if(accel&&(I_PdaOpen()||I_Render3DSettingsOpen()))focused=false;
+    if(accel&&(!focused||gamestate!=GS_LEVEL||menuactive||paused||I_PdaOpen()||I_Render3DSettingsOpen()||I_Render3DWheelOpen()||r_photoactive)){I_VideoResetUseTaps();I_GraffitiRelease();P_TinyRelease();}
 #endif
     capture_mouse(focused && gamestate == GS_LEVEL && !menuactive && !paused);
 #ifdef DOOM_RENDER3D
@@ -397,6 +432,10 @@ void I_StartTic(void)
             if(event.type!=SDL_EVENT_WINDOW_FOCUS_LOST)continue;
         }
 #endif
+#ifdef DOOM_RENDER3D
+        if(accel&&focused&&event.type==SDL_EVENT_MOUSE_WHEEL&&gamestate==GS_LEVEL&&!menuactive&&!paused&&
+           !I_Render3DSettingsOpen()&&!I_Render3DWheelOpen()&&I_VideoWallScroll(event.wheel.y))continue;
+#endif
         if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
         {
 #ifdef DOOM_TEST_DRIVER
@@ -417,6 +456,19 @@ void I_StartTic(void)
                 continue;
             }
 #endif
+#ifdef DOOM_RENDER3D
+            if(accel&&event.type==SDL_EVENT_KEY_DOWN&&!menuactive&&!I_Render3DWheelOpen()){
+                static uint64_t lastVideoSeek=0;
+                int seek=(scan==SDL_SCANCODE_KP_PLUS||scan==SDL_SCANCODE_RIGHTBRACKET)?1:
+                         (scan==SDL_SCANCODE_KP_MINUS||scan==SDL_SCANCODE_LEFTBRACKET)?-1:0;
+                uint64_t now=SDL_GetTicks();
+                // A tap seeks immediately; normal keyboard repeat supplies
+                // the initial hold delay. Cap repeats at five seeks/second.
+                if(seek&&(!event.key.repeat||now-lastVideoSeek>=200)&&I_VideoSeekHotkey(seek)){
+                    lastVideoSeek=now;continue;
+                }
+            }
+#endif
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)
                 continue;
             if (event.type == SDL_EVENT_KEY_DOWN &&
@@ -434,6 +486,7 @@ void I_StartTic(void)
                 (scan==SDL_SCANCODE_ESCAPE||scan==SDL_SCANCODE_F4||scan==SDL_SCANCODE_PAUSE))I_Render3DWheelKey(-1);
 #endif
  #ifdef DOOM_RENDER3D
+            if(accel&&gamestate==GS_LEVEL&&!menuactive&&!paused&&P_TinyActive()&&(scan==SDL_SCANCODE_SPACE||scan==SDL_SCANCODE_C)){P_TinyKey(scan==SDL_SCANCODE_SPACE?' ':'c',event.type==SDL_EVENT_KEY_DOWN);continue;}
             if(accel&&I_Render3DPeekKey(scan,event.type==SDL_EVENT_KEY_DOWN))continue;
  #endif
             if (scan == SDL_SCANCODE_F11)
@@ -477,6 +530,17 @@ void I_StartTic(void)
             }
 #endif
             int key = translate(scan);
+#ifdef DOOM_RENDER3D
+            if(accel&&I_GraffitiEquipped()&&key==key_fire){I_GraffitiFire(2,event.type==SDL_EVENT_KEY_DOWN);continue;}
+            if(accel&&I_GraffitiEquipped()&&event.type==SDL_EVENT_KEY_DOWN&&key>='1'&&key<='7')I_GraffitiPutAway();
+#endif
+#ifdef DOOM_RENDER3D
+            if(accel&&(key==key_use||key=='e')&&gamestate==GS_LEVEL&&!menuactive&&!paused){
+                int wasFullscreen=I_VideoFullscreen();
+                int changed=event.type==SDL_EVENT_KEY_DOWN&&I_VideoUseTap(SDL_GetTicks());
+                if(wasFullscreen||changed){if(keys[scan])post(ev_keyup,keys[scan],0,0);keys[scan]=0;continue;}
+            }
+#endif
             if (key)
             {
                 keys[scan] = event.type == SDL_EVENT_KEY_DOWN ? key : 0;
@@ -485,6 +549,9 @@ void I_StartTic(void)
         }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
         {
+#ifdef DOOM_RENDER3D
+            if(accel){I_VideoResetUseTaps();I_GraffitiRelease();P_TinyRelease();if(I_Render3DSettingsOpen())I_Render3DSettingsMouse(-1,-1,-1);}
+#endif
             focused=false;
             releaseGamepadButtons();controllerLastInput=0;G_SetControllerActive(false);
 #ifdef DOOM_RENDER3D
@@ -517,6 +584,8 @@ void I_StartTic(void)
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
                 I_Render3DSettingsMouse(event.button.x, event.button.y,
                                         event.button.button == SDL_BUTTON_RIGHT ? 3 : 1);
+            else if(event.button.button==SDL_BUTTON_LEFT)
+                I_Render3DSettingsMouse(event.button.x,event.button.y,-1);
         }
         else if (accel && I_Render3DSettingsOpen() && event.type == SDL_EVENT_MOUSE_WHEEL)
         {
@@ -531,6 +600,12 @@ void I_StartTic(void)
             if(accel&&I_Render3DWheelOpen()){
                 if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&event.button.button==SDL_BUTTON_LEFT)I_Render3DWheelKey(0);
                 buttons=0;post(ev_mouse,0,0,0);continue;
+            }
+#endif
+#ifdef DOOM_RENDER3D
+            if(accel&&I_GraffitiEquipped()&&gamestate==GS_LEVEL&&!menuactive&&!paused){
+                if(event.button.button==SDL_BUTTON_LEFT){I_GraffitiFire(1,event.type==SDL_EVENT_MOUSE_BUTTON_DOWN);buttons&=~1;post(ev_mouse,buttons,0,0);continue;}
+                if(event.button.button==SDL_BUTTON_RIGHT){if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN)I_GraffitiPutAway();buttons&=~2;post(ev_mouse,buttons,0,0);continue;}
             }
 #endif
             int mask = event.button.button == SDL_BUTTON_LEFT ? 1

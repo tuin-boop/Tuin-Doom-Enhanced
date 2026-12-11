@@ -15,7 +15,10 @@ extern "C" {
 #include "w_wad.h"
 #include "z_zone.h"
 #include "doomstat.h"
+#include "m_argv.h"
 #include "g_game.h"
+#include "p_tiny.h"
+#include "i_system.h"
 #include "i_lan.h"
 extern boolean paused;
 extern void M_OpenLanMenu(void);
@@ -24,6 +27,9 @@ extern void M_OpenLanMenu(void);
 #include "i_render3d.h"
 #include "scene3d.h"
 #include "settings_panel.h"
+#include "video_player.h"
+#include "scene3d/picture_wall.h"
+#include "scene3d/graffiti.h"
 #include "game_profile.h"
 
 using namespace doom3d;
@@ -36,7 +42,7 @@ struct Panel {
     bool open=false,wasPaused=false;
     int aiWarning=0;
     bool wallWarning=false,wallWarningYes=false;
-    bool binding=false;
+    bool binding=false,colorWheel=false;
     Settings draft,defaults; // defaults: as R sets them, for the per-option reset and marks
     std::vector<OptionTab> tabs;
     std::vector<Line> lines;
@@ -46,7 +52,51 @@ struct Panel {
 static int selectedMap=0;
 static std::vector<std::string> mapNames;
 static std::vector<std::pair<int,int>> mapNumbers;
+static std::string videoStatus;
+void chooseVideo(){pictureWallCancelPreview();videoPlayer::choose();}
+void addVideoTab(){
+    videoStatus=videoPlayer::status();
+    auto action=[](const char *name,const char *tip,void (*call)()){
+        Option o{};o.kind=OptionKind::Action;o.key="";o.title=name;o.tip=tip;o.action=call;return o;
+    };
+    Option show{};show.kind=OptionKind::Check;show.key="";show.title="Show video";show.flag=&videoPlayer::visible;
+    show.tip="Show the video in the top-left corner. Switching this off also pauses video and its audio.";
+    Option repeat=show;repeat.title="Loop video";repeat.flag=&videoPlayer::loop;repeat.tip="Restart the video when it ends.";
+    Option size{};size.kind=OptionKind::Choice;size.key="";size.title="Video size";size.tip="Percentage of the screen width. Original video proportions are preserved.";size.flag=&videoPlayer::size;
+    size.items={"Small","Medium","Large","Extra large"};size.values={20,25,33,40};
+    Option volume{};volume.kind=OptionKind::Slider;volume.key="";volume.title="Video volume";volume.tip="Video audio volume, independent of game sound. Zero mutes the video.";volume.number=&videoPlayer::volume;volume.low=0;volume.high=100;volume.step=5;
+    panel.tabs.push_back({"Video",{{"Local video player",{
+        action("Choose video...",videoStatus.c_str(),chooseVideo),show,
+        action("Pause / resume","Pause or resume the video without stopping your game.",videoPlayer::pause),
+        action("Restart video","Play the current video from the beginning.",videoPlayer::restart),
+        action("Back 30 seconds","Rewind thirty seconds. Tap or hold Numpad - or [ while watching.",videoPlayer::seekBack),
+        action("Forward 30 seconds","Skip ahead thirty seconds. Tap or hold Numpad + or ] while watching.",videoPlayer::seekForward),
+        size,volume,repeat,action("Stop video","Close the video and release its decoder and audio stream.",videoPlayer::stop)
+    }},{"Wall pictures (PNG)",{
+        action("Load PNG pictures...","Choose one or several PNG files. Preview each in the corner, then tap Use three times at a wall. Transparency is preserved.",pictureWallChoose),
+        action("Cancel picture preview","Hide the PNG preview and cancel any queued pictures. Placed pictures remain on the walls.",pictureWallCancelPreview),
+        action("Remove aimed picture","Remove the PNG picture you are looking at. Four quick Use taps also remove it.",pictureWallRemoveTarget),
+        action("Clear wall pictures","Remove all placed PNG pictures from this level.",pictureWallClear)
+    }}}});
+}
 void closePanel();
+void openPaintWheel();
+void equipGraffiti(){closePanel();graffitiEquip();}
+void addGraffitiTab(){
+    auto action=[](const char *name,const char *tip,void (*call)()){Option o{};o.kind=OptionKind::Action;o.key="";o.title=name;o.tip=tip;o.action=call;return o;};
+    auto slider=[](const char *name,float *value,float low,float high,float step,const char *tip){Option o{};o.kind=OptionKind::Slider;o.key="";o.title=name;o.tip=tip;o.number=value;o.low=low;o.high=high;o.step=step;return o;};
+    Option color{};color.kind=OptionKind::Choice;color.key="";color.title="Color preset";color.tip="Choose a preset, or open Color wheel to mix any color. Wheel colors appear as Custom.";color.flag=&graffitiColor;
+    color.items={"Red","Orange","Yellow","Green","Cyan","Blue","Violet","Magenta","Pink","White","Black","Silver","Custom"};
+    for(int i=0;i<13;++i)color.values.push_back(i);
+    panel.tabs.push_back({"Graffiti",{{"Spray can",{
+        action("Equip sprayer","Only available here in F4. Hold left mouse or controller fire at a nearby wall. Move your aim to draw. Right mouse puts it away.",equipGraffiti),
+        action("Put sprayer away","Return to your regular weapon.",I_GraffitiPutAway),
+        action("Color wheel...","Click or drag around the wheel to choose your paint. The center is white, the edge is saturated. Adjust brightness for darker colors.",openPaintWheel),color,
+        slider("Spray size",&graffitiSize,1,16,1,"Small for outlines, larger for filling. Spraying farther away gives a wider, softer mark."),
+        slider("Paint pressure",&graffitiPressure,10,100,5,"How quickly paint builds up. Hold still for a dense coat; sweep quickly for a light mist."),
+        action("Clear graffiti","Remove your painted graffiti from this level. Paint is cosmetic and resets when a level is loaded.",graffitiClear)
+    }}}});
+}
 void openMultiplayer(){closePanel();M_OpenLanMenu();}
 void addMultiplayerTab(){
     Option lobby{};lobby.kind=OptionKind::Action;lobby.key="";lobby.title="Host / join LAN game";
@@ -59,6 +109,8 @@ void startSelectedMap(){
     auto map=mapNumbers[selectedMap];closePanel();
     G_DeferedInitNew(gameskill,map.first,map.second);
 }
+void shrinkPlayer(){if(P_SetTiny(&players[consoleplayer],true))closePanel();}
+void growPlayer(){if(P_SetTiny(&players[consoleplayer],false))closePanel();}
 void addMapTab(){
     mapNames.clear();mapNumbers.clear();selectedMap=0;
     for(int episode=1;episode<=(gamemode==commercial?1:9);++episode)
@@ -72,7 +124,12 @@ void addMapTab(){
     Option map{};map.kind=OptionKind::Choice;map.key="";map.title="Map";map.tip="Choose a loaded map, then select Start map. This starts a new game on that map.";map.flag=&selectedMap;
     for(size_t n=0;n<mapNames.size();++n){map.items.push_back(mapNames[n].c_str());map.values.push_back((int)n);}
     Option start{};start.kind=OptionKind::Action;start.key="";start.title="Start map";start.tip="Start the selected map at the current difficulty. Current level progress will be replaced.";start.action=startSelectedMap;
-    panel.tabs.insert(panel.tabs.begin(),{"Game",{{"Change map",{map,start}}}});
+    auto action=[](const char *title,const char *tip,void (*call)()){Option o{};o.kind=OptionKind::Action;o.key="";o.title=title;o.tip=tip;o.action=call;o.enabled=[](const Settings&){return gamestate==GS_LEVEL&&!netgame&&!demoplayback&&!demorecording&&players[consoleplayer].playerstate==PST_LIVE;};return o;};
+    Option jet{};jet.kind=OptionKind::Check;jet.key="";jet.title="Tiny jetpack";jet.flag=&tinyJetpack;jet.tip="While tiny: hover and fly toward your aim. Space rises, C descends, Shift boosts. Controller: A up, B down, left stick click boost. Switch off to walk.";
+    panel.tabs.insert(panel.tabs.begin(),{"Game",{{"Change map",{map,start}},{"Tiny explorer",{
+        action("Shrink to ant size","Become 1/128 of normal size, with a matching collision body and camera. Single player. Off by default on new levels.",shrinkPlayer),jet,
+        action("Return to normal size","Grow back at your current position. If the space is too small, move into an open area first.",growPlayer)
+    }}}});
 }
 
 // The image is a grid of 8x16 character cells, 80 columns by 25 rows.
@@ -223,6 +280,121 @@ int rowY(int row) { return row*cellHeight; }
 
 void drawSeparator(int row) { fill(leftColumn*cellWidth,rowY(row)+cellHeight/2,(rightColumn-leftColumn)*cellWidth,1,separator); }
 
+// The wheel is a real HSV picker in the F4 image, with the same coordinate
+// mapping as every other menu control. Edits are applied only on Choose.
+struct PaintWheel {
+    float hue=0,saturation=0,value=1;
+    int drag=0,focus=0;
+    std::array<float,3> original{};
+} paintWheel;
+constexpr int wheelX=290,wheelY=190,wheelRadius=91,brightnessX=414,brightnessY=99,brightnessHeight=183;
+std::array<float,3> wheelRgb(float hue,float saturation,float value){
+    hue-=std::floor(hue);float h=hue*6;int sector=(int)h;float f=h-sector;
+    float p=value*(1-saturation),q=value*(1-saturation*f),t=value*(1-saturation*(1-f));
+    switch(sector){case 0:return {value,t,p};case 1:return {q,value,p};case 2:return {p,value,t};case 3:return {p,q,value};case 4:return {t,p,value};default:return {value,p,q};}
+}
+unsigned paintPixel(const std::array<float,3> &rgb){
+    auto byte=[](float c){return unsigned(std::lround(std::clamp(c,0.f,1.f)*255));};
+    return 0xff000000u|byte(rgb[0])<<16|byte(rgb[1])<<8|byte(rgb[2]);
+}
+void openPaintWheel(){
+    auto rgb=graffitiPaintColor();paintWheel={};paintWheel.original=rgb;
+    float high=std::max({rgb[0],rgb[1],rgb[2]}),low=std::min({rgb[0],rgb[1],rgb[2]}),range=high-low;
+    paintWheel.value=high;paintWheel.saturation=high>0?range/high:0;
+    if(range>0){float h=high==rgb[0]?(rgb[1]-rgb[2])/range:high==rgb[1]?2+(rgb[2]-rgb[0])/range:4+(rgb[0]-rgb[1])/range;paintWheel.hue=h/6;paintWheel.hue-=std::floor(paintWheel.hue);}
+    panel.colorWheel=true;
+}
+void finishPaintWheel(bool apply){
+    if(apply){auto rgb=wheelRgb(paintWheel.hue,paintWheel.saturation,paintWheel.value);graffitiColor=12;graffitiRed=std::round(rgb[0]*255);graffitiGreen=std::round(rgb[1]*255);graffitiBlue=std::round(rgb[2]*255);}
+    panel.colorWheel=false;paintWheel.drag=0;
+}
+void paintWheelMouse(int x,int y,int button){
+    if(button<0){paintWheel.drag=0;return;}
+    if(button==3){finishPaintWheel(false);return;}
+    float dx=float(x-wheelX),dy=float(y-wheelY),distance=std::hypot(dx,dy);
+    if(button==1){
+        if(x>=456&&x<608&&y>=256&&y<280){finishPaintWheel(true);return;}
+        if(x>=456&&x<608&&y>=292&&y<316){finishPaintWheel(false);return;}
+        paintWheel.drag=distance<=wheelRadius+2?1:x>=brightnessX-6&&x<brightnessX+26&&y>=brightnessY-4&&y<brightnessY+brightnessHeight+4?2:0;
+        if(paintWheel.drag)paintWheel.focus=paintWheel.drag-1;
+    }
+    if(paintWheel.drag==1){
+        if(distance>.001f){paintWheel.hue=std::atan2(dy,dx)/6.283185307f;paintWheel.hue-=std::floor(paintWheel.hue);}
+        paintWheel.saturation=std::clamp(distance/wheelRadius,0.f,1.f);
+    }else if(paintWheel.drag==2)paintWheel.value=1-std::clamp(float(y-brightnessY)/(brightnessHeight-1),0.f,1.f);
+}
+void paintWheelKey(int key,int shift){
+    float step=shift?.01f:.035f;
+    switch(key){
+    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_F4:case SDL_SCANCODE_F10:finishPaintWheel(false);return;
+    case SDL_SCANCODE_RETURN:case SDL_SCANCODE_KP_ENTER:finishPaintWheel(true);return;
+    case SDL_SCANCODE_TAB:paintWheel.focus=1-paintWheel.focus;return;
+    case SDL_SCANCODE_LEFT:paintWheel.hue-=step*.4f;break;
+    case SDL_SCANCODE_RIGHT:paintWheel.hue+=step*.4f;break;
+    case SDL_SCANCODE_UP:if(paintWheel.focus)paintWheel.value+=step;else paintWheel.saturation+=step;break;
+    case SDL_SCANCODE_DOWN:if(paintWheel.focus)paintWheel.value-=step;else paintWheel.saturation-=step;break;
+    case SDL_SCANCODE_PAGEUP:paintWheel.value+=step;break;
+    case SDL_SCANCODE_PAGEDOWN:paintWheel.value-=step;break;
+    default:break;
+    }
+    paintWheel.hue-=std::floor(paintWheel.hue);paintWheel.saturation=std::clamp(paintWheel.saturation,0.f,1.f);paintWheel.value=std::clamp(paintWheel.value,0.f,1.f);
+}
+void drawPaintWheel(){
+    fill(0,0,width,height,0xd0080808);fill(172,36,448,300,0xff121b1c);
+    fill(172,36,448,2,heading);drawText("PAINT COLOR",24,3,heading);
+    // Saturation rises from white at the center to pure hue at the rim.
+    for(int y=-wheelRadius-2;y<=wheelRadius+2;++y)for(int x=-wheelRadius-2;x<=wheelRadius+2;++x){
+        float radius=std::hypot(float(x),float(y));if(radius>wheelRadius+2)continue;
+        unsigned pixel=paintWheel.focus==0?heading:separator;
+        if(radius<=wheelRadius){float hue=std::atan2(float(y),float(x))/6.283185307f;pixel=paintPixel(wheelRgb(hue,radius/wheelRadius,paintWheel.value));}
+        image[(wheelY+y)*width+wheelX+x]=pixel;
+    }
+    float angle=paintWheel.hue*6.283185307f;
+    int sx=wheelX+int(std::lround(std::cos(angle)*paintWheel.saturation*wheelRadius)),sy=wheelY+int(std::lround(std::sin(angle)*paintWheel.saturation*wheelRadius));
+    for(int y=-5;y<=5;++y)for(int x=-5;x<=5;++x){int d=x*x+y*y;if(d>=9&&d<=25)fill(sx+x,sy+y,1,1,d>=16?0xff050505:bright);}
+    fill(brightnessX-2,brightnessY-2,22,brightnessHeight+4,paintWheel.focus==1?heading:separator);
+    for(int y=0;y<brightnessHeight;++y)fill(brightnessX,brightnessY+y,18,1,paintPixel(wheelRgb(paintWheel.hue,paintWheel.saturation,1-float(y)/(brightnessHeight-1))));
+    int valueY=brightnessY+int(std::lround((1-paintWheel.value)*(brightnessHeight-1)));
+    fill(brightnessX-4,valueY-2,26,5,0xff060606);fill(brightnessX-3,valueY-1,24,3,bright);
+    auto rgb=wheelRgb(paintWheel.hue,paintWheel.saturation,paintWheel.value);
+    drawText("NEW",58,5,description);fill(464,100,136,48,paintPixel(rgb));
+    drawText("CURRENT",58,10,description);fill(464,180,136,24,paintPixel(paintWheel.original));
+    char hex[16];snprintf(hex,sizeof(hex),"#%06X",paintPixel(rgb)&0xffffff);drawText(hex,58,14,bright);
+    fill(456,256,152,24,selectionBar);drawText("CHOOSE COLOR",58,16,bright);
+    fill(456,292,152,24,track);drawText("CANCEL",58,18,text);
+    drawText("CLICK / DRAG: COLOR AND BRIGHTNESS",24,20,description);
+    drawText("ARROWS: COLOR  TAB: BRIGHTNESS",24,22,description);
+    drawText("ENTER: CHOOSE  ESC: CANCEL",24,23,description);
+}
+void checkPaintWheel(){
+    int oldColor=graffitiColor;float oldR=graffitiRed,oldG=graffitiGreen,oldB=graffitiBlue;
+    openPaintWheel();
+    I_Render3DSettingsClick(wheelX,wheelY,1);I_Render3DSettingsClick(wheelX,wheelY,-1);
+    if(paintWheel.saturation!=0)I_Error((char*)"Color wheel: center must be white");
+    I_Render3DSettingsClick(wheelX+wheelRadius,wheelY,1);
+    I_Render3DSettingsClick(wheelX,wheelY-wheelRadius,0);
+    if(std::abs(paintWheel.hue-.75f)>.001f)I_Error((char*)"Color wheel: dragging did not select violet");
+    I_Render3DSettingsClick(wheelX,wheelY-wheelRadius,-1);
+    I_Render3DSettingsClick(wheelX,wheelY,0);
+    if(paintWheel.saturation<.99f)I_Error((char*)"Color wheel: release did not end dragging");
+    I_Render3DSettingsClick(brightnessX+8,brightnessY+brightnessHeight-1,1);
+    I_Render3DSettingsClick(brightnessX+8,brightnessY+brightnessHeight-1,-1);
+    auto rgb=wheelRgb(paintWheel.hue,paintWheel.saturation,paintWheel.value);
+    if(rgb[0]!=0||rgb[1]!=0||rgb[2]!=0)I_Error((char*)"Color wheel: brightness must reach black");
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);
+    if(panel.colorWheel||graffitiColor!=oldColor||graffitiRed!=oldR||graffitiGreen!=oldG||graffitiBlue!=oldB)I_Error((char*)"Color wheel: cancel changed the paint");
+    openPaintWheel();I_Render3DSettingsClick(wheelX+wheelRadius,wheelY,1);I_Render3DSettingsClick(wheelX+wheelRadius,wheelY,-1);
+    I_Render3DSettingsClick(brightnessX+8,brightnessY,1);I_Render3DSettingsClick(brightnessX+8,brightnessY,-1);
+    I_Render3DSettingsClick(500,266,1);
+    if(panel.colorWheel||!panel.open||graffitiColor!=12||graffitiRed!=255||graffitiGreen!=0||graffitiBlue!=0)I_Error((char*)"Color wheel: Choose did not apply red");
+    openPaintWheel();I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);I_Render3DSettingsKey(SDL_SCANCODE_DOWN,0);I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);
+    if(graffitiRed>=255||graffitiRed<=220||graffitiGreen||graffitiBlue)I_Error((char*)"Color wheel: keyboard brightness did not apply");
+    graffitiColor=oldColor;graffitiRed=oldR;graffitiGreen=oldG;graffitiBlue=oldB;
+    fprintf(stderr,"Color wheel check passed: drag, release, white/black, cancel, choose and keyboard brightness.\n");
+}
+
+
+
 // Splits text into lines at most lineWidth pixels wide; the last line ends
 // in "..." when the text does not fit.
 std::vector<std::string> wrap(const std::string &string,int lineWidth,size_t maxLines) {
@@ -250,7 +422,7 @@ std::vector<std::string> wrap(const std::string &string,int lineWidth,size_t max
 std::string valueText(const Option &option) {
     if(option.arcadeLocked())return "OFF (ARCADE)";
     if(option.kind==OptionKind::Key)return panel.binding&&panel.lines[(size_t)panel.selected].option==&option?"PRESS KEY":*option.flag?SDL_GetScancodeName((SDL_Scancode)*option.flag):"UNBOUND";
-    if(option.kind==OptionKind::Action)return "Start";
+    if(option.kind==OptionKind::Action)return option.action==startSelectedMap?"Start":"Select";
     if(option.kind==OptionKind::Check)return *option.flag?"On":"Off";
     if(option.kind==OptionKind::Choice) {
         for(size_t i=0;i<option.values.size();++i)if(option.values[i]==*option.flag)return option.items[i];
@@ -344,6 +516,7 @@ void confirmWallFinish(bool enable) {
 }
 
 void closePanel() {
+    panel.colorWheel=false;paintWheel.drag=0;
     settings=panel.draft;
     paused=panel.wasPaused;
     panel.open=false;
@@ -380,7 +553,7 @@ void I_Render3DSettingsMenu(void) {
     fprintf(stderr,"F4 settings: building tabs.\n");fflush(stderr);
     panel.aiWarning=0;
     panel.wallWarning=false;panel.wallWarningYes=false;
-    panel.binding=false;
+    panel.binding=false;panel.colorWheel=false;
     panel.draft=settings;
     if(auto *window=SDL_GetKeyboardFocus())panel.draft.fullscreen=(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0;
     panel.defaults=Settings{};fitGame(panel.defaults);
@@ -388,9 +561,16 @@ void I_Render3DSettingsMenu(void) {
     fprintf(stderr,"F4 settings: built %zu tabs.\n",panel.tabs.size());fflush(stderr);
     addMapTab();
     addMultiplayerTab();
+    addVideoTab();
+    addGraffitiTab();
+    if(M_CheckParm((char*)"-rendervideomenu"))panel.tab=(int)panel.tabs.size()-2;
+    if(M_CheckParm((char*)"-rendergraffitimenu"))panel.tab=(int)panel.tabs.size()-1;
+    if(M_CheckParm((char*)"-rendertinymenu"))panel.tab=1;
     selectTab(panel.tab);
     panel.wasPaused=paused;if(!netgame)paused=true;
     panel.open=true;
+    if(M_CheckParm((char*)"-verifycolorwheel"))checkPaintWheel();
+    if(M_CheckParm((char*)"-rendercolorwheel"))openPaintWheel();
     fprintf(stderr,"F4 settings: panel state ready.\n");fflush(stderr);
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_OPEN));
 }
@@ -413,6 +593,7 @@ void I_Render3DSettingsKey(int scancode,int shift) {
         if(key)M_LanKey(key);return;
     }
     if(!panel.open)return;
+    if(panel.colorWheel){paintWheelKey(scancode,shift);return;}
     if(panel.wallWarning){
         switch(scancode){
         case SDL_SCANCODE_Y:confirmWallFinish(true);break;
@@ -461,6 +642,8 @@ void I_Render3DSettingsKey(int scancode,int shift) {
 }
 
 void I_Render3DSettingsClick(int x,int y,int button) {
+    if(panel.open&&panel.colorWheel){paintWheelMouse(x,y,button);return;}
+    if(button<0)return;
     if(lan_menu){
         if(y/cellHeight==helpRow&&button==1){M_LanKey(KEY_ESCAPE);return;}
         int row=(y/cellHeight-2)/2;
@@ -577,6 +760,11 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
     std::string status=option.isEnabled(panel.draft)?std::string(option.title):dependencyHint(option);
     drawText(clipped(status,608),2,tipRow++,option.isEnabled(panel.draft)?heading:0xffffbc72);
     std::string detail=option.tip?option.tip:"";
+    if(option.action==chooseVideo){
+        detail=videoPlayer::status();auto progress=videoPlayer::progress();
+        if(progress.loaded){char time[80];snprintf(time,sizeof(time),"  %d:%02d / %d:%02d%s",(int)progress.seconds/60,(int)progress.seconds%60,(int)progress.duration/60,(int)progress.duration%60,progress.paused?" (paused)":"");detail+=time;}
+    }
+    if(option.action==pictureWallChoose)detail=pictureWallStatus();
     if(option.cost)detail+=" "+std::string(option.cost);
     auto lines=wrap(detail,608,3);
     for(size_t i=0;i<lines.size();++i)drawText(lines[i],2,tipRow+(int)i,description);
@@ -585,6 +773,7 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
     drawTextAt("F10 Discard",width-228,helpRow,text);
     fill(width-128,rowY(helpRow),120,cellHeight,selectionBar);
     drawTextAt("Esc Apply / close",width-124,helpRow,bright);
+    if(panel.colorWheel){drawPaintWheel();return;}
     if(panel.aiWarning){
         fill(24,128,width-48,144,0xff180c08);
         drawText(panel.aiWarning==2?"AGGRESSIVE AI ENABLED":"ADVANCED TACTICS ENABLED",6,9,heading);
