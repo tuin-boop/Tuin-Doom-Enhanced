@@ -662,3 +662,11 @@ extern "C" void I_TestElectricalFaults(){
     settings=old;faults=std::move(oldFaults);debris=std::move(oldDebris);
     puts("PASS electrical fault cap, expiry and toggle");
 }
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindShotLights() {
+ doomrewind::object(brokenTiles,brokenTiles.size()*128);doomrewind::object(brokenPieces,brokenPieces.size()*64);
+ doomrewind::vector(faults);doomrewind::object(flights,flights.size()*96);doomrewind::vector(shotDim);
+}
+}

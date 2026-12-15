@@ -36,6 +36,8 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "doomdef.h"
 #include "i_lan.h"
 #include "doomstat.h"
+#include "p_rewind.h"
+#include "p_run_replay.h"
 
 #include "z_zone.h"
 #include "f_finale.h"
@@ -116,7 +118,10 @@ boolean         controlleractive;
 boolean         controlleraimassist = true;
 static int      controllermovex, controllermovey, controllerturnx;
 extern void I_Render3DControllerAimPitch(float pitch, int active);
-void G_SetControllerActive (boolean active) { controlleractive = active; }
+static boolean controllergesture,controlleraltgesture;
+void G_SetControllerAltGesture(boolean down){controlleraltgesture=down;}
+void G_SetControllerGesture(boolean down){controllergesture=down;}
+void G_SetControllerActive (boolean active) { controlleractive = active;if(!active){controllergesture=false;controlleraltgesture=false;} }
 void G_SetControllerAxes (int moveX, int moveY, int turnX)
 {
     controllermovex = moveX < -127 ? -127 : moveX > 127 ? 127 : moveX;
@@ -194,6 +199,7 @@ boolean         viewactive;
 boolean         deathmatch;           	// only if started as net death
 boolean         netgame;                // only true if packets are broadcast
 boolean         playeringame[MAXPLAYERS];
+int p_runaux=0;
 int r_spraytool=0; /* Local cosmetic tool: never emits weapon attacks. */
 player_t        players[MAXPLAYERS];
 
@@ -348,7 +354,10 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	consistancy[consoleplayer][maketic%BACKUPTICS];
 
 
-    if(R_WeaponAux)R_WeaponAux(!r_spraytool&&!menuactive&&!paused&&mousebuttons[1]&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO)),!r_spraytool&&!menuactive&&!paused&&gamekeydown['r']);
+    p_runaux=(!r_spraytool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
+        |(!r_spraytool&&!menuactive&&!paused&&(gamekeydown['r']||controllergesture)?2:0)
+        |(!menuactive&&!paused&&(gamekeydown[key_use]||joybuttons[joybuse])?4:0);
+    if(R_WeaponAux&&!RunReplay_Playing())R_WeaponAux(p_runaux&1,p_runaux&2,p_runaux&4);
     strafe = gamekeydown[key_strafe] || ((!R_WeaponAux||mousebstrafe!=1)&&mousebuttons[mousebstrafe])
 	|| joybuttons[joybstrafe];
     speed = gamekeydown[key_speed] || joybuttons[joybspeed];
@@ -726,6 +735,9 @@ void G_Ticker (void)
     int		buf;
     ticcmd_t*	cmd;
 
+    if(RunReplay_Service())return;
+    if(P_RewindTicker())return;
+
     // do player reborns if needed
     for (i=0 ; i<MAXPLAYERS ; i++)
 	if (playeringame[i] && players[i].playerstate == PST_REBORN)
@@ -846,10 +858,14 @@ void G_Ticker (void)
     switch (gamestate)
     {
       case GS_LEVEL:
-	P_Ticker ();
-	ST_Ticker ();
-	AM_Ticker ();
-	HU_Ticker ();
+        {int previousLevelTime,substeps=0;
+        do {
+            if(!RunReplay_BeforeTick())break;
+            previousLevelTime=leveltime;
+            P_Ticker();ST_Ticker();AM_Ticker();HU_Ticker();
+            RunReplay_AfterTick();P_RewindCapture();
+        }while(++substeps<20&&RunReplay_AdvanceMore(previousLevelTime));
+        }
 	break;
 
       case GS_INTERMISSION:
@@ -1405,6 +1421,7 @@ void G_DoLoadGame (void)
 
     // draw the pattern into the back screen
     R_FillBackScreen ();
+    RunReplay_Loaded();
 }
 
 
@@ -1423,25 +1440,15 @@ G_SaveGame
     sendsave = true;
 }
 
-void G_DoSaveGame (void)
+int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
 {
-    char	name[100];
-    char	name2[VERSIONSIZE];
-    char*	description;
-    int		length;
-    int		i;
-
-    if (M_CheckParm("-cdrom"))
-	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",savegameslot);
-    else
-	sprintf (name,SAVEGAMENAME"%d.dsg",savegameslot);
-    description = savedescription;
-
+    char name2[VERSIONSIZE];
+    int i;
     size_t capacity = P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize();
     save_p = savebuffer = calloc(1, capacity);
     if (!savebuffer) I_Error("Could not allocate savegame buffer");
 
-    memcpy (save_p, description, SAVESTRINGSIZE);
+    snprintf ((char*)save_p, SAVESTRINGSIZE, "%s", description);
     save_p += SAVESTRINGSIZE;
     memset (name2, 0, sizeof(name2));
     snprintf (name2, sizeof(name2), "native %i-%zu", VERSION, sizeof(void*) * CHAR_BIT);
@@ -1469,9 +1476,25 @@ void G_DoSaveGame (void)
     save_p += P_GlobalDigSave(save_p);
     save_p += SV_Save(save_p);
     save_p += P_ArenaSave(save_p);
-    length = save_p - savebuffer;
+    int length = (int)(save_p - savebuffer);
     if ((size_t)length > capacity)
 	I_Error ("Savegame buffer overrun");
+    byte *result=savebuffer;savebuffer=NULL;*bytes=result;return length;
+}
+
+void G_DoSaveGame (void)
+{
+    char	name[100];
+    char*	description;
+    int		length;
+
+    if (M_CheckParm("-cdrom"))
+	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",savegameslot);
+    else
+	sprintf (name,SAVEGAMENAME"%d.dsg",savegameslot);
+    description = savedescription;
+
+    length=G_BuildSaveCheckpoint(description,&savebuffer);
     boolean written = M_WriteFile (name, savebuffer, length);
     free(savebuffer);
     savebuffer = NULL;
@@ -1923,4 +1946,10 @@ boolean G_CheckDemoStatus (void)
     }
 
     return false;
+}
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void G_RewindState(void) {
+ REWIND_STATE(bodyque);REWIND_STATE(bodyqueslot);REWIND_STATE(secretexit);
 }

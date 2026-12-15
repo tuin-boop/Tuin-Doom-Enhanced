@@ -5,6 +5,10 @@ extern int r_photoactive;
 #include "doomdef.h"
 #include "doomstat.h"
 #include "p_tiny.h"
+#include "p_tick.h"
+#include "time_controls.h"
+#include "r_state.h"
+#include "p_rewind.h"
 #include "d_main.h"
 #include "g_game.h"
 #include "d_event.h"
@@ -26,6 +30,16 @@ extern int I_GraffitiEquipped(void);
 extern void I_GraffitiFire(int,int),I_GraffitiRelease(void),I_GraffitiPutAway(void);
 static boolean videoUsePadConsumed;
 static boolean accel;
+static time_key_t timeKey;
+static unsigned timeKeyLevel;
+static int timeKeyAllowed(int focused) {
+    return focused&&gamestate==GS_LEVEL&&!menuactive&&!paused&&!r_photoactive&&
+        !I_PdaOpen()&&!I_Render3DSettingsOpen()&&!I_Render3DWheelOpen();
+}
+static void timeKeyAction(int action) {
+    if(action==TIME_KEY_TAP) P_BulletTimeToggle();
+    else if(action==TIME_KEY_HOLD) I_Render3DToggleFlashlight();
+}
 #endif
 
 static SDL_Window *window;
@@ -41,6 +55,9 @@ static uint64_t controllerLastInput,controllerLastSample;
 static uint64_t controllerRescanAt;
 static uint64_t lastF4Input;
 static boolean gamepadButtonDown[SDL_GAMEPAD_BUTTON_COUNT];
+#ifdef DOOM_TEST_DRIVER
+static boolean controllerTestSampling;
+#endif
 
 static int translate(SDL_Scancode key);
 static void post(evtype_t type,int a,int b,int c);
@@ -91,6 +108,10 @@ static boolean controllerActionDown(int action,int fallback)
     if(!gamepad)return false;
     if(action==0&&binding<0)
         return SDL_GetGamepadAxis(gamepad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)>8000;
+    if(action==7&&binding==-1)
+        return SDL_GetGamepadAxis(gamepad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)>8000;
+    if(action!=7&&binding>=0&&binding==controllerBinding(7,-2))return false;
+    if(action!=8&&binding>=0&&binding==controllerBinding(8,-2))return false;
     return binding>=0&&binding<SDL_GAMEPAD_BUTTON_COUNT&&
            SDL_GetGamepadButton(gamepad,(SDL_GamepadButton)binding);
 }
@@ -122,6 +143,9 @@ static void controllerButton(const SDL_GamepadButtonEvent *event,boolean down)
     if(menuactive||gamestate!=GS_LEVEL||paused)return;
 #ifdef DOOM_RENDER3D
     if(accel&&I_Render3DSettingsOpen())return;
+    /* A remapped gesture owns its button; it must not also open another
+       tool or run the fixed LB/RB weapon-cycle shortcut. LT is the default. */
+    if(accel&&(event->button==controllerBinding(7,-2)||event->button==controllerBinding(8,-2)))return;
     if(accel&&!P_TinyFlying()&&!I_PdaOpen()&&!I_Render3DWheelOpen()&&!r_photoactive&&event->button==controllerBinding(1,SDL_GAMEPAD_BUTTON_SOUTH)){
         if(!down)videoUsePadConsumed=false;
         else {int wasFullscreen=I_VideoFullscreen();int changed=I_VideoUseTap(SDL_GetTicks());if(wasFullscreen||changed)videoUsePadConsumed=true;}
@@ -140,6 +164,8 @@ static void controllerButton(const SDL_GamepadButtonEvent *event,boolean down)
 
 static void releaseGamepadButtons(void)
 {
+    G_SetControllerGesture(false);
+    G_SetControllerAltGesture(false);
 #ifdef DOOM_RENDER3D
     videoUsePadConsumed=false;
 #endif
@@ -154,6 +180,9 @@ static void releaseGamepadButtons(void)
 
 static void sampleGamepad(boolean focused)
 {
+#ifdef DOOM_TEST_DRIVER
+    if(!controllerTestSampling)return;
+#endif
     uint64_t now=SDL_GetTicksNS();
     if(gamepad&&!SDL_GamepadConnected(gamepad)) {
         fprintf(stderr,"Controller handle disconnected; clearing input and reconnecting.\n");fflush(stderr);
@@ -191,11 +220,13 @@ static void sampleGamepad(boolean focused)
     float lookX=(inGame||wheelOpen)?controllerAxis(SDL_GAMEPAD_AXIS_RIGHTX)/127.0f:0;
     float lookY=(inGame||wheelOpen)?controllerAxis(SDL_GAMEPAD_AXIS_RIGHTY)/127.0f:0;
     int fire=0,use=0,speed=0;
+    int gesture=0,altGesture=0;
     if(inGame&&!wheelOpen) {
         fire=controllerActionDown(0,-1)?1:0;
         speed=controllerActionDown(2,SDL_GAMEPAD_BUTTON_EAST)?4:0;
         use=controllerActionDown(1,SDL_GAMEPAD_BUTTON_SOUTH)?8:0;
 #ifdef DOOM_RENDER3D
+        if(accel&&!r_photoactive){gesture=controllerActionDown(7,-1);altGesture=controllerActionDown(8,-2);}
         if(accel&&(I_VideoFullscreen()||videoUsePadConsumed))use=0;
 #endif
     }
@@ -212,8 +243,10 @@ static void sampleGamepad(boolean focused)
     turnX=(int)(turnX*sensitivity);
     if(turnX>254)turnX=254;else if(turnX< -254)turnX= -254;
     G_SetControllerAxes(inGame&&!wheelOpen?moveX:0,inGame&&!wheelOpen?moveY:0,turnX);
+    G_SetControllerGesture(gesture!=0);
+    G_SetControllerAltGesture(altGesture!=0);
     post(ev_joystick,fire|speed|use,0,0);
-    if(inGame&&!wheelOpen&&(moveX||moveY||lookX||lookY||fire||speed||use))controllerLastInput=now;
+    if(inGame&&!wheelOpen&&(moveX||moveY||lookX||lookY||fire||speed||use||gesture||altGesture))controllerLastInput=now;
     G_SetControllerActive(inGame&&!wheelOpen&&controllerLastInput&&now-controllerLastInput<2500000000ULL);
 #ifdef DOOM_RENDER3D
     if(wheelOpen) {
@@ -231,6 +264,79 @@ static void sampleGamepad(boolean focused)
 #endif
 }
 
+#if defined(DOOM_TEST_DRIVER) && defined(DOOM_RENDER3D)
+void I_TestControllerGestureInput(void){
+    extern void I_TestControllerGestureBinding(int);
+    extern void I_TestControllerAltGestureBinding(int);
+    extern void G_BuildTiccmd(ticcmd_t*);
+    extern int p_runaux;
+    extern boolean gamekeydown[];
+    SDL_Gamepad *saved=gamepad;
+    /* Keep smoke tests isolated from physical adapters and their drivers. */
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI,"0");SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT,"0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_WGI,"0");SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT,"0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT,"0");SDL_SetHint(SDL_HINT_XINPUT_ENABLED,"0");
+    if(!SDL_InitSubSystem(SDL_INIT_GAMEPAD))I_Error("Cannot initialize virtual controller test: %s",SDL_GetError());
+    SDL_VirtualJoystickDesc desc;SDL_INIT_INTERFACE(&desc);
+    desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;desc.naxes=SDL_GAMEPAD_AXIS_COUNT;desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
+    desc.axis_mask=(1u<<SDL_GAMEPAD_AXIS_COUNT)-1;desc.button_mask=(1u<<SDL_GAMEPAD_BUTTON_COUNT)-1;
+    desc.name="Tuin virtual Xbox gesture test";
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
+    SDL_JoystickID id=SDL_AttachVirtualJoystick(&desc);
+    gamepad=id?SDL_OpenGamepad(id):NULL;
+    if(!gamepad)I_Error("Cannot open virtual controller: %s",SDL_GetError());
+    SDL_Joystick *joystick=SDL_GetGamepadJoystick(gamepad);
+    controllerTestSampling=true;accel=true;
+    I_TestControllerAltGestureBinding(-2);
+    I_TestControllerGestureBinding(-1);
+    SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);
+    SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);SDL_UpdateJoysticks();
+    sampleGamepad(true);ticcmd_t command={0};G_BuildTiccmd(&command);
+    if(!(p_runaux&2)||controllerActionDown(0,-1))I_Error("LT gesture: aux=%d LT=%d RT=%d binding=%d menu=%d paused=%d",p_runaux,SDL_GetGamepadAxis(gamepad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER),SDL_GetGamepadAxis(gamepad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),controllerBinding(7,-2),menuactive,paused);
+    SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767);SDL_UpdateJoysticks();
+    sampleGamepad(true);G_BuildTiccmd(&command);
+    if(!(p_runaux&2)||!controllerActionDown(0,-1))I_Error("LT gestures blocked independent RT fire input");
+    SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);SDL_UpdateJoysticks();
+    sampleGamepad(false);G_BuildTiccmd(&command);
+    if(p_runaux&2)I_Error("Controller gesture remained stuck after focus loss");
+    sampleGamepad(true);gamekeydown['r']=true;
+    SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);SDL_UpdateJoysticks();
+    sampleGamepad(true);G_BuildTiccmd(&command);
+    if(!(p_runaux&2))I_Error("Releasing LT cleared the physical keyboard R key");
+    gamekeydown['r']=false;G_BuildTiccmd(&command);
+    if(p_runaux&2)I_Error("Controller R input did not release");
+    SDL_GamepadButtonEvent button={0};button.which=id;button.button=SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
+    players[consoleplayer].readyweapon=wp_pistol;players[consoleplayer].pendingweapon=wp_nochange;
+    controllerButton(&button,true);controllerButton(&button,false);
+    if(players[consoleplayer].pendingweapon==wp_nochange)I_Error("Default LT binding broke LB weapon cycling");
+    players[consoleplayer].pendingweapon=wp_nochange;
+    I_TestControllerGestureBinding(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,true);SDL_UpdateJoysticks();
+    controllerButton(&button,true);sampleGamepad(true);G_BuildTiccmd(&command);
+    if(!(p_runaux&2)||players[consoleplayer].pendingweapon!=wp_nochange)I_Error("Remapped LB gesture also switched weapons");
+    I_TestControllerGestureBinding(-2);sampleGamepad(true);G_BuildTiccmd(&command);
+    if(p_runaux&2)I_Error("Disabled controller gestures still activated");
+    I_TestControllerGestureBinding(-1);
+    SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,false);
+    SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);SDL_UpdateJoysticks();
+    event_t use={ev_joystick,8,0,0};G_Responder(&use);
+    sampleGamepad(true);G_BuildTiccmd(&command);
+    if((p_runaux&6)!=6)I_Error("Controller Use+LT did not reach heavy-weapon inspection");
+    use.data1=0;G_Responder(&use);releaseGamepadButtons();G_BuildTiccmd(&command);
+    if(p_runaux&2)I_Error("Controller gesture survived disconnect cleanup");
+    I_TestControllerAltGestureBinding(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,true);SDL_UpdateJoysticks();
+    players[consoleplayer].pendingweapon=wp_nochange;
+    controllerButton(&button,true);sampleGamepad(true);G_BuildTiccmd(&command);
+    if((p_runaux&3)!=3||players[consoleplayer].pendingweapon!=wp_nochange)I_Error("LB alternate gesture did not combine with LT or switched weapons");
+    sampleGamepad(false);G_BuildTiccmd(&command);
+    if(p_runaux&3)I_Error("Alternate gesture remained stuck after focus loss");
+    sampleGamepad(true);I_TestControllerAltGestureBinding(-2);sampleGamepad(true);G_BuildTiccmd(&command);
+    if(p_runaux&1)I_Error("Disabled alternate gesture still activated");
+    SDL_CloseGamepad(gamepad);SDL_DetachVirtualJoystick(id);gamepad=saved;controllerTestSampling=false;
+    G_SetControllerActive(false);G_SetControllerAxes(0,0,0);
+}
+#endif
 static int translate(SDL_Scancode key)
 {
     switch (key)
@@ -308,10 +414,13 @@ void I_InitGraphics(void)
     if(!startFullscreen)SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     uint64_t controllerInitStart=SDL_GetTicksNS();
     fprintf(stderr,"Startup: initializing controllers.\n");fflush(stderr);
+    /* Synthetic smoke inputs must not enumerate or open the user's devices. */
+#ifndef DOOM_TEST_DRIVER
     if(SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         int count=0;SDL_JoystickID *ids=SDL_GetGamepads(&count);
         if(ids){for(int i=0;i<count&&!gamepad;++i)openGamepad(ids[i]);SDL_free(ids);}
     }
+#endif
     SDL_SetWindowMinimumSize(window, 320, 240);
     fprintf(stderr,"Startup: controller initialization took %.1f ms.\n",(SDL_GetTicksNS()-controllerInitStart)/1e6);fflush(stderr);
 #ifdef DOOM_RENDER3D
@@ -371,6 +480,9 @@ void I_StartTic(void)
     if (!window)
         return;
     boolean focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+#ifdef DOOM_RENDER3D
+    if(timeKeyLevel!=r_levelserial) { TimeKeyCancel(&timeKey);timeKeyLevel=r_levelserial; }
+#endif
     if(M_CheckParm("-rendercheck"))focused=false; /* Hidden checks must not capture live input. */
 #ifdef DOOM_TEST_DRIVER
     focused = false; /* Automated input must not capture the user's mouse. */
@@ -482,6 +594,10 @@ void I_StartTic(void)
                 }
                 buttons=0;post(ev_mouse,0,0,0);dx=0;continue;
             }
+            if(accel&&p_rewind&&scan==SDL_SCANCODE_Z&&gamestate==GS_LEVEL&&!menuactive) {
+                P_RewindKey(event.type==SDL_EVENT_KEY_DOWN&&timeKeyAllowed(focused));
+                continue;
+            }
             if(accel&&I_Render3DWheelOpen()&&event.type==SDL_EVENT_KEY_DOWN&&
                 (scan==SDL_SCANCODE_ESCAPE||scan==SDL_SCANCODE_F4||scan==SDL_SCANCODE_PAUSE))I_Render3DWheelKey(-1);
 #endif
@@ -504,11 +620,11 @@ void I_StartTic(void)
                 continue;
             }
 #ifdef DOOM_RENDER3D
-            if (accel && I_Render3DIsAccelerated() && scan == SDL_SCANCODE_F &&
-                gamestate == GS_LEVEL && !menuactive && !paused)
+            if (accel && I_Render3DIsAccelerated() && scan == SDL_SCANCODE_F)
             {
                 /* Also passed on, so cheats such as "idfly" can be typed. */
-                if (event.type == SDL_EVENT_KEY_DOWN) I_Render3DToggleFlashlight();
+                timeKeyAction(TimeKeyEvent(&timeKey,event.type==SDL_EVENT_KEY_DOWN,
+                    SDL_GetTicks(),timeKeyAllowed(focused)));
             }
             else if (accel && (scan == SDL_SCANCODE_F4 || scan == SDL_SCANCODE_F7))
             {
@@ -589,8 +705,10 @@ void I_StartTic(void)
         }
         else if (accel && I_Render3DSettingsOpen() && event.type == SDL_EVENT_MOUSE_WHEEL)
         {
-            if (event.wheel.y != 0)
-                I_Render3DSettingsKey(event.wheel.y > 0 ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN, 0);
+            if (event.wheel.y != 0) {
+                float x,y;SDL_GetMouseState(&x,&y);
+                I_Render3DSettingsMouse(x,y,event.wheel.y>0?4:5);
+            }
         }
 #endif
         else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
@@ -622,6 +740,13 @@ void I_StartTic(void)
         fprintf(stderr,"SDL close request ignored alongside F4 settings input.\n");
         lastF4Input=0;
     }
+#ifdef DOOM_RENDER3D
+    if(accel) {
+        timeKeyAction(TimeKeyPoll(&timeKey,SDL_GetTicks(),timeKeyAllowed(focused)));
+        if(!timeKeyAllowed(focused))P_RewindKey(0);
+        if(gamestate!=GS_LEVEL) P_BulletTimeReset();
+    }
+#endif
     sampleGamepad(focused);
     if (dx)
         post(ev_mouse, buttons, dx * 4, 0);
@@ -658,6 +783,8 @@ void I_ReadScreen(byte *screen)
 }
 
 #ifndef DOOM_RENDER3D
+/* Vertical controller presentation has no software-renderer camera. */
+void I_Render3DControllerAimPitch(float pitch,int active){(void)pitch;(void)active;}
 /* Camera placement is unavailable without the 3D renderer. */
 static float director_pitch;
 float I_DirectorPitch(void) { return director_pitch; }

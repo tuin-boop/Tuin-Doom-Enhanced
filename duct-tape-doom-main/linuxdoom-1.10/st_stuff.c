@@ -392,6 +392,7 @@ static boolean	oldweaponsowned[NUMWEAPONS];
 
  // count until face changes
 static int	st_facecount = 0;
+static int lastattackdown=-1,priority=0;
 
 // current face index, used by w_faces
 static int	st_faceindex = 0;
@@ -810,8 +811,8 @@ void ST_updateFaceWidget(void)
     int		i;
     angle_t	badguyangle;
     angle_t	diffang;
-    static int	lastattackdown = -1;
-    static int	priority = 0;
+
+
     boolean	doevilgrin;
 
     if (priority < 10)
@@ -1066,7 +1067,9 @@ void ST_doPaletteStuff(void)
     if (plyr->powers[pw_strength])
     {
 	// slowly fade the berzerk out
-  	bzc = 12 - (plyr->powers[pw_strength]>>6);
+        int strengthAge=plyr->powers[pw_strength];
+        if(strengthAge<0)strengthAge=30*TICRATE+strengthAge;
+        bzc = 12 - (strengthAge>>6);
 
 	if (bzc > cnt)
 	    cnt = bzc;
@@ -1533,4 +1536,13 @@ void ST_Init (void)
     veryfirsttime = 0;
     ST_loadData();
     screens[4] = (byte *) Z_Malloc(ST_WIDTH*ST_HEIGHT, PU_STATIC, 0);
+}
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void ST_RewindState(void) {
+ REWIND_STATE(st_clock);REWIND_STATE(st_oldhealth);REWIND_STATE(oldweaponsowned);
+ REWIND_STATE(st_facecount);REWIND_STATE(st_faceindex);REWIND_STATE(st_randomnumber);
+ REWIND_STATE(lastattackdown);REWIND_STATE(priority);
+ if(P_RewindRestoring())st_firsttime=true;
 }

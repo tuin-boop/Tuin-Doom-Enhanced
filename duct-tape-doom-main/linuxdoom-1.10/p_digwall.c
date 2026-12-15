@@ -589,3 +589,17 @@ void P_GlobalDigLoad(const unsigned char *data,int length){
 
 
 
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_DigRewindState(void) {
+ REWIND_STATE(count);P_RewindBytes(cuts,count*sizeof(*cuts));P_RewindBytes(cutProfile,count);
+ P_RewindBytes(cutAnchors,count*sizeof(*cutAnchors));
+ REWIND_STATE(flatCount);P_RewindBytes(flatCuts,flatCount*sizeof(*flatCuts));P_RewindBytes(flatProfile,flatCount);
+ if(P_RewindRestoring()) {
+  ++revision;indexRevision=flatIndexRevision=0;
+  for(int i=0;i<count;++i)cutVersions[i]=revision;
+  for(int i=0;i<flatCount;++i)flatVersions[i]=revision;
+  resetBreaches();blockedMissile=monsterMissile=flatMissile=NULL;
+ }
+}

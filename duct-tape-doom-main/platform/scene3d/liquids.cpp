@@ -482,3 +482,11 @@ void buildBubbles(const Uniforms &camera) {
 }
 void splashesShutdown() {runoffs.clear();splashWatch.clear();rings.clear();spouts.clear();plunges.clear();liquidDrops.clear();liquidRuns.clear();liquidBlasts.clear();liquidBlastLevel=~0u;liquidBlastTic=-1;}
 } // namespace doom3d
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindSplashes() {
+ doomrewind::object(splashWatch,splashWatch.size()*96);
+ doomrewind::vector(rings);doomrewind::vector(spouts);doomrewind::vector(plunges);
+}
+}

@@ -1351,3 +1351,12 @@ void P_SpawnSpecials (void)
     // UNUSED: no horizonal sliders.
     //	P_InitSlidingDoorFrames();
 }
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_SpecialRewindState(void) {
+ REWIND_STATE(activeceilings);REWIND_STATE(activeplats);REWIND_STATE(buttonlist);
+ REWIND_STATE(levelTimer);REWIND_STATE(levelTimeCount);
+ for(anim_t *a=anims;a<lastanim;++a)
+  P_RewindBytes((a->istexture?texturetranslation:flattranslation)+a->basepic,a->numpics*sizeof(int));
+}

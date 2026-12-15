@@ -1292,3 +1292,19 @@ bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,
     return place();
 }
 }
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindRagdolls() {
+ size_t size=0;for(auto &p:dolls){auto &d=p.second;size+=sizeof(Ragdoll)+128+d.steps.size()*4+d.walls.size()*sizeof(Wall)+d.floors.cells.size()*sizeof(void*)+d.posed.size()*sizeof(V3);}
+ doomrewind::object(dolls,size);
+ if(P_RewindRestoring())for(auto &p:dolls)dropCard(p.second);
+ // Sprite card IDs stay monotonic; invalidate generated images after restore.
+}
+}
+
+namespace doom3d {
+void rewindRagdollsRestored() {
+ for(auto &p:dolls){auto &d=p.second;dropCard(d);d.cardKey=0;d.cardSignature=~0ull;d.posedAt=-1;}
+}
+}

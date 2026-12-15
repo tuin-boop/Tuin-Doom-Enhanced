@@ -50,6 +50,7 @@ int p_boostchaingun=0;
 #include "sounds.h"
 
 #include "p_pspr.h"
+#include "p_berserk.h"
 #include "p_solid.h"
 #include "d_deh.h"
 
@@ -94,6 +95,11 @@ P_SetPsprite
                refire counts two-shot cycles and is already saved with player. */
             int phase=(player->refire%3)*2+(stnum==S_CHAIN2);
             psp->tics=(state->tics*2+(phase%3))/3;
+            if(psp->tics<1)psp->tics=1;
+        }
+        if(position==ps_weapon&&P_TimedBerserkActive(player)&&stnum>=S_PUNCH1&&stnum<=S_PUNCH5&&state->tics>0){
+            int phase=(player->refire+stnum-S_PUNCH1)%3;
+            psp->tics=(state->tics*2+phase)/3;
             if(psp->tics<1)psp->tics=1;
         }
 
@@ -510,7 +516,8 @@ A_Punch
 	
     damage = (P_Random ()%10+1)<<1;
 
-    if (player->powers[pw_strength])	
+    if(P_TimedBerserkActive(player))damage=500;
+    else if (player->powers[pw_strength])
 	damage *= 10;
 
     angle = player->mo->angle;
@@ -992,3 +999,9 @@ void P_MovePsprites (player_t* player)
 }
 
 
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_WeaponRewindState(void) {
+ REWIND_STATE(romeroAlt);REWIND_STATE(fluidShotDamage);
+}

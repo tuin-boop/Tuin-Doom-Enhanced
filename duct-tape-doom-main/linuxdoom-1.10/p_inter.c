@@ -53,6 +53,8 @@ rcsid[] = "$Id: p_inter.c,v 1.4 1997/02/03 22:45:11 b1 Exp $";
 #pragma implementation "p_inter.h"
 #endif
 #include "p_inter.h"
+#include "p_berserk.h"
+#include "p_corpse_gibs.h"
 #include "d_deh.h"
 #include "../platform/toasty_chance.h"
 
@@ -61,6 +63,64 @@ int p_toasty_tic;
 int p_toasty_preview;
 static doom_toasty_state toasty_state={0x746f6173u};
 extern unsigned r_levelserial;
+int p_timedberserk=0;
+int P_TimedBerserkEnabled(void){return p_timedberserk&&!netgame&&!demoplayback&&!demorecording&&!arcade_active;}
+int P_TimedBerserkActive(const player_t *player){return P_TimedBerserkEnabled()&&player->health>0&&player->powers[pw_strength]<0;}
+
+int p_barrelcorpsegibs=0;
+void (*R_BloodGib)(mobj_t *)=NULL;
+void (*R_CorpseGib)(mobj_t *,mobj_t *,int)=NULL;
+int P_ExplosionCorpseGibsEnabled(void){return p_barrelcorpsegibs&&!netgame&&!demoplayback&&!demorecording&&!arcade_active;}
+int P_CorpseGibBlast(const mobj_t *explosion){
+    return explosion&&P_ExplosionCorpseGibsEnabled()&&
+        ((explosion->type==MT_BARREL&&(p_barrelcorpsegibs&1))||
+         (explosion->type==MT_ROCKET&&(p_barrelcorpsegibs&2)));
+}
+int P_ExplosionCorpseCandidate(const mobj_t *target){
+    return ((target->flags&MF_CORPSE)&&target->health<=0)||
+        (target->type>=MT_MISC61&&target->type<=MT_MISC69);
+}
+static statenum_t P_CorpseXDeath(const mobj_t *target){
+    /* Doom Retro supplies these states for the original preplaced corpses. */
+    switch(target->type){
+    case MT_MISC62:return S_PLAY_XDIE1;
+    case MT_MISC63:return S_POSS_XDIE1;
+    case MT_MISC66:return S_TROO_XDIE1;
+    case MT_MISC67:return S_SPOS_XDIE1;
+    case MT_MISC68:case MT_MISC69:return S_GIBS;
+    default:return target->info->xdeathstate;
+    }
+}
+/* Adapted from Doom Retro P_DamageMobj (Brad Harding, GPL-3.0-or-later).
+   A corpse's unused reactiontime stores -(first gib leveltime + 1), preserving
+   the existing save/replay actor layout. Resurrection resets this field. */
+void P_ExplosionGibCorpse(mobj_t *target,mobj_t *barrel,int damage){
+    statenum_t state;angle_t angle;fixed_t thrust;
+    if(!P_CorpseGibBlast(barrel)||
+       !P_ExplosionCorpseCandidate(target)||target->player||target==barrel||damage<=0||
+       target->state==&states[S_GIBS])return;
+    /* Retro thrusts a corpse even when the hit is too weak to gib it or
+       its one-second gib cooldown is still running. */
+    angle=R_PointToAngle2(barrel->x,barrel->y,target->x,target->y)>>ANGLETOFINESHIFT;
+    thrust=damage*(FRACUNIT>>3)*100/(target->info->mass<200?200:target->info->mass);
+    target->momx+=FixedMul(thrust,finecosine[angle]);
+    target->momy+=FixedMul(thrust,finesine[angle]);
+    if((target->flags&MF_NOBLOOD)||damage<25||P_CorpseXDeath(target)==S_NULL)return;
+    state=P_CorpseXDeath(target);
+    while(state+1<NUMSTATES&&states[state].nextstate==state+1)++state;
+    if(target->state==&states[S_GIBS])return;
+    if(target->reactiontime<0){
+        if(leveltime-(-target->reactiontime-1)<TICRATE)return;
+        state=S_GIBS;
+    }
+    target->reactiontime=-(leveltime+1);
+    target->flags&=~(MF_SOLID|MF_SHOOTABLE);
+    target->flags|=MF_CORPSE|MF_DROPOFF;
+    if(target->health>0)target->health=-1;
+    P_SetMobjState(target,state);
+    S_StartSound(target,sfx_slop);
+    if(R_CorpseGib)R_CorpseGib(target,barrel,damage);
+}
 
 
 #define BONUSADD	6
@@ -356,7 +416,7 @@ P_GivePower
     if (power == pw_strength)
     {
 	P_GiveBody (player, 100);
-	player->powers[power] = 1;
+	player->powers[power] = P_TimedBerserkEnabled()?-TIMED_BERSERK_TICS:1;
 	return true;
     }
 	
@@ -730,6 +790,7 @@ P_KillMobj
 	target->flags &= ~MF_NOGRAVITY;
 
     target->flags |= MF_CORPSE|MF_DROPOFF;
+    if(P_ExplosionCorpseGibsEnabled())target->reactiontime=0;
     target->height >>= 2;
 
     if (source && source->player)
@@ -774,6 +835,8 @@ P_KillMobj
     {
 	P_PhotoEvent(16,target);
 	P_SetMobjState (target, target->info->xdeathstate);
+        if(P_ExplosionCorpseGibsEnabled())target->reactiontime=-(leveltime+1);
+        if(R_BloodGib)R_BloodGib(target);
         if(!target->player && (target->info->flags&MF_COUNTKILL) && doom_toasty_gib(&toasty_state,r_levelserial)) {
             p_toasty_tic=leveltime;
             ++p_toasty_serial;
@@ -989,3 +1052,10 @@ P_DamageMobj
 			
 }
 
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_InterRewindState(void) {
+ REWIND_STATE(toasty_state);REWIND_STATE(p_toasty_serial);REWIND_STATE(p_toasty_tic);
+ REWIND_STATE(p_keypickup_serial);REWIND_STATE(p_keypickup_card);REWIND_STATE(p_keypickup_tic);
+}

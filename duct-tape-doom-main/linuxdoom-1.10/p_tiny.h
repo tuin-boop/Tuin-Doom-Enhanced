@@ -12,4 +12,6 @@ void P_TinyTick(player_t *player);
 void P_TinyKey(int key,int down);
 void P_TinyPad(int up,int down,int boost);
 void P_TinyRelease(void);
+int P_TinyInput(void);
+void P_TinySetInput(int bits);
 #endif

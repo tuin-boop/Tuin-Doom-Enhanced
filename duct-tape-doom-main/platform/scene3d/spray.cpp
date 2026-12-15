@@ -130,6 +130,7 @@ void sprayHit(const mobj_t *target,float x,float y,float z,float dx,float dy,flo
     }
 }
 void sprayKill(const mobj_t &thing,float dx,float dy,float speed,float hitZ,bool gib,int overkill) {
+    if(settings.bloodStyle==1)return;
     BloodSourceScope bloodSource(&thing);
     if(!sprayOn()||!bleeds(thing))return;
     checkSprayLevel();
@@ -148,6 +149,7 @@ void sprayKill(const mobj_t &thing,float dx,float dy,float speed,float hitZ,bool
     if(count>=10)I_MadeSound(IMPACT_GORE_BURST,x,y,z);
 }
 void sprayHurt(const mobj_t &thing,float dx,float dy,float hitZ,int damage) {
+    if(settings.bloodStyle==1)return;
     BloodSourceScope bloodSource(&thing);
     if(!sprayOn()||!bleeds(thing))return;
     checkSprayLevel();
@@ -161,6 +163,7 @@ static bool onLiquid(float x,float y) {
 }
 // The slap is heard with or without blood spray (it went quiet with the spray switch).
 void sprayLanding(float x,float y,float z,float speed) {
+    if(settings.bloodStyle==1)return;
     if(onLiquid(x,y))return;
     if(speed>1.5f)I_MadeSound(IMPACT_GORE_SLAP,x,y,z);
     if(!sprayOn())return;
@@ -181,6 +184,7 @@ static bool wallSlam(float x,float y,float z,float dx,float dy,float reach,float
     return true;
 }
 void sprayWallHit(float x,float y,float z,float dx,float dy,float speed) {
+    if(settings.bloodStyle==1)return;
     if(sprayOn())checkSprayLevel();
     wallSlam(x,y,z,dx,dy,16,std::clamp(18+speed*4,20.0f,34.0f),std::clamp((int)(2+speed*1.5f),3,8));
 }
@@ -211,6 +215,7 @@ static void drip(const mobj_t &thing) {
     }
 }
 void watchSpray() {
+    if(settings.bloodStyle==1){drops.clear();slides.clear();tickRetroBlood();return;}
     if(!sprayOn()||levelSerial!=r_levelserial) {drops.clear();slides.clear();return;}
     checkSprayLevel();
     for(auto &entry:slides)entry.second.seen=false;
@@ -260,5 +265,8 @@ void buildSpray(const Uniforms &camera) {
         pixelBlock(particleVertices,camera,x,y,z,d.size,tall,lit,false,&d.color);
     }
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" int I_TestNativeBloodDropCount(){return int(drops.size());}
+#endif
 void sprayShutdown() {drops.clear();slides.clear();}
 } // namespace doom3d

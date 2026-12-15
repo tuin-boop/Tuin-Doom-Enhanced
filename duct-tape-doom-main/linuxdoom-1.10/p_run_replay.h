@@ -1,0 +1,40 @@
+#ifndef DOOM_RUN_REPLAY_H
+#define DOOM_RUN_REPLAY_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+void RunReplay_Record(void);
+void RunReplay_Stop(void);
+void RunReplay_PlayLatest(void);
+void RunReplay_PlayFile(const char *path);
+int RunReplay_Recording(void);
+int RunReplay_Playing(void);
+int RunReplay_Service(void);
+int RunReplay_BeforeTick(void);
+void RunReplay_AfterTick(void);
+void RunReplay_Loaded(void);
+size_t RunReplay_Cursor(void);
+void RunReplay_Branch(size_t cursor);
+int RunReplay_LogicalTic(void);
+unsigned RunReplay_ActorSlot(void *actor,unsigned capacity);
+int RunReplay_Simulating(void);
+void RunReplay_ResetActorIds(void);
+void RunReplay_ForgetActor(void *actor);
+int RunReplay_AdvanceMore(int previousLevelTime);
+float RunReplay_TimeScale(void);
+float RunReplay_Seconds(void);
+const char *RunReplay_Status(void);
+const char *RunReplay_LastFile(void);
+void RunReplay_Shutdown(void);
+uint32_t RunReplay_Checksum(void);
+/* A native save checkpoint, independent of user save slots. Caller frees it. */
+int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes);
+extern int p_runaux;
+extern void (*R_RunReplayView)(float pitch,int flashlight);
+extern int (*R_RunReplayLight)(void);
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -20,6 +20,12 @@ static void arena_test_sound(int safe){if(safe)arena_safe_calls++;else arena_uns
 #include "s_sound.h"
 #include "sounds.h"
 #include "p_local.h"
+#include "p_tick.h"
+#include "p_rewind.h"
+#include "p_run_replay.h"
+#include "p_berserk.h"
+#include "p_corpse_gibs.h"
+#include "z_zone.h"
 #include "p_digwall.h"
 #include "p_solid.h"
 #include "p_fluid.h"
@@ -1017,9 +1023,506 @@ static void key(evtype_t type, int value)
 }
 static int crumbleEvents;
 static void countCrumble(float x,float y,float z){++crumbleEvents;}
+static int timeTestWheel(void) {return 1;}
+static int rewindThingAlive(mobj_t *actor) {
+    for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)
+        if(t==&actor->thinker&&t->function.acp1==(actionf_p1)P_MobjThinker)return 1;
+    return 0;
+}
+static void test_rewind(void) {
+    static int stage;static unsigned serial;
+    if(gamestate!=GS_LEVEL||gameaction!=ga_nothing||!players[0].mo)return;
+    if(stage){
+        if(r_levelserial==serial)return;
+        if(P_RewindSeconds()!=0||P_RewindActive()||Z_RewindRetiredBytes())I_Error("Rewind history survived map reload");
+        puts("PASS full-state rewind: actor resurrection and links, pickups, ammo, death, doors, RNG, branching, history bound, allocator and level reset");I_Quit();return;
+    }
+    if(R_RewindReady&&!R_RewindReady())return;
+    P_RewindClear();p_rewind=1;P_BulletTimeReset();
+    player_t *p=&players[0];p->cmd=(ticcmd_t){0};p->health=p->mo->health=100;
+    p->ammo[am_clip]=20;p->weaponowned[wp_shotgun]=true;
+    mobj_t *enemy=P_SpawnMobj(p->mo->x+96*FRACUNIT,p->mo->y,ONFLOORZ,MT_TROOP);
+    enemy->target=p->mo;
+    mobj_t *clip=P_SpawnMobj(p->mo->x,p->mo->y,ONFLOORZ,MT_CLIP);
+    mobj_t *rocket=P_SpawnMobj(p->mo->x,p->mo->y,p->mo->z+32*FRACUNIT,MT_ROCKET);
+    rocket->target=p->mo;rocket->tracer=enemy;
+    int sector=numsectors-1;
+    vldoor_t *door=Z_Malloc(sizeof(*door),PU_LEVSPEC,NULL);memset(door,0,sizeof(*door));
+    door->thinker.function.acp1=(actionf_p1)T_VerticalDoor;door->sector=&sectors[sector];
+    door->type=normal;door->direction=1;door->speed=FRACUNIT;
+    door->topheight=sectors[sector].ceilingheight+128*FRACUNIT;door->topwait=150;
+    sectors[sector].specialdata=door;P_AddThinker(&door->thinker);
+    P_RewindCapture();
+    int digSize=P_GlobalDigSaveSize(),solidSize=SV_SaveSize();
+    unsigned char *oldDig=malloc(digSize),*oldSolid=solidSize?malloc(solidSize):NULL;
+    P_GlobalDigSave(oldDig);if(solidSize)SV_Save(oldSolid);
+    player_t baseline=*p;mobj_t oldEnemy=*enemy,oldClip=*clip,oldRocket=*rocket;
+    fixed_t oldCeiling=sectors[sector].ceilingheight;int oldtime=leveltime;
+    extern int prndindex;int oldrandom=prndindex;
+    extern fixed_t attackrange;fixed_t oldAttackRange=attackrange;attackrange=MELEERANGE;
+    P_TouchSpecialThing(clip,p->mo);P_DamageMobj(enemy,p->mo,p->mo,10000);P_RemoveMobj(rocket);
+    if(P_GlobalDigEnabled()||SV_MapMode()) {
+        int changed=0;
+        for(int i=0;i<numlines&&!changed;++i){
+            line_t *l=&lines[i];if(l->backsector||!l->frontsector||l->sidenum[0]<0)continue;
+            fixed_t x=(fixed_t)(((int64_t)l->v1->x+l->v2->x)/2),y=(fixed_t)(((int64_t)l->v1->y+l->v2->y)/2);
+            fixed_t z=l->frontsector->floorheight+32*FRACUNIT;
+            if(SV_MapMode()){
+                float dx=l->dx/(float)FRACUNIT,dy=l->dy/(float)FRACUNIT,length=hypotf(dx,dy);if(length<1)continue;
+                float point[6]={x/(float)FRACUNIT,y/(float)FRACUNIT,z/(float)FRACUNIT,dy/length,-dx/length,0};
+                SV_Impact(point,-1,8);changed=SV_SaveSize()>solidSize;
+            }else {P_GlobalDigBulletWall(p->mo,i,0,x,y,z);changed=P_GlobalDigSaveSize()>digSize;}
+        }
+        if(!changed)I_Error("Rewind destruction fixture could not chip a wall");
+    }
+    for(int i=0;i<12;++i){p->cmd=(ticcmd_t){0};P_Ticker();P_RewindCapture();}
+    if(rewindThingAlive(clip)||rewindThingAlive(rocket)||enemy->health>0||p->ammo[am_clip]==baseline.ammo[am_clip])I_Error("Rewind fixture did not change world");
+    if(sectors[sector].ceilingheight==oldCeiling)I_Error("Rewind fixture door did not move");
+    P_RewindKey(1);
+    for(int i=0;i<12;++i)if(!P_RewindTicker())I_Error("Rewind did not consume simulation tick");
+    if(leveltime!=oldtime||memcmp(p,&baseline,sizeof(*p))||memcmp(enemy,&oldEnemy,sizeof(*enemy))||memcmp(clip,&oldClip,sizeof(*clip))||memcmp(rocket,&oldRocket,sizeof(*rocket)))I_Error("Rewind did not restore exact player/actor state");
+    if(!rewindThingAlive(clip)||!rewindThingAlive(rocket)||rocket->tracer!=enemy||enemy->target!=p->mo)I_Error("Rewind lost actor links or resurrected pickup/projectile");
+    if(attackrange!=oldAttackRange)I_Error("Rewind lost the puff attack context");
+    if(prndindex!=oldrandom||sectors[sector].ceilingheight!=oldCeiling||sectors[sector].specialdata!=door)I_Error("Rewind lost RNG or door state");
+    if(P_GlobalDigSaveSize()!=digSize||SV_SaveSize()!=solidSize)I_Error("Rewind did not undo destruction");
+    unsigned char *restoredDig=malloc(digSize),*restoredSolid=solidSize?malloc(solidSize):NULL;
+    P_GlobalDigSave(restoredDig);if(solidSize)SV_Save(restoredSolid);
+    if(memcmp(restoredDig,oldDig,digSize)||(solidSize&&memcmp(restoredSolid,oldSolid,solidSize)))I_Error("Rewind destruction records differ");
+    free(oldDig);free(oldSolid);free(restoredDig);free(restoredSolid);
+    for(int i=0;i<4;++i)if(!P_RewindTicker()||leveltime!=oldtime)I_Error("Oldest rewind frame did not hold");
+    P_RewindKey(0);if(P_RewindTicker())I_Error("Rewind did not resume on release");
+    // Branch, die, then rewind into the living timeline again.
+    p->cmd=(ticcmd_t){0};P_Ticker();P_RewindCapture();int aliveTime=leveltime;
+    P_DamageMobj(p->mo,NULL,NULL,10000);p->cmd=(ticcmd_t){0};P_Ticker();P_RewindCapture();
+    if(p->playerstate!=PST_DEAD)I_Error("Rewind death fixture failed");
+    P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+    if(leveltime!=aliveTime||p->health<=0||p->playerstate!=PST_LIVE)I_Error("Rewind did not undo player death");
+    // Fresh captures after a branch must not revisit the discarded future.
+    double captureMs=0,peakCaptureMs=0;
+    for(int i=0;i<750;++i){
+        p->cmd=(ticcmd_t){0};p->cheats|=CF_GODMODE;
+        if(i%5==0){mobj_t *m=P_SpawnMobj(p->mo->x,p->mo->y,p->mo->z+32*FRACUNIT,MT_PUFF);P_RemoveMobj(m);}
+        P_Ticker();Uint64 begin=SDL_GetPerformanceCounter();P_RewindCapture();
+        double ms=1000.0*(SDL_GetPerformanceCounter()-begin)/SDL_GetPerformanceFrequency();captureMs+=ms;if(ms>peakCaptureMs)peakCaptureMs=ms;
+    }
+    if(P_RewindSeconds()>20.01f||P_RewindMemory()>128u*1024u*1024u)I_Error("Rewind exceeded history bounds");
+    printf("Rewind history: %.2f seconds, %.2f MiB, capture %.3f ms average / %.3f ms peak\n",P_RewindSeconds(),P_RewindMemory()/1048576.0,captureMs/750,peakCaptureMs);
+    P_RewindKey(1);for(int i=0;i<200;++i)P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+    Z_CheckHeap();P_RewindClear();Z_CheckHeap();
+    if(Z_RewindRetiredBytes())I_Error("Rewind leaked retired zone blocks");
+    P_Ticker();P_RewindCapture();serial=r_levelserial;stage=1;G_DeferedInitNew(sk_medium,1,1);
+}
+static void test_time_controls(void) {
+    static int stage;static unsigned serial;
+    if(gamestate!=GS_LEVEL||gameaction!=ga_nothing||!players[0].mo)return;
+    if(stage) {
+        if(r_levelserial==serial)return;
+        if(P_BulletTimeActive()||P_WorldTimeScale()!=1)I_Error("Bullet time survived level reload");
+        puts("PASS bullet time physics, full-speed turning, input buffering, wheel composition, pause, demos and level reset");I_Quit();return;
+    }
+    player_t *p=&players[0];P_BulletTimeReset();p->cmd=(ticcmd_t){0};
+    p_bullettime=0;P_BulletTimeToggle();
+    if(P_BulletTimeActive())I_Error("Disabled bullet-time preference ignored");
+    p_bullettime=1;
+    int start=leveltime;
+    P_BulletTimeToggle();if(!P_BulletTimeActive()||P_WorldTimeScale()!=.30f)I_Error("Bullet time did not enable");
+    angle_t angle=p->mo->angle;
+    for(int i=0;i<40;++i){p->cmd.angleturn=123;P_Ticker();}
+    if(leveltime-start!=12)I_Error("Bullet time was not 30 percent speed");
+    if(p->mo->angle-angle!=(angle_t)(40*123*65536))I_Error("Bullet time slowed aiming");
+    for(int percent=10;percent<=100;percent+=5){
+        P_BulletTimeReset();p_bullettime_speed=(float)percent;P_BulletTimeToggle();start=leveltime;
+        for(int i=0;i<100;++i)P_Ticker();
+        if(leveltime-start!=percent)I_Error("Configured bullet time speed did not match %d percent",percent);
+    }
+    p_bullettime_speed=30;
+    p->cmd=(ticcmd_t){0};P_BulletTimeReset();P_BulletTimeToggle();
+    p->weaponowned[wp_shotgun]=true;p->pendingweapon=wp_nochange;
+    p->cmd.buttons=BT_CHANGE|(wp_shotgun<<BT_WEAPONSHIFT);P_Ticker();
+    p->cmd.buttons=0;for(int i=0;i<3;++i)P_Ticker();
+    if(p->pendingweapon!=wp_shotgun)I_Error("Bullet time lost brief weapon selection");
+    int (*oldWheel)(void)=R_WheelSlowMotion;R_WheelSlowMotion=timeTestWheel;
+    start=leveltime;for(int i=0;i<40;++i)P_Ticker();
+    if(leveltime-start!=2)I_Error("Bullet time/wheel compounded incorrectly");
+    R_WheelSlowMotion=oldWheel;
+    start=leveltime;paused=true;for(int i=0;i<8;++i)P_Ticker();paused=false;
+    if(leveltime!=start)I_Error("Bullet time bypassed pause");
+    P_BulletTimeToggle();start=leveltime;P_Ticker();
+    if(P_BulletTimeActive()||leveltime!=start+1)I_Error("Normal speed failed to resume");
+    extern int arcade_active;arcade_active=1;
+    P_BulletTimeToggle();if(P_BulletTimeActive())I_Error("Bullet time enabled in scored Arcade");
+    R_WheelSlowMotion=timeTestWheel;start=leveltime;
+    for(int i=0;i<40;++i)P_Ticker();
+    if(leveltime-start!=2)I_Error("Time controls broke Arcade weapon-wheel timing");
+    R_WheelSlowMotion=oldWheel;arcade_active=0;
+    demorecording=true;P_BulletTimeToggle();if(P_BulletTimeActive()||P_WorldTimeScale()!=1)I_Error("Bullet time changed demo recording");demorecording=false;
+    netgame=true;P_BulletTimeToggle();if(P_BulletTimeActive()||P_WorldTimeScale()!=1)I_Error("Bullet time changed network simulation");netgame=false;
+    P_BulletTimeToggle();serial=r_levelserial;stage=1;G_DeferedInitNew(sk_medium,1,1);
+}
+#ifdef DOOM_RENDER3D
+static void test_rewind_live(void) {
+    static int start=-1,phase,frames,resume;static mobj_t *enemies[3];
+    if(gamestate!=GS_LEVEL||gameaction!=ga_nothing||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+    player_t *p=&players[0];p->cheats|=CF_GODMODE;
+    if(start<0){
+        start=gametic;P_RewindClear();p_rewind=1;R_SetViewSize(11,0);
+        float angle=p->mo->angle*(6.283185307f/4294967296.f);
+        for(int i=0;i<3;++i)enemies[i]=P_SpawnMobj(p->mo->x+(fixed_t)(cosf(angle)*(96+i*24)*FRACUNIT),p->mo->y+(fixed_t)(sinf(angle)*(96+i*24)*FRACUNIT),ONFLOORZ,MT_TROOP);
+        p->weaponowned[wp_chaingun]=true;p->readyweapon=wp_chaingun;p->pendingweapon=wp_nochange;p->ammo[am_clip]=200;P_SetupPsprites(p);
+    }
+    int t=gametic-start;
+    if(phase==0){
+        for(int i=0;i<3;++i)if(t>=30+i*25&&enemies[i]&&enemies[i]->health>0){P_DamageMobj(enemies[i],p->mo,p->mo,150);enemies[i]=NULL;}
+        if(t>=120){I_Render3DScreenshotTo("rewind-future.png");phase=1;}
+    }else if(phase==1){
+        P_RewindKey(1);for(int i=0;i<4;++i)P_RewindTicker();
+        if(++frames==12)I_Render3DScreenshotTo("rewind-active.png");
+        if(frames==40){I_Render3DScreenshotTo("rewind-past.png");P_RewindKey(0);P_RewindTicker();resume=gametic;phase=2;}
+    }else if(phase==2){
+        if(gametic-resume>=60){puts("PASS live rendered rewind and resumed gameplay with Fluid weapons, bodies and GPU caches");I_Quit();}
+    }
+    if(t>600)I_Error("Live rewind render test timed out");
+}
+#endif
+static void clean_run_step(int n) {
+    extern ticcmd_t netcmds[MAXPLAYERS][BACKUPTICS];
+    int buf=(gametic/ticdup)%BACKUPTICS;
+    netcmds[0][buf]=(ticcmd_t){0};
+    if(RunReplay_Recording()) {
+        netcmds[0][buf].forwardmove=n<50?20:0;
+        netcmds[0][buf].angleturn=n%7==0?400:0;
+        netcmds[0][buf].buttons=n>=12&&n%18<9?BT_ATTACK:0;
+        tourpitch=.2f*sinf(n*.1f);
+        P_BulletTimeSet(n>=60&&n<100);
+    }
+    G_Ticker();++gametic;
+}
+static void test_clean_run(void) {
+    static int stage;
+    if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+    if(stage)return;
+    stage=1;
+    /* Keep this deterministic core regression independent of render cadence. */
+#ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_RETRO_REPLAY")){extern void I_TestRetroBloodOption(int,int);I_TestRetroBloodOption(1,1);}
+    if(getenv("DOOM_TEST_BERSERK_REPLAY")){extern void I_TestTimedBerserkOption(int);I_TestTimedBerserkOption(1);P_GivePower(&players[0],pw_strength);}
+#endif
+    R_BeforeTic=NULL;R_RewindReady=NULL;R_RewindState=NULL;R_RewindRestored=NULL;
+    players[0].cheats|=CF_GODMODE;
+    mobj_t *trail=P_SpawnMobj(players[0].mo->x+96*FRACUNIT,players[0].mo->y,players[0].mo->z+48*FRACUNIT,MT_TRACER);
+    trail->target=players[0].mo;trail->momx=FRACUNIT;
+    extern fixed_t attackrange;attackrange=MELEERANGE;
+    RunReplay_Record();RunReplay_Service();G_DoLoadGame();
+    if(attackrange!=0)I_Error("Recording inherited a previous melee attack");
+    for(int i=0;i<150;++i)clean_run_step(i);
+    if(!RunReplay_Recording()||RunReplay_Cursor()!=150)I_Error("Clean recorder did not capture 150 ticks: %s",RunReplay_Status());
+    P_RewindKey(1);for(int i=0;i<35;++i)P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+    size_t kept=RunReplay_Cursor();
+    if(kept>=150||kept<1)I_Error("Clean recorder did not trim rewind branch");
+    for(int i=0;i<90;++i)clean_run_step(i+35);
+    size_t expected=kept+90;
+    if(RunReplay_Cursor()!=expected)I_Error("Clean recorder branch length");
+    /* Natural level progression creates another checkpoint, not a second tool. */
+    G_ExitLevel();G_Ticker();++gametic;
+    if(gamestate!=GS_INTERMISSION)I_Error("Clean run level transition fixture");
+    G_WorldDone();G_Ticker();++gametic;
+    for(int i=0;i<50;++i)clean_run_step(i+20);
+    expected+=RunReplay_Cursor();
+    if(!RunReplay_Recording()||gamemap!=2)I_Error("Clean run lost recording at level transition");
+    uint32_t checksum=RunReplay_Checksum();
+    RunReplay_Stop();RunReplay_Service();
+    char path[1024];snprintf(path,sizeof path,"%s",RunReplay_LastFile());
+    if(!path[0])I_Error("Clean run not saved: %s",RunReplay_Status());
+    void *layoutNoise[24];for(int i=0;i<24;++i)layoutNoise[i]=Z_Malloc(73+i*197,PU_STATIC,NULL);
+    attackrange=MELEERANGE;int oldBulletPreference=p_bullettime;p_bullettime=0;
+    if(getenv("DOOM_TEST_RETRO_REPLAY"))p_barrelcorpsegibs=0;
+    if(getenv("DOOM_TEST_BERSERK_REPLAY"))p_timedberserk=0;
+    RunReplay_PlayFile(path);RunReplay_Service();G_DoLoadGame();
+    if(getenv("DOOM_TEST_RETRO_REPLAY")&&!p_barrelcorpsegibs)I_Error("Replay did not restore barrel corpse gib option");
+    if(getenv("DOOM_TEST_BERSERK_REPLAY")&&!p_timedberserk)I_Error("Replay did not restore timed Berserk option");
+    if(attackrange!=0)I_Error("Playback inherited the previous melee range");
+    int playbackTicks=0;
+    for(int i=0;i<(int)expected+2;++i){
+        if(!strstr(RunReplay_Status(),"Replay finished"))++playbackTicks;
+        clean_run_step(0);if(strstr(RunReplay_Status(),"diverged"))I_Error("%s",RunReplay_Status());
+    }
+    if(playbackTicks>=(int)expected-10)I_Error("Clean replay retained bullet-time slowdown");
+    if(!strstr(RunReplay_Status(),"Replay finished")||RunReplay_Checksum()!=checksum)I_Error("Clean replay did not finish in identical state: %s",RunReplay_Status());
+    if(fabsf(RunReplay_Seconds()-expected/35.0f)>.001f)I_Error("Clean replay included erased ticks");
+    RunReplay_Stop();RunReplay_Service();
+    for(int i=0;i<24;++i)Z_Free(layoutNoise[i]);
+    p_bullettime=oldBulletPreference;
+    FILE*f=fopen("RunReplays/corrupt.tcr","wb");fwrite("bad replay",1,10,f);fclose(f);
+    RunReplay_PlayFile("RunReplays/corrupt.tcr");RunReplay_Service();
+    if(RunReplay_Playing()||!strstr(RunReplay_Status(),"error"))I_Error("Damaged replay not rejected");
+    remove("RunReplays/corrupt.tcr");
+    printf("PASS clean run: %zu kept ticks, rewind branching, firing, turning, pitch, bullet time, multi-level save/load, normal-speed bullet-time playback, allocator perturbation, exact simulation checksums and damaged-file rejection\n",expected);I_Quit();
+}
+static void test_clean_run_live(void) {
+    static int stage;static size_t expected;static uint32_t checksum;static int start;
+    if(strstr(RunReplay_Status(),"diverged"))I_Error("Live %s",RunReplay_Status());
+    if(stage==0){if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;players[0].cheats|=CF_GODMODE;RunReplay_Record();stage=1;start=gametic;}
+    else if(stage==1&&RunReplay_Recording()){
+        key(ev_keydown,'w');key(ev_keydown,KEY_RCTRL);
+        if(RunReplay_Cursor()>70)P_BulletTimeSet(1);
+        if(RunReplay_Cursor()>130){P_RewindKey(1);for(int i=0;i<20;++i)P_RewindTicker();P_RewindKey(0);P_RewindTicker();key(ev_keyup,'w');key(ev_keydown,KEY_LEFTARROW);stage=2;}
+    }else if(stage==2&&RunReplay_Cursor()>200){
+        key(ev_keyup,KEY_RCTRL);key(ev_keyup,KEY_LEFTARROW);expected=RunReplay_Cursor();checksum=RunReplay_Checksum();RunReplay_Stop();RunReplay_Service();RunReplay_PlayLatest();stage=3;
+    }else if(stage==3&&strstr(RunReplay_Status(),"Replay finished")){
+        if(RunReplay_Checksum()!=checksum||fabsf(RunReplay_Seconds()-expected/35.0f)>.001f)I_Error("Live clean run final state mismatch");
+        puts("PASS live rendered clean replay with real input, rewind branch, bullet time, Fluid presentation and exact simulation checksums");I_Quit();
+    }
+    if(gametic-start>1500)I_Error("Live clean replay timeout: %s",RunReplay_Status());
+}
+static void test_recorded_map_case(void){
+    static int stage;static unsigned serial;
+    if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+    if(!stage){G_LoadGame("case-seed.dsg");serial=r_levelserial;stage=1;return;}
+    if(stage!=1||r_levelserial==serial)return;
+    stage=2;R_BeforeTic=NULL;R_RewindReady=NULL;R_RewindState=NULL;R_RewindRestored=NULL;
+    RunReplay_Record();RunReplay_Service();G_DoLoadGame();
+    FILE *f=fopen("case-inputs.bin","rb");if(!f)I_Error("Missing map-case inputs");
+    unsigned char input[104];int count=0;
+    extern ticcmd_t netcmds[MAXPLAYERS][BACKUPTICS];
+    while(count<1400&&fread(input,1,sizeof input,f)==sizeof input){
+        int buf=(gametic/ticdup)%BACKUPTICS;memcpy(&netcmds[0][buf],input,sizeof(ticcmd_t));
+        memcpy(&tourpitch,input+8,sizeof(float));int bullet;memcpy(&bullet,input+28,4);P_BulletTimeSet(bullet);
+        G_Ticker();++gametic;++count;
+    }
+    fclose(f);uint32_t expected=RunReplay_Checksum();RunReplay_Stop();RunReplay_Service();
+    char path[1024];snprintf(path,sizeof path,"%s",RunReplay_LastFile());
+    void *noise[32];for(int i=0;i<32;++i)noise[i]=Z_Malloc(127+i*317,PU_STATIC,NULL);
+    RunReplay_PlayFile(path);RunReplay_Service();G_DoLoadGame();int ticks=0;
+    while(!strstr(RunReplay_Status(),"finished")&&ticks++<count+2){
+        clean_run_step(0);if(strstr(RunReplay_Status(),"diverged"))I_Error("Map case %s",RunReplay_Status());
+    }
+    if(RunReplay_Checksum()!=expected||!strstr(RunReplay_Status(),"finished"))I_Error("Map case end state mismatch");
+    RunReplay_Stop();RunReplay_Service();for(int i=0;i<32;++i)Z_Free(noise[i]);
+    printf("PASS recorded custom map case: %d input ticks, allocator perturbation, matching final simulation\n",count);I_Quit();
+}
+/* Use a supplied saved .tcr and its WADs, then reproduce a prior melee
+   attack in the same process. The regression originally stopped at tick 674. */
+static void test_existing_run(void){
+    static int stage;
+    if(stage||gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+    stage=1;R_BeforeTic=NULL;R_RewindReady=NULL;R_RewindState=NULL;R_RewindRestored=NULL;
+    extern fixed_t attackrange;
+    for(int pass=0;pass<2;++pass){
+        attackrange=MELEERANGE;
+        RunReplay_PlayFile("case-original.tcr");RunReplay_Service();G_DoLoadGame();
+        if(attackrange!=0)I_Error("Replay inherited the previous attack range");
+        int ticks=0;
+        do {
+            clean_run_step(0);++ticks;
+            if(strstr(RunReplay_Status(),"diverged")||strstr(RunReplay_Status(),"error"))I_Error("Existing recording: %s",RunReplay_Status());
+        }while(RunReplay_Seconds()<40.0f&&ticks<1500);
+        if(ticks<200)I_Error("Saved replay regression did not advance gameplay");
+        if(RunReplay_Seconds()<40.0f)I_Error("Saved replay did not pass the former stop");
+        RunReplay_Stop();RunReplay_Service();
+    }
+    puts("PASS existing recording: two same-process playbacks past tick 674, with stale melee attack range and strict simulation checksums");I_Quit();
+}
+#ifdef DOOM_RENDER3D
+static void test_retro_blood(void){
+    static int stage;
+    extern void I_TestRetroBloodOption(int,int);
+    extern void I_TestRetroBloodParticles(mobj_t *);
+    if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+    player_t *p=&players[0];
+    if(stage==0){
+        p->cmd=(ticcmd_t){0};p->cheats|=CF_GODMODE;
+        mobj_t *corpse=P_SpawnMobj(p->mo->x,p->mo->y,ONFLOORZ,MT_POSSESSED);
+        mobj_t *barrel=P_SpawnMobj(p->mo->x+24*FRACUNIT,p->mo->y,ONFLOORZ,MT_BARREL);
+        corpse->flags|=MF_CORPSE;corpse->flags&=~(MF_SHOOTABLE|MF_SOLID);corpse->health=-1;
+        P_SetMobjState(corpse,S_POSS_DIE5);
+        I_TestRetroBloodOption(0,0);P_ExplosionGibCorpse(corpse,barrel,128);
+        if(corpse->state!=&states[S_POSS_DIE5])I_Error("Corpse gibbing changed when disabled");
+        I_TestRetroBloodOption(1,1);I_TestRetroBloodParticles(corpse);
+        P_ExplosionGibCorpse(corpse,barrel,24);
+        if(corpse->state!=&states[S_POSS_DIE5])I_Error("Corpse gib threshold below 25");
+        p_rewind=1;P_RewindClear();P_RewindCapture();
+        int kills=p->killcount;P_RadiusAttack(barrel,p->mo,128);
+        if(corpse->state!=&states[S_POSS_XDIE9]||corpse->reactiontime>=0||p->killcount!=kills)I_Error("Barrel blast failed to gib corpse or changed kills");
+        P_ExplosionGibCorpse(corpse,barrel,128);
+        if(corpse->state!=&states[S_POSS_XDIE9])I_Error("Corpse gibbed twice inside one second");
+        P_Ticker();P_RewindCapture();
+        P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+        if(corpse->state!=&states[S_POSS_DIE5]||corpse->reactiontime<0)I_Error("Rewind lost the pre-gib corpse");
+        P_RewindClear();P_ExplosionGibCorpse(corpse,barrel,128);
+        int oldtime=leveltime;leveltime+=TICRATE;P_ExplosionGibCorpse(corpse,barrel,128);leveltime=oldtime;
+        if(corpse->state!=&states[S_GIBS])I_Error("Retro second-stage gib pile");
+        P_RemoveMobj(corpse);
+        corpse=P_SpawnMobj(barrel->x-24*FRACUNIT,barrel->y,ONFLOORZ,MT_MISC63);
+        P_RadiusAttack(barrel,p->mo,128);
+        if(corpse->state!=&states[S_POSS_XDIE9])I_Error("Preplaced Doom Retro corpse did not gib");
+        P_RemoveMobj(corpse);
+        corpse=P_SpawnMobj(barrel->x-512*FRACUNIT,barrel->y,ONFLOORZ,MT_MISC63);
+        P_RadiusAttack(barrel,p->mo,128);
+        if(corpse->state!=&states[S_POSS_DIE5])I_Error("Out-of-range corpse gibbed");
+        P_RemoveMobj(corpse);P_RemoveMobj(barrel);
+        /* Exercise a real barrel's death animation and A_Explode callback,
+           including the dead marine decoration (map thing 15). */
+        barrel=P_SpawnMobj(p->mo->x+24*FRACUNIT,p->mo->y,ONFLOORZ,MT_BARREL);
+        mobj_t *marine=P_SpawnMobj(p->mo->x,p->mo->y,ONFLOORZ,MT_MISC62);
+        corpse=P_SpawnMobj(p->mo->x,p->mo->y+24*FRACUNIT,ONFLOORZ,MT_MISC63);
+        kills=p->killcount;
+        P_DamageMobj(barrel,p->mo,p->mo,10000);
+        for(int tick=0;tick<25&&marine->state!=&states[S_PLAY_XDIE9];++tick)P_Ticker();
+        if(marine->state!=&states[S_PLAY_XDIE9]||corpse->state!=&states[S_POSS_XDIE9])I_Error("Real barrel explosion missed dead marine or preplaced zombie");
+        if(p->killcount!=kills)I_Error("Decorative corpse gibbing awarded extra kills");
+        P_RemoveMobj(marine);P_RemoveMobj(corpse);P_RemoveMobj(barrel);
+        /* Legacy clean runs stored 1 for barrel-only; new sessions use 3.
+           Replaying an older run must not gain rocket corpse damage. */
+        mobj_t *rocket=P_SpawnMobj(p->mo->x+24*FRACUNIT,p->mo->y,p->mo->floorz+8*FRACUNIT,MT_ROCKET);
+        rocket->target=p->mo;
+        marine=P_SpawnMobj(p->mo->x,p->mo->y,ONFLOORZ,MT_MISC62);
+        corpse=P_SpawnMobj(p->mo->x,p->mo->y+24*FRACUNIT,ONFLOORZ,MT_MISC63);
+        p_barrelcorpsegibs=1;
+        P_RadiusAttack(rocket,p->mo,128);
+        if(marine->state!=&states[S_PLAY_DIE7]||corpse->state!=&states[S_POSS_DIE5])I_Error("Legacy barrel-only run gained rocket gibs");
+        p_barrelcorpsegibs=0;P_RadiusAttack(rocket,p->mo,128);
+        if(marine->state!=&states[S_PLAY_DIE7])I_Error("Disabled rocket corpse gibbing changed decorations");
+        I_TestRetroBloodOption(1,1);kills=p->killcount;
+        P_ExplodeMissile(rocket);
+        if(marine->state!=&states[S_PLAY_XDIE9]||corpse->state!=&states[S_POSS_XDIE9]||p->killcount!=kills)I_Error("Real rocket explosion missed corpses or awarded kills");
+        P_RemoveMobj(marine);P_RemoveMobj(corpse);P_RemoveMobj(rocket);
+        netgame=true;if(P_ExplosionCorpseGibsEnabled())I_Error("Corpse gibs enabled in netgame");netgame=false;
+        demoplayback=true;if(P_ExplosionCorpseGibsEnabled())I_Error("Corpse gibs changed classic demos");demoplayback=false;
+        stage=1;
+        puts("PASS Doom Retro blood: original masks, hit counts, momentum, states, triple floor splats, gib bursts, barrel corpse threshold, two-stage gibs, actual barrel and rocket explosions with dead marine and zombie decorations, no extra kills, private RNG and mode guards");
+        I_Render3DScreenshotTo("doomretro-blood.png");return;
+    }
+    if(stage==1)I_Quit();
+}
+static void test_timed_berserk(void){
+    static int stage;
+    if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+    player_t *p=&players[0];
+    extern void I_TestTimedBerserkOption(int);
+    extern void A_Punch(player_t*,pspdef_t*);
+    if(stage==0){
+        p->cmd=(ticcmd_t){0};p->readyweapon=wp_fist;p->pendingweapon=wp_nochange;
+        I_TestTimedBerserkOption(0);P_GivePower(p,pw_strength);
+        if(p->powers[pw_strength]!=1)I_Error("Classic Berserk changed while option off");
+        P_SetPsprite(p,ps_weapon,S_PUNCH1);if(p->psprites[ps_weapon].tics!=4)I_Error("Classic fist speed changed");
+        I_TestTimedBerserkOption(1);p->health=p->mo->health=40;p->readyweapon=wp_pistol;
+        mobj_t *pack=P_SpawnMobj(p->mo->x,p->mo->y,p->mo->z,MT_MISC13);P_TouchSpecialThing(pack,p->mo);
+        if(p->powers[pw_strength]!=-TIMED_BERSERK_TICS||p->health!=100||p->pendingweapon!=wp_fist||!P_TimedBerserkActive(p))I_Error("Timed Berserk pickup did not heal/start/select fists");
+        p->readyweapon=wp_fist;p->pendingweapon=wp_nochange;
+        mobj_t *target=NULL;
+        for(int i=0;i<8&&!target;++i){
+            double a=i*3.141592653589793/4;
+            mobj_t *candidate=P_SpawnMobj(p->mo->x+(fixed_t)(cos(a)*48*FRACUNIT),p->mo->y+(fixed_t)(sin(a)*48*FRACUNIT),p->mo->z,MT_CYBORG);
+            p->mo->angle=(angle_t)((uint64_t)i*ANG45);
+            P_AimLineAttack(p->mo,p->mo->angle,MELEERANGE);
+            if(linetarget==candidate)target=candidate;else P_RemoveMobj(candidate);
+        }
+        if(!target)I_Error("Cannot place Berserk melee fixture");
+        int health=target->health;A_Punch(p,&p->psprites[ps_weapon]);
+        if(target->health!=health-500)I_Error("Timed Berserk fist did not deal exactly 500");
+        P_RemoveMobj(target);
+        int total=0;
+        for(int phase=0;phase<3;++phase)for(int state=S_PUNCH1;state<=S_PUNCH4;++state){p->refire=phase;P_SetPsprite(p,ps_weapon,state);total+=p->psprites[ps_weapon].tics;}
+        if(total!=34)I_Error("Berserk attack cadence was not 50 percent faster");
+        p->refire=0;P_SetPsprite(p,ps_weapon,S_PUNCH);P_GivePower(p,pw_strength);P_BulletTimeReset();
+        for(int i=0;i<TIMED_BERSERK_TICS-1;++i)P_Ticker();
+        if(p->powers[pw_strength]!=-1||!P_TimedBerserkActive(p))I_Error("Berserk timer expired early");
+        P_Ticker();if(p->powers[pw_strength]||P_TimedBerserkActive(p))I_Error("Berserk timer did not expire after 30 seconds");
+        P_GivePower(p,pw_strength);for(int i=0;i<25;++i)P_Ticker();P_GivePower(p,pw_strength);
+        if(p->powers[pw_strength]!=-TIMED_BERSERK_TICS)I_Error("Berserk pickup did not refresh timer");
+        netgame=true;if(P_TimedBerserkActive(p))I_Error("Timed Berserk enabled in multiplayer");netgame=false;
+        demoplayback=true;if(P_TimedBerserkActive(p))I_Error("Timed Berserk changed demos");demoplayback=false;
+        for(int i=0;i<100;++i)P_Ticker();int saved=p->powers[pw_strength];
+        G_SaveGame(4,"Timed Berserk test");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+        p->powers[pw_strength]=0;G_LoadGame("doomsav4.dsg");G_DoLoadGame();
+        if(players[0].powers[pw_strength]!=saved)I_Error("Save/load lost Berserk timer");
+        remove("doomsav4.dsg");stage=1;return;
+    }
+    if(stage==1){
+        P_GivePower(p,pw_strength);p_rewind=1;P_RewindClear();P_RewindCapture();
+        for(int i=0;i<12;++i){p->cmd=(ticcmd_t){0};P_Ticker();P_RewindCapture();}
+        int before=players[0].powers[pw_strength];
+        P_RewindKey(1);for(int i=0;i<3;++i)P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+        if(players[0].powers[pw_strength]>=before)I_Error("Rewind failed to restore Berserk time");
+        I_TestTimedBerserkOption(0);P_Ticker();
+        if(players[0].powers[pw_strength]<=0||P_TimedBerserkActive(&players[0]))I_Error("Turning off timed mode did not restore classic Berserk");
+        I_TestTimedBerserkOption(1);P_GivePower(&players[0],pw_strength);stage=2;
+        puts("PASS timed Berserk: classic off, pickup/heal, refresh, exact 500 damage, 50 percent faster fists, 30-second expiration, save/load, rewind and demo/network guards");
+        I_Render3DScreenshotTo("timed-berserk.png");return;
+    }
+    if(stage==2)I_Quit();
+}
+#endif
 void I_TestFrame(void)
 {
     int test_tic=gametic-test_start;
+#ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_ENGINE_BRAND")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void M_StartControlPanel(void);
+        extern int Menu_BrandOpen(void),menu_brand_hires;
+        if(++frames==1){M_StartControlPanel();return;}
+        if(frames==3){
+            if(!Menu_BrandOpen()||!menu_brand_hires)I_Error("Tuin Engine menu logo failed to load");
+            puts("PASS Tuin Engine branding: embedded pixel logo on main menu");I_Render3DScreenshotTo("tuin-engine-main-menu.png");
+        }
+        if(frames>4)I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_ROCKET_FIRE_VIEW")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void I_TestRocketFireView(int);
+        if(++frames==1){I_TestRocketFireView(atoi(getenv("DOOM_TEST_ROCKET_FIRE_VIEW")));I_Render3DScreenshotTo("rocket-fire.png");}
+        if(frames>2)I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_BLOOD_STRESS")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void I_TestBloodStress(void);I_TestBloodStress();
+        puts("PASS blood stress: both styles");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_CONTROLLER_GESTURE")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void I_TestControllerGestureInput(void);
+        I_TestControllerGestureInput();
+        puts("PASS controller gestures: virtual Xbox LT, trigger release, keyboard mixing, focus loss, LB cycling, remapping, disabled mode, saved binding and Use+LT inspection");
+        I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_RETRO_SPLAT_VIEW")){
+        static int frames;
+        extern void I_TestRetroBloodView(void);
+        extern void I_TestRetroBloodOption(int,int);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frames==1){I_TestRetroBloodOption(1,0);I_TestRetroBloodView();I_Render3DScreenshotTo("retro-splat-view.png");}
+        if(frames>2)I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_RETRO_BLOOD")){test_retro_blood();return;}
+    if(getenv("DOOM_TEST_TIMED_BERSERK")){test_timed_berserk();return;}
+#endif
+#ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_ROMERO_NOTES")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frames==4){extern int I_TestRomeroNotes(void);if(!I_TestRomeroNotes())I_Error("Romero commentary integration regression");puts("PASS Romero integration: 27 original maps, replacement map rejection, persistent deduplication, portrait/typewriter rendering and toggle");I_Render3DScreenshotTo("romero-notes.png");}
+        if(frames>8)I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_STARTUP_GUIDE")){
+        static int frames;
+        if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;
+        if(gamestate==GS_LEVEL&&(!players[0].mo||(R_RewindReady&&!R_RewindReady())))return;
+        if(++frames==1&&!M_CheckParm("-rendercheck"))I_Render3DScreenshotTo("startup-guide.png");
+        if(frames==4){extern int I_TestStartupGuide(void);if(!I_TestStartupGuide())I_Error("Startup guide controls or persistence regression");puts("PASS startup guide: artwork, cursor, every page fits, mouse switches, page clicks and wheel, keyboard navigation, saved preferences, suppressed startup and F4 reopening");I_Quit();}return;
+    }
+
+    if(getenv("DOOM_TEST_EXISTING_RUN")){test_existing_run();return;}
+    if(getenv("DOOM_TEST_RECORDED_MAP_CASE")){test_recorded_map_case();return;}
+    if(getenv("DOOM_TEST_RUN_REPLAY")){test_clean_run();return;}
+    if(getenv("DOOM_TEST_RUN_REPLAY_LIVE")){test_clean_run_live();return;}
+    if(getenv("DOOM_TEST_REWIND")){test_rewind();return;}
+#ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_REWIND_LIVE")){test_rewind_live();return;}
+#endif
+    if(getenv("DOOM_TEST_TIME_CONTROLS")){test_time_controls();return;}
     if(getenv("DOOM_TEST_BUNDLED_ONLY")){
         if(gamestate==GS_LEVEL&&gametic>10){
             test_fluid_monsters();
@@ -1559,9 +2062,9 @@ void I_TestFrame(void)
     if(getenv("DOOM_TEST_ENV_MENU")){
         static int frame=0;if(gamestate!=GS_LEVEL||gametic<25)return;
         ++frame;
-        if(frame==1){extern int I_TestSettingsControls(void);if(!I_TestSettingsControls())I_Error("Settings control regression");puts("PASS menu dependencies, preserved child values, discard, sidebar and navigation");I_Render3DSettingsMenu();I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}
-        if(frame==4)I_Render3DScreenshotTo("environment-menu.png");
-        if(frame==5)I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
+        if(frame==1){extern int I_TestSettingsControls(void);if(!I_TestSettingsControls())I_Error("Settings control regression");puts("PASS menu dependencies, preserved child values, discard, sidebar and navigation");I_Render3DSettingsMenu();if(!getenv("DOOM_TEST_F4_SIDEBAR")){I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}}
+        if(frame==4)I_Render3DScreenshotTo(getenv("DOOM_TEST_F4_SIDEBAR")?"f4-scrolling-sidebar.png":"environment-menu.png");
+        if(frame==5&&!getenv("DOOM_TEST_F4_SIDEBAR"))I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
         if(frame==8)I_Render3DScreenshotTo("destruction-menu.png");
         if(frame==10){puts("PASS environment and destruction menu render");I_Quit();}return;
     }
@@ -2023,6 +2526,8 @@ void I_TestFrame(void)
         }
         if(gametic>350)I_Quit();return;
     }
+
+#endif // GPU-only scene/input fixtures
 
 #ifdef DOOM_RENDER3D
     if(getenv("DOOM_CAPTURE_IMPACTS")&&gamestate==GS_LEVEL){

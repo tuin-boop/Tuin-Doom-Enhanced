@@ -1,10 +1,67 @@
 #include "../platform/fluid_weapons.h"
+#include "../platform/fluid_flash.h"
 #include "../platform/fluid_gloves.h"
 #include <iostream>
 #include <stdexcept>
 #include <set>
+#include <fstream>
+#include <sstream>
+#include <deque>
 static void check(bool good,const char*message){if(!good)throw std::runtime_error(message);}
 int main(){try{
+    // Recorded original GZDoom GunFlash states, not expectations inferred from
+    // native playback. Verify every frame, scale, position and pivot.
+    for(int weapon:{1,2}){
+        std::ifstream reference(std::string(DOOM_FLUID_FIXTURES)+(weapon==1?"/pistol-flash.trace":"/shotgun-flash.trace"));
+        check(reference.good(),"original muzzle-flash reference missing");
+        std::string line;int count=0;
+        while(std::getline(reference,line)){
+            std::istringstream row(line);std::string tag;int tic,id,frame;
+            doomweapon::Transform expected;
+            row>>tag>>tic>>id>>frame>>expected.x>>expected.y>>expected.rotation>>expected.scaleX>>expected.scaleY>>expected.pivotX>>expected.pivotY;
+            auto actual=doomfluid::pistolShotgunFlash(weapon,tic-70,1,-1.605917f);
+            check(actual.frame=='A'+frame,"muzzle flash differs from original frame sequence");
+            const auto &t=actual.transform;
+            check(std::abs(t.x-expected.x)<.00001f&&std::abs(t.y-expected.y)<.00001f&&std::abs(t.rotation-expected.rotation)<.00001f&&
+                  std::abs(t.scaleX-expected.scaleX)<.00001f&&std::abs(t.scaleY-expected.scaleY)<.00001f&&
+                  std::abs(t.pivotX-expected.pivotX)<.00001f&&std::abs(t.pivotY-expected.pivotY)<.00001f,
+                  "muzzle flash transform differs from original runtime");
+            ++count;
+        }
+        check(count==6&&!doomfluid::pistolShotgunFlash(weapon,6,1).frame,"original muzzle flash lifetime changed");
+        for(float strength:{0.f,.5f,1.f}){
+            doomfluid::Weapons w;w.reset(weapon);w.shot(weapon,strength);
+            const auto shot=w.layers(1);const auto &gun=shot[1].transform;
+            check(gun.scaleX==1&&gun.scaleY==1&&gun.x==0&&gun.y==(weapon==1?-2:0),"recoil starts before original neutral shot frame");
+            float shift=0;
+            for(int age=0;age<7;++age){
+                if(weapon==2&&age==1){const auto body=w.layers(1)[1].transform;shift=-(body.pivotX-.65f)*(.3f+.1f*strength)*80+body.x;}
+                for(float fraction:{0.f,.5f,1.f}){
+                    auto layers=w.layers(fraction);
+                    if(weapon==2&&age==1)check(std::abs(layers[1].transform.scaleX-(1.3f+.1f*strength))<.00001f,"first shotgun recoil interpolated before original snap");
+                    if(age<6){
+                        check(layers.front().overlay==-1001&&layers.front().bright&&layers.front().additive,"flash no longer draws behind barrel");
+                        auto t=layers.front().transform;
+                        check(t.rotation==0&&t.y==0&&t.scaleX<=1&&t.scaleX==t.scaleY,"flash inherited gun recoil or rotation");
+                        if(weapon==1)check(t.x==0&&t.pivotY==(age<4?1.f:.8f),"pistol flash moved with recoil or used wrong shrink pivot");
+                        else check(std::abs(t.x-(age==0?0:age==1?shift*fraction:shift))<.00001f,"shotgun flash did not retain its one-time sideways offset");
+                    }else check(layers.front().overlay!=-1001,"stale flash survived firing sequence");
+                    if(age<4){
+                        std::string light=std::string(weapon==1?"P1SF":"SH1F")+(weapon==1?"ABBC":"CDDC")[age]+"0";
+                        auto at=std::find_if(layers.begin(),layers.end(),[&](const auto &l){return l.sprite==light;});
+                        check(at!=layers.end()&&at>layers.begin()+1,"gun reflection sequence changed");
+                    }
+                }
+                w.tick(weapon);
+            }
+            w.shot(weapon,strength);check(w.layers(1).front().transform.y==0,"repeated shot reused stale muzzle offset");
+        }
+    }
+    if(const char*mode=std::getenv("DOOM_TEST_CHAINGUN_CONTROL_TRACE")){int m=std::atoi(mode);doomfluid::Weapons w;w.reset(3);for(int t=0;t<240;++t){w.input(m==3&&t>=1&&t<9||m==4&&t>=30&&t<150,t==0||m==1&&t==17||m==2&&t==60);w.tick(3);std::cout<<t<<" "<<w.ambientLevel();for(const auto&l:w.layers(1))if(l.overlay==40||l.overlay==-4)std::cout<<" "<<l.sprite;std::cout<<"\n";}return 0;}
+
+    if(const char*trace=std::getenv("DOOM_TEST_SOURCE_TRACE")){std::cout.precision(10);int weapon=std::atoi(trace);doomfluid::GestureProgram g;unsigned rng=0x73ad46b1;std::map<std::pair<float,float>,std::deque<float>> recorded;if(const char*file=std::getenv("DOOM_TEST_SOURCE_RNG")){std::ifstream input(file);std::string line;while(std::getline(input,line))if(line.rfind("RNG ",0)==0){std::istringstream row(line);std::string tag,type;float a,b,v;row>>tag>>type>>a>>b>>v;recorded[{a,b}].push_back(v);}}
+        doomweapon::Transform body;body.pivotX=.5f;body.pivotY=1;if(weapon==6)body.scaleX=body.scaleY=1.0128f;if(const char*seed=std::getenv("DOOM_TEST_SOURCE_BODY")){std::istringstream in(seed);in>>body.x>>body.y>>body.rotation>>body.scaleX>>body.scaleY>>body.pivotX>>body.pivotY;}g.start(weapon,[&](float a,float b){auto&values=recorded[{a,b}];if(!values.empty()){float v=values.front();values.pop_front();return v;}rng=rng*1664525u+1013904223u;return a+(b-a)*(rng>>8)/16777215.f;},body);for(int tic=0;tic<300;++tic){g.trace(std::cout,tic);g.input(false,false,99);if(weapon==3)g.preStep();g.tick();}return 0;}
+
     // Repeated shots and pending delayed heat must not restart fumes after
     // a weapon has spent three seconds holstered, including multiple switches.
     for(int weapon:{1,2,3,4,8}){
@@ -95,7 +152,7 @@ int main(){try{
         w.input(false,true);w.tick(1);
         check(w.layers(1).front().sprite=="MRD1G0","grip approach hand missing behind pistol");
         w.input(false,false);for(int t=0;t<16;++t)w.tick(1);
-        check(w.layers(1).back().sprite=="P2SGA0","two-handed grip did not settle");
+        check(w.layers(1).back().sprite=="P1SGX0","two-handed grip did not settle");
         w.input(false,true);w.tick(1);
         check(w.layers(1).front().sprite=="MRD1H0","grip withdrawal vanished immediately");
         w.input(false,false);for(int t=0;t<5;++t)w.tick(1);
@@ -125,7 +182,7 @@ int main(){try{
         unsigned down=0,up=0;std::set<std::string> frames;
         for(int tick=0;tick<90;++tick){auto layers=controller.layers(.5f);check(!layers.empty(),"missing weapon");for(const auto&layer:layers){check(doomweapon::valid(layer.transform),"invalid transform");frames.insert(layer.sprite);}for(auto&sound:controller.takeSounds()){if(sound=="ShotgunPumpDown")++down;if(sound=="ShotgunPumpUp")++up;}controller.tick(w);}
         auto settled=controller.layers(1);check(settled.size()==(w==5||w==6?2:1)&&settled[0].transform.scaleX==1&&settled[0].transform.x==0,"animation never settled");
-        if(w==1)check(frames.count("P1SGJ0")&&frames.count("P1SGK0")&&frames.count("P1SFC0"),"pistol frames skipped");
+        if(w==1)check(frames.count("P1SGJ0")&&frames.count("P1SGI0")&&frames.count("P1SFC0"),"pistol frames skipped");
         if(w==2)check(down==1&&up==1&&frames.count("SH1GH0"),"pump sequence or sound events missing");
         controller.reset(1);check(controller.layers(1).size()==1,"switch leaked an old flash");
     }
@@ -239,10 +296,10 @@ int main(){try{
             controller.tick(weapon);
             for(const auto&layer:controller.layers(.5f)){check(doomweapon::valid(layer.transform),"fidget generated invalid transform");frames.insert(layer.sprite);}
         }
-        if(weapon==1)check(frames.count("P1SHA0")&&frames.count("P2SGA0")&&frames.count("MRD1H0")&&frames.count("PISCD0"),"pistol slide rack, bullet catch, or grip toggle absent");
+        if(weapon==1)check(frames.count("P1SHA0")&&frames.count("P1SGX0")&&frames.count("MRD1H0")&&frames.count("PISCD0"),"pistol slide rack, bullet catch, or grip toggle absent");
         if(weapon==2)check(frames.count("SH1GH0")&&frames.count("SHTCA0"),"manual shotgun pump or ejected shell absent");
         if(weapon==8)check(frames.count("SH12G0"),"manual SSG reload absent");
-        if(weapon>=3&&weapon<=6)check(frames.count("MRD1G0"),"inspection hand absent");
+        if(weapon==3||weapon==5)check(frames.count("MRD1G0"),"inspection hand absent");
         if(weapon==7)check(frames.count("SAW1Y0")&&frames.count("SAW1Z0"),"chainsaw starter pull absent");
         controller.reset(weapon);check(controller.ambientSound()[0]==0,"switch/reset leaked fidget loop");
     }
@@ -319,6 +376,65 @@ int main(){try{
     for(int weapon:{1,2}){doomfluid::Weapons w;w.reset(weapon);w.effects(false,false,true,false,false);
         int visible=0;for(int shot=0;shot<12;++shot){w.shot(weapon);for(int tic=0;tic<(weapon==1?14:35);++tic){w.tick(weapon);if(!w.barrelEmitters().empty())++visible;}}
         check(visible>40,"normal cadence failed to produce barrel fumes");
+    }
+    for(int weapon:{4,5,6})for(bool use:{false,true}){
+        doomfluid::Weapons w;w.reset(weapon);bool hand=false,rocket=false,detached=false;
+        for(int t=0;t<180;++t){w.input(false,t==0||t==140,true,use);w.tick(weapon);for(const auto&l:w.layers(.5f)){check(doomweapon::valid(l.transform),"new R gesture invalid");hand|=l.sprite=="MRD1G0"||l.sprite=="SAW1Y0";rocket|=l.sprite=="ROCKA0";detached|=l.sprite=="P1SHE0";}}
+        check(use?hand:weapon==4?rocket:weapon==5?detached:hand,"new R gesture missing");
+        for(int at:{5,35,65}){w.reset(weapon);for(int t=0;t<at;++t){w.input(false,t==0);w.tick(weapon);}w.shot(weapon);for(int t=0;t<100;++t){w.input(false,false);w.tick(weapon);}for(const auto&l:w.layers(1))check((weapon==4||l.sprite!="ROCKA0")&&l.sprite!="P1SHE0"&&l.sprite!="SAW1Y0","fidget leaked after firing");}
+    }
+    {doomfluid::Weapons w;w.reset(5);w.input(false,true,false);w.tick(5);w.input(false,false,true);w.tick(5);bool active=false;for(const auto&l:w.layers(1))active|=l.sprite=="MRD1G0";check(active,"R tap lost while raising weapon");}
+    {doomfluid::Weapons w;w.reset(4);w.availableRockets(1);w.input(false,true);w.tick(4);for(const auto&l:w.layers(1))check(l.sprite!="ROCKA0","rocket fidget ignored ammo requirement");}
+    {doomfluid::Weapons w;w.reset(5);bool thrown=false,highInsert=false,lowInsert=false,pushed=false;
+        for(int t=0;t<400;++t){w.input(false,t==0);w.tick(5);for(const auto&e:w.takeGestureSounds()){
+            if(e.name=="PlasmaRifleThrew"){thrown=true;check(e.pitch>=3.6f&&e.pitch<=4.1f&&e.volume>=.5f&&e.volume<=.8f,"original plasma release pitch/volume lost");}
+            if(e.name=="PlasmaRifleInsert"){highInsert|=e.pitch>=1.1f&&e.pitch<=1.3f;lowInsert|=e.pitch>=.3f&&e.pitch<=.5f;}
+            if(e.name=="PlasmaRiflePushed")pushed=e.pitch>=2.1f&&e.pitch<=2.4f;
+        }}check(thrown&&highInsert&&lowInsert&&pushed,"original plasma sound stages absent");}
+    {doomfluid::Weapons w;w.reset(4);w.shot(4);w.input(false,true,false);w.tick(4);bool rocket=false;for(const auto&l:w.layers(1))rocket|=l.sprite=="ROCKA0";check(rocket,"R cannot start rocket handling while firing");
+        for(int t=0;t<18;++t){w.input(false,false);if(t==4)w.shot(4);w.tick(4);bool visible=false;for(const auto&l:w.layers(1))visible|=l.sprite=="ROCKA0";check(visible,"shooting cancelled independent rocket overlay");}}
+    {doomfluid::Weapons w;w.reset(3);for(int t=0;t<16;++t){w.input(false,t==0);w.tick(3);}int ring=-1,hand=-1,index=0;for(const auto&l:w.layers(1)){if(l.sprite.rfind("CH1R",0)==0)ring=index;if(l.sprite=="P1SHE0")hand=index;++index;}check(ring>=0&&hand>ring,"manual chaingun hand drawn behind its front disk");}
+    {doomfluid::Weapons w;w.reset(3);
+        for(int t=0;t<=70;++t){w.input(false,t==0);w.tick(3);}
+        check(w.ambientLevel()>.10f,"R flick lost visible momentum before two seconds");
+        for(int t=71;t<240;++t){w.input(false,false);w.tick(3);}
+        check(w.ambientLevel()<.005f,"manual chaingun flick never settled");}
+    for(int again:{17,60}){doomfluid::Weapons w;w.reset(3);bool followup=false;
+        for(int t=0;t<130;++t){w.input(false,t==0||t==again);w.tick(3);if(t>=again)for(const auto&l:w.layers(1))followup|=l.overlay==40&&(l.sprite=="MRD1C0"||l.sprite=="MRD1D0");}
+        check(followup,"second R tap did not reach an authored spin trick");}
+    {doomfluid::Weapons w;w.reset(3);w.input(false,true);w.tick(3);
+        for(int t=1;t<=5;++t){w.input(true,false);w.tick(3);}
+        check(w.ambientLevel()>.25f,"R program overwrote right-click acceleration");}
+    {doomfluid::Weapons w;w.reset(3);
+        for(int t=0;t<20;++t){w.input(true,false);w.tick(3);}
+        check(w.ambientLevel()>.95f,"right-click failed to reach fast spin speed");
+        for(int t=0;t<35;++t){w.input(true,true);w.tick(3);}
+        check(w.ambientLevel()<.05f,"right-click spun barrels while the hand held the disk");
+        for(int t=0;t<70;++t){w.input(true,false);w.tick(3);}
+        check(w.ambientLevel()>.95f,"right-click failed to maintain spin after releasing the disk");}
+    {auto barrelAngle=[](const doomfluid::Weapons&w){doomweapon::Transform body,barrel;bool haveBody=false,haveBarrel=false;
+        for(const auto&l:w.layers(1)){if(!haveBody&&l.sprite.rfind("CH1G",0)==0){body=l.transform;haveBody=true;}if(!haveBarrel&&l.sprite.rfind("CH1M",0)==0){barrel=l.transform;haveBarrel=true;}}
+        check(haveBody&&haveBarrel,"spin direction check lacks physical barrel layers");
+        return std::atan2((barrel.y-body.y-20)/20,(barrel.x-body.x+2)/30);
+      };
+      auto delta=[](float a,float b){return std::remainder(b-a,6.28318530718f);};
+      doomfluid::Weapons motor;motor.reset(3);for(int t=0;t<12;++t){motor.input(true,false);motor.tick(3);}
+      float before=barrelAngle(motor);motor.tick(3);check(delta(before,barrelAngle(motor))>.01f,"right-click motor spin direction changed");
+      doomfluid::Weapons manual;manual.reset(3);for(int t=0;t<50;++t){manual.input(false,t==0);manual.tick(3);}
+      before=barrelAngle(manual);manual.tick(3);check(delta(before,barrelAngle(manual))<-.01f,"R flick does not rotate opposite to the motor");
+      before=barrelAngle(manual);manual.input(true,false);manual.tick(3);check(delta(before,barrelAngle(manual))>.01f,"right-click did not reverse the R-driven barrels");
+      before=barrelAngle(manual);manual.input(false,false);manual.tick(3);check(delta(before,barrelAngle(manual))>.01f,"releasing right-click reversed the coasting barrels");
+      before=barrelAngle(manual);manual.input(false,true);manual.tick(3);check(delta(before,barrelAngle(manual))<-.01f,"another R trick did not restore the hand-flick direction");
+    }
+    for(int stopAt:{2,15,34,40,47,70}){doomfluid::Weapons w;w.reset(4);
+        for(int t=0;t<stopAt;++t){w.input(false,t==0);w.tick(4);w.takeSounds();w.takeGestureSounds();}
+        w.input(false,true);w.tick(4);
+        for(const auto&l:w.layers(1))check(l.sprite!="ROCKA0","second R tap left the tossed rocket visible");
+        for(int t=0;t<80;++t){w.input(false,false);if(t==2)w.shot(4);w.tick(4);
+            for(const auto&l:w.layers(1)){check(l.sprite!="ROCKA0","cancelled rocket trick restarted after a short R tap");if(t>=15)check(!(l.overlay<=-3&&l.overlay>=-6),"rocket gesture failed to finish putting the hand away");}
+            for(const auto&e:w.takeGestureSounds())check(e.name!="RocketThrow"&&e.name!="RocketCatch"&&e.name!="RocketCatchFail","cancelled rocket controller still emitted a toss/catch sound");
+        }
+        w.input(false,true);w.tick(4);bool restarted=false;for(const auto&l:w.layers(1))restarted|=l.sprite=="ROCKA0";check(restarted,"R could not start a new trick after cancellation");
     }
     if(std::getenv("DOOM_TEST_HAND_TRACE")){doomfluid::Weapons s;s.reset(2);for(int t=0;t<30;++t){s.input(true,false);s.tick(2);for(const auto&l:s.layers(1))if(l.sprite=="MRD1I0"||l.sprite=="SHTCA0")std::cout<<t<<" "<<l.sprite<<" "<<l.transform.x<<" "<<l.transform.y<<" "<<l.transform.rotation<<"\n";}}
     std::cout<<"Fluid animation, movement, shell and glove translation tests passed\n";return 0;

@@ -75,6 +75,8 @@ boolean G_Responder (event_t*	ev);
 void G_ScreenShot (void);
 void G_SetControllerActive (boolean active);
 void G_SetControllerAxes (int moveX, int moveY, int turnX);
+void G_SetControllerGesture (boolean down);
+void G_SetControllerAltGesture (boolean down);
 
 
 #endif

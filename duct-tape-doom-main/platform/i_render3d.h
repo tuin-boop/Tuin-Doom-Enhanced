@@ -24,6 +24,8 @@ void I_Render3DFullscreenChanged(int enabled);
 #define DOOM_SETTINGS_WIDTH 640
 #define DOOM_SETTINGS_HEIGHT 400
 void I_Render3DSettingsMenu(void);
+void I_Render3DStartupGuide(void);
+void I_Render3DGuideShutdown(void);
 int I_Render3DSettingsOpen(void);
 void I_Render3DSettingsKey(int scancode, int shift);
 void I_Render3DSettingsClick(int x, int y, int button);

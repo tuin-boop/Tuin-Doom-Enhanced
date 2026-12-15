@@ -1,21 +1,53 @@
-# Tuin-Doom-Enhanced
+# Tuin Engine
 
-A customized Windows build based on **Duct-Tape DOOM**, retaining its renderer and adding native Fluid Weapons/FluidMonsters support, performance improvements, a modern HUD, and gameplay presentation features.
+**Classic worlds. New possibilities.**
+
+Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOOM/DERP** with native Fluid weapons, rewind and bullet time, interactive wall media, graffiti, modern lighting and sound, controller support, and optional Doom Retro blood.
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
-![Launcher artwork](launcher/hero.png)
+![Tuin Engine pixel logo](assets/branding/tuin-engine-logo.png)
 
 ## Getting started
 
-1. Download `Tuin-Doom-Enhanced.exe` from Releases.
-2. Run `Tuin-Doom-Enhanced.exe` and select your own compatible Doom, Doom II, Final Doom, or Freedoom IWAD.
+1. Download `Tuin-Engine.exe` from Releases.
+2. Run `Tuin-Engine.exe` and select your own compatible Doom, Doom II, Final Doom, or Freedoom IWAD.
 3. Add any compatible map WADs, then click **PLAY DOOM**.
 4. Press **F4** for settings and bundled-mod toggles; **F5** opens the cheat/test menu.
+
+The startup field guide introduces the controls and features over 26 pages,
+with mouse buttons, mouse-wheel page navigation and keyboard support. Choose
+**Rewind** and **Bullet time** on or off directly in the guide, and uncheck
+**Show this guide on startup** if you prefer. Reopen it from **F4 > Game > Startup guide**.
+Bullet time also has a switch under **F4 > Gameplay > Time controls**; disabling
+it keeps hold-F flashlight control available.
+
+During single-player gameplay, **tap F** to toggle bullet time (30% speed by default;
+adjust 10–100% under **F4 > Gameplay > Bullet time speed (%)**);
+**hold F for 0.3 seconds** to toggle the flashlight once. A hold does not also
+toggle bullet time. Aiming stays responsive, and the world and weapon animations
+slow together. New and loaded levels start at normal speed. Bullet time is
+unavailable during multiplayer, demos and scored Arcade runs. The controller's
+assigned flashlight button still toggles the flashlight directly.
+
+**Hold Z to rewind**, then release to continue playing from that earlier moment.
+It restores the current level's player, enemies, pickups, projectiles, doors and
+destruction, with up to 20 seconds of history. Enable or disable it under
+**F4 → Gameplay → Time controls → Rewind (hold Z)**. The history uses a 128 MB
+budget; large scenes may retain less time. New/loaded levels and F4 setting
+changes clear the history. Rewind is unavailable in multiplayer, demos and
+scored Arcade runs. Music and wall videos continue playing normally.
+
+**F4 → Run Replays** records a separate clean gameplay timeline. Rewinding
+removes the discarded future from the recording; replay shows only the path
+you kept. Includes aim height, bullet time and level transitions. See
+[Run Replays](RUN-REPLAYS.md) for controls, file locations and compatibility.
 
 The Windows launcher includes the engine and the supplied FluidWeapons, FluidWeapons SFX add-on, and FluidMonsters packages. You do not need to add those three manually. **Commercial game IWADs are not included.** A Vulkan-capable graphics driver and Windows x64 with .NET Framework 4.5+ are required.
 
 ## Latest update
+
+The December 15 release introduces the **Tuin Engine** name and pixel-art logo, **full rewind**, **clean run replays**, configurable **bullet time**, optional **Doom Retro blood**, **explosions that gib corpses**, optional **timed Berserk**, and sourced **Romero commentary**. It updates the bundled Fluid Weapons port to **1.0.3pre1-GZ**, adds **LT/LB weapon gestures**, improves F4 navigation and the startup guide, optimises blood rendering/rewind, and fixes rounded rocket exhaust colour and alignment. [Release notes](docs/changes/RELEASE-2026-12-15-TUIN-ENGINE.md).
 
 The December 11 update adds **wall-mounted MP4/WebM videos with live colored lighting**, **transparent PNG wall pictures**, a **voxel graffiti sprayer with a color wheel**, **ant-size Tiny mode with walking and jetpack flight**, and **calendar birthday messages**. Start in **F4 > Video**, **F4 > Graffiti**, or **F4 > Game > Tiny explorer**. [Latest release notes](docs/changes/RELEASE-2026-12-11-WALL-VIDEO.md).
 

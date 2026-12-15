@@ -62,7 +62,7 @@ static boolean P_PlanPursuit(mobj_t *actor,pursuit_t *route)
     // on a later update without weakening its collision checks.
     // Route planning yields without suspending ordinary chase/attack updates.
     for(int work=0;work<24&&pursuitExpanded<160;++work,++pursuitExpanded){
-        if(work>0&&clock()-planStart>=CLOCKS_PER_SEC/500)break;
+        if(work>0&&!RunReplay_Recording()&&!RunReplay_Playing()&&clock()-planStart>=CLOCKS_PER_SEC/500)break;
         int current=pursuitPending,score=0x7fffffff;
         if(current<0)for(n=0;n<PURSUIT_NODES;++n)if(pursuitNodes[n].state==1){
             fixed_t x=ox+(n%PURSUIT_GRID-16)*PURSUIT_STEP,y=oy+(n/PURSUIT_GRID-16)*PURSUIT_STEP;
@@ -77,7 +77,7 @@ static boolean P_PlanPursuit(mobj_t *actor,pursuit_t *route)
         if(distance<bestDistance){bestDistance=distance;best=current;}
         if(distance<=64){best=current;finished=true;break;}
         for(int d=pursuitPending>=0?pursuitDirection:0;d<4;++d){
-            if(clock()-planStart>=CLOCKS_PER_SEC/500){
+            if(!RunReplay_Recording()&&!RunReplay_Playing()&&clock()-planStart>=CLOCKS_PER_SEC/500){
                 pursuitPending=current;pursuitDirection=d;
                 pursuitBest=best;pursuitBestDistance=bestDistance;pursuitLastWork=leveltime;
                 if(M_CheckParm("-profilegamesteps"))printf("PURSUIT yield tic %d %.3f ms\n",gametic,1000.0*(clock()-planStart)/CLOCKS_PER_SEC);

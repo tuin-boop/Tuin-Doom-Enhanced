@@ -11,6 +11,8 @@ extern int key_speed;
 boolean P_TinyActor(const mobj_t *mo){return mo&&mo->player&&mo->type==MT_PLAYER&&mo->height==mobjinfo[MT_PLAYER].height/TINY_FACTOR&&mo->radius==mobjinfo[MT_PLAYER].radius/TINY_FACTOR;}
 boolean P_TinyActive(void){return P_DebugAllowed()&&P_TinyActor(players[consoleplayer].mo);}
 boolean P_TinyFlying(void){return P_TinyActive()&&tinyJetpack;}
+int P_TinyInput(void){return upKey|(downKey<<1)|(upPad<<2)|(downPad<<3)|(boostPad<<4);}
+void P_TinySetInput(int b){upKey=b&1;downKey=(b>>1)&1;upPad=(b>>2)&1;downPad=(b>>3)&1;boostPad=(b>>4)&1;}
 void P_TinyRelease(void){upKey=downKey=upPad=downPad=boostPad=0;}
 void P_TinyKey(int key,int down){if(key==' ')upKey=down!=0;else if(key=='c')downKey=down!=0;}
 void P_TinyPad(int up,int down,int boost){upPad=up!=0;downPad=down!=0;boostPad=boost!=0;}

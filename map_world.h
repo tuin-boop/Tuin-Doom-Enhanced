@@ -13,6 +13,9 @@ struct WorldTile {Volume volume;bool edited=false;unsigned revision=0;uint64_t u
 // One field in world coordinates; tile boundaries never own damage.
 class MapWorld {
 public:
+ struct RewindState {std::vector<MapCut> cuts;std::vector<std::array<float,3>> heights;};
+ RewindState rewindState()const;
+ void rewindRestore(const RewindState&);
  void reset(MapSource source);
  bool blast(Vec center,float radius,int sector=-1,int plane=0,float anchor=0,
   Vec capOrigin={},Vec capNormal={},float capDepth=1e9f,float maxDepth=4096,float stretch=1);
@@ -44,6 +47,7 @@ private:
  std::map<std::array<int,2>,unsigned> columns;
  unsigned nextRevision=0;
  uint64_t clock=0;
+ uint64_t rewindEpoch=0;
  Vec center(const MapCut&)const;
  float cutValue(Vec p,const MapCut&)const;
  void update(TileKey,WorldTile&,bool incremental=false,size_t firstCut=size_t(-1));

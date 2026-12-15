@@ -538,3 +538,11 @@ bool fallView(const mobj_t &thing,float fraction,DeathView &view) {
     return true;
 }
 } // namespace doom3d
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindFalls() {
+ size_t size=0;for(auto &p:falls)size+=sizeof(Fall)+96+p.second.steps.size()*sizeof(int)+p.second.poses.size()*sizeof(FallPose);
+ doomrewind::object(falls,size);
+}
+}

@@ -4,6 +4,9 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <map>
+#include <functional>
+#include <ostream>
 namespace doomfluid {
 struct FireEmitter {int weapon; float x,y,power,rotation,offset;};
 struct BarrelEmitter {int stream; float x,y,scale,alpha,speed; float fire=0;};
@@ -17,7 +20,9 @@ struct Layer {
     bool mirror=false;
     bool addWeapon=true;
     int bloodTint=-1;
+    int overlay=0;
 };
+#include "fluid_gesture_program.h"
 // Native port of MR's overlay animation arithmetic. This deliberately lives
 // outside the Doom simulation: its random choices cannot change demo RNG.
 class Weapons {
@@ -48,16 +53,23 @@ class Weapons {
     float power=.5f,rotation=0,misalignment=0,recoveryX=0,recoveryY=0,pump=0;
     doomweapon::Transform pose;
     doomweapon::Transform rocketFlash;
+    float shotgunFlashX=0;
     doomweapon::Motion motion;
     char frame='A';
     float muzzle=0,oldMuzzle=0;
     int plasmaFrame=0;
     float spin=30,oldSpin=30,spinSpeed=0,gunFrame=0;
+    int spinDirection=1;
     int sawHold=0;
     bool charging=false,emptyPistol=false,rocketDontClose=false;
+    bool useHeld=false;
+    int reloadBuffer=0,rocketAmmo=99,sourceActorAge=0;
+    bool bufferedUse=false;
     bool altHeld=false,reloadHeld=false,oldAlt=false,oldReload=false,auxReady=false;
     bool secondGrip=false,secondFist=false,bfgIdle=false,manualReload=false;
-    bool alternatePunch=true;
+    bool alternatePunch=true,manualSpinCoast=false;
+    GestureProgram gesture;
+    std::vector<GestureSound> gestureSounds;
     int auxAction=0,auxAge=-1,gripAge=-1;
     int inspectionHold=-1;
     doomweapon::Transform gripHand;
@@ -97,7 +109,9 @@ class Weapons {
     std::vector<std::string> soundEvents;
     float random(float low,float high);
     void pistol();
+    void pistolRecoil();
     void shotgun();
+    void shotgunRecoil();
     void rocket();
     void plasma();
     void bfg();
@@ -115,7 +129,7 @@ public:
     std::vector<Layer> smokeLayers(float fraction) const;
     void movement(float yaw,float pitch,float bob,float vz,bool inAir,bool moving,int time){movementActive=true;yawInput=yaw;viewPitch=pitch;moveBob=bob;verticalSpeed=vz;airborne=inAir;walking=moving;moveTime=time;}
     void punchDirection(float yaw,float side){yawInput=yaw;sideInput=side;}
-    void input(bool alt,bool reload,bool ready=true){altHeld=alt;reloadHeld=reload;auxReady=ready;}
+    void input(bool alt,bool reload,bool ready=true,bool use=false){altHeld=alt;reloadHeld=reload;auxReady=ready;useHeld=use;}
     const char* ambientSound()const{return weapon==3&&std::abs(spinSpeed)>.1f?"ChaingunSpin":weapon==6&&bfgIdle?"BFGCharge":"";}
     float ambientLevel()const{return weapon==3?std::clamp(std::abs(spinSpeed)/30.f,0.f,1.f):1.f;}
     void reset(int weapon);
@@ -124,11 +138,15 @@ public:
     void adoptSwitchPose(const std::vector<Layer>& layers);
     void shot(int weapon,float shotPower=.5f);
     void attack(int weapon);
+    void actorAge(int value){sourceActorAge=value;}
+    void availableRockets(int count){rocketAmmo=count;}
     void ammoEmpty(bool empty){if(weapon==1)emptyPistol=empty;}
     void tick(int weapon);
     std::vector<Layer> layers(float fraction, bool bareHands=true) const;
     std::vector<std::string> takeSounds();
+    std::vector<GestureSound> takeGestureSounds(){auto out=std::move(gestureSounds);gestureSounds.clear();return out;}
     bool supported(int weapon) const;
+    bool attackActive() const {return age>=0;}
 };
 }
 #endif

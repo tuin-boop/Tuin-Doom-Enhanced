@@ -4,6 +4,7 @@
  * whole pixels over the dimmed view. Changes apply when the panel closes. */
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -18,10 +19,14 @@ extern "C" {
 #include "m_argv.h"
 #include "g_game.h"
 #include "p_tiny.h"
+#include "p_tick.h"
+#include "p_rewind.h"
+#include "p_run_replay.h"
 #include "i_system.h"
 #include "i_lan.h"
 extern boolean paused;
 extern void M_OpenLanMenu(void);
+extern void I_ResetRomeroNotes(void);
 }
 #include <SDL3/SDL.h>
 #include "i_render3d.h"
@@ -46,7 +51,7 @@ struct Panel {
     Settings draft,defaults; // defaults: as R sets them, for the per-option reset and marks
     std::vector<OptionTab> tabs;
     std::vector<Line> lines;
-    int tab=0,selected=0,scroll=0;
+    int tab=0,selected=0,scroll=0,tabScroll=0;
     
 } panel;
 static int selectedMap=0;
@@ -80,6 +85,24 @@ void addVideoTab(){
     }}}});
 }
 void closePanel();
+void showGuideFromSettings();
+void recordRun(){closePanel();RunReplay_Record();}
+void stopRun(){closePanel();RunReplay_Stop();}
+void replayRun(){closePanel();RunReplay_PlayLatest();}
+void selectedRun(void*,const char*const*files,int){if(files&&files[0])RunReplay_PlayFile(files[0]);}
+void chooseRun(){closePanel();static const SDL_DialogFileFilter filter[]={ {"Tuin clean gameplay replay","tcr"} };SDL_ShowOpenFileDialog(selectedRun,nullptr,SDL_GetKeyboardFocus(),filter,1,nullptr,false);}
+void addRunReplayTab(){
+    auto action=[](const char*name,const char*tip,void(*call)()){Option o{};o.kind=OptionKind::Action;o.key="";o.title=name;o.tip=tip;o.action=call;return o;};
+    Option smooth{};smooth.kind=OptionKind::Check;smooth.key="run_replay_smooth";smooth.title="Smooth replay camera";smooth.flag=&panel.draft.runReplaySmooth;smooth.tip="Ease fast mouse turns and vertical look during playback. Recorded aim and shots stay exact. Enabled by default; works with existing clean-run recordings.";
+    panel.tabs.push_back({"Run Replays",{{"Clean gameplay recording",{
+        smooth,
+        action("Record from here","Reload a checkpoint at your current position and record gameplay. Hold Z to erase mistakes from the recording. Separate from Camera Director.",recordRun),
+        action("Stop and save recording","Save your final timeline in RunReplays. Rewound and discarded actions are removed; the replay contains only the path you kept.",stopRun),
+        action("Replay latest run","Replay the latest clean run with its original gameplay settings. Requires compatible engine and game files.",replayRun),
+        action("Load replay file...","Choose a saved .tcr clean gameplay replay.",chooseRun),
+        action("Stop replay / resume game","Leave playback and resume playing from the current replay position.",stopRun)
+    }}}});
+}
 void openPaintWheel();
 void equipGraffiti(){closePanel();graffitiEquip();}
 void addGraffitiTab(){
@@ -126,7 +149,9 @@ void addMapTab(){
     Option start{};start.kind=OptionKind::Action;start.key="";start.title="Start map";start.tip="Start the selected map at the current difficulty. Current level progress will be replaced.";start.action=startSelectedMap;
     auto action=[](const char *title,const char *tip,void (*call)()){Option o{};o.kind=OptionKind::Action;o.key="";o.title=title;o.tip=tip;o.action=call;o.enabled=[](const Settings&){return gamestate==GS_LEVEL&&!netgame&&!demoplayback&&!demorecording&&players[consoleplayer].playerstate==PST_LIVE;};return o;};
     Option jet{};jet.kind=OptionKind::Check;jet.key="";jet.title="Tiny jetpack";jet.flag=&tinyJetpack;jet.tip="While tiny: hover and fly toward your aim. Space rises, C descends, Shift boosts. Controller: A up, B down, left stick click boost. Switch off to walk.";
-    panel.tabs.insert(panel.tabs.begin(),{"Game",{{"Change map",{map,start}},{"Tiny explorer",{
+    Option tutorial{};tutorial.kind=OptionKind::Action;tutorial.key="";tutorial.title="Startup guide";tutorial.tip="Read the illustrated guide and choose your rewind, bullet-time and startup preferences.";tutorial.action=showGuideFromSettings;
+    Option resetNotes{};resetNotes.kind=OptionKind::Action;resetNotes.key="";resetNotes.title="Reset commentary history";resetNotes.tip="Allow Romero notes to appear again. Only fully displayed notes count as seen. With commentary enabled, the next note starts after 12 seconds of active play.";resetNotes.action=I_ResetRomeroNotes;
+    panel.tabs.insert(panel.tabs.begin(),{"Game",{{"Getting started",{tutorial,resetNotes}},{"Change map",{map,start}},{"Tiny explorer",{
         action("Shrink to ant size","Become 1/128 of normal size, with a matching collision body and camera. Single player. Off by default on new levels.",shrinkPlayer),jet,
         action("Return to normal size","Grow back at your current position. If the space is too small, move into an open area first.",growPlayer)
     }}}});
@@ -134,7 +159,7 @@ void addMapTab(){
 
 // The image is a grid of 8x16 character cells, 80 columns by 25 rows.
 const int width=DOOM_SETTINGS_WIDTH,height=DOOM_SETTINGS_HEIGHT,cellWidth=8,cellHeight=16;
-const int listRow=2,visibleLines=17,descriptionRow=20,descriptionLines=4,helpRow=24;
+const int listRow=2,visibleLines=17,sidebarLines=17,descriptionRow=20,descriptionLines=4,helpRow=24;
 const int leftColumn=20,rightColumn=78,sliderColumns=14,valueColumns=6;
 
 // Colors as 0xAARRGGBB, the byte order of the B8G8R8A8 texture.
@@ -438,6 +463,9 @@ std::string valueText(const Option &option) {
 void selectTab(int tab) {
     int count=(int)panel.tabs.size();
     panel.tab=(tab%count+count)%count;
+    if(panel.tab<panel.tabScroll)panel.tabScroll=panel.tab;
+    if(panel.tab>=panel.tabScroll+sidebarLines)panel.tabScroll=panel.tab-sidebarLines+1;
+    panel.tabScroll=std::clamp(panel.tabScroll,0,std::max(0,count-sidebarLines));
     panel.lines.clear();
     for(OptionSection &section:panel.tabs[(size_t)panel.tab].sections) {
         panel.lines.push_back({&section,nullptr});
@@ -546,7 +574,11 @@ void drawChangedMark(int row,bool enabled) {
     int x=(leftColumn+1)*cellWidth+cellWidth/2,y=rowY(row)+cellHeight/2-2;
     for(int i=0;i<5;++i) {int half=2-std::abs(i-2);fill(x-half,y+i,2*half+1,1,enabled?heading:dim);}
 }
+#include "startup_guide.h"
 }
+
+void I_Render3DStartupGuide(void){guideStartup();}
+void I_Render3DGuideShutdown(void){guideShutdown();}
 
 void I_Render3DSettingsMenu(void) {
     if(panel.open)return;
@@ -562,8 +594,10 @@ void I_Render3DSettingsMenu(void) {
     addMapTab();
     addMultiplayerTab();
     addVideoTab();
+    addRunReplayTab();
     addGraffitiTab();
-    if(M_CheckParm((char*)"-rendervideomenu"))panel.tab=(int)panel.tabs.size()-2;
+    if(M_CheckParm((char*)"-rendervideomenu"))for(size_t i=0;i<panel.tabs.size();++i)if(std::string(panel.tabs[i].title)=="Video")panel.tab=(int)i;
+    if(M_CheckParm((char*)"-renderrunmenu"))for(size_t i=0;i<panel.tabs.size();++i)if(std::string(panel.tabs[i].title)=="Run Replays")panel.tab=(int)i;
     if(M_CheckParm((char*)"-rendergraffitimenu"))panel.tab=(int)panel.tabs.size()-1;
     if(M_CheckParm((char*)"-rendertinymenu"))panel.tab=1;
     selectTab(panel.tab);
@@ -575,9 +609,10 @@ void I_Render3DSettingsMenu(void) {
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_OPEN));
 }
 
-int I_Render3DSettingsOpen(void) { return panel.open||lan_menu; }
+int I_Render3DSettingsOpen(void) { return guide.open||panel.open||lan_menu; }
 
 void I_Render3DSettingsKey(int scancode,int shift) {
+    if(guide.open){guideKey(scancode,shift);return;}
     if(lan_menu){
         int key=0;
         switch(scancode){
@@ -642,8 +677,19 @@ void I_Render3DSettingsKey(int scancode,int shift) {
 }
 
 void I_Render3DSettingsClick(int x,int y,int button) {
-    if(panel.open&&panel.colorWheel){paintWheelMouse(x,y,button);return;}
+    if(guide.open){guideMouse(x,y,button);return;}
+    if(panel.open&&panel.colorWheel){if(button==4||button==5)I_Render3DSettingsKey(button==4?SDL_SCANCODE_UP:SDL_SCANCODE_DOWN,0);else paintWheelMouse(x,y,button);return;}
     if(button<0)return;
+    // Wheel events already use panel coordinates, just like clicks.
+    if(button==4||button==5){
+        if(panel.open&&!panel.binding&&!panel.wallWarning&&!panel.aiWarning){
+            int direction=button==4?-1:1;
+            if(x<(leftColumn-1)*cellWidth)selectTab(panel.tab+direction);
+            else moveSelection(direction);
+            S_StartSound(NULL,Game_MenuSound(GAME_MENU_MOVE));
+        }else if(lan_menu)M_LanKey(button==4?KEY_UPARROW:KEY_DOWNARROW);
+        return;
+    }
     if(lan_menu){
         if(y/cellHeight==helpRow&&button==1){M_LanKey(KEY_ESCAPE);return;}
         int row=(y/cellHeight-2)/2;
@@ -670,8 +716,12 @@ void I_Render3DSettingsClick(int x,int y,int button) {
         if(x>=width-232){I_Render3DSettingsKey(SDL_SCANCODE_F10,0);return;}
     }
     if(x<(leftColumn-1)*cellWidth) {
-        if(button==1&&row>=2&&row<2+(int)panel.tabs.size()) {
-            selectTab(row-2);S_StartSound(NULL,Game_MenuSound(GAME_MENU_MOVE));
+        if(button==1){
+            if(row==1&&panel.tabScroll>0)selectTab(panel.tabScroll-1);
+            else if(row==listRow+sidebarLines&&panel.tabScroll+sidebarLines<(int)panel.tabs.size())selectTab(panel.tabScroll+sidebarLines);
+            else if(row>=listRow&&row<listRow+sidebarLines&&panel.tabScroll+row-listRow<(int)panel.tabs.size())selectTab(panel.tabScroll+row-listRow);
+            else return;
+            S_StartSound(NULL,Game_MenuSound(GAME_MENU_MOVE));
         }
         return;
     }
@@ -689,6 +739,7 @@ void I_Render3DSettingsClick(int x,int y,int button) {
 }
 
 void I_Render3DSettingsDraw(unsigned *pixels) {
+    if(guide.open){guideDraw(pixels);return;}
     if(lan_menu){
         image=pixels;loadFont();fill(0,0,width,height,backdrop);
         fill(8,24,(leftColumn-2)*cellWidth,280,0xe0101010);
@@ -726,11 +777,16 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
 
     fill(8,24,(leftColumn-2)*cellWidth,280,0xe0101010);
     drawText("SETTINGS",2,0,heading);
-    for(size_t i=0;i<panel.tabs.size();++i) {
-        bool current=(int)i==panel.tab;
-        if(current)fill(8,rowY(2+(int)i),(leftColumn-2)*cellWidth,cellHeight,tabBar);
-        drawText(clipped(panel.tabs[i].title,(leftColumn-4)*cellWidth),2,2+(int)i,current?bright:description);
+    if(panel.tabScroll>0)drawText("^ PREVIOUS",2,1,heading);
+    else drawText("CATEGORIES",2,1,dim);
+    for(int row=0;row<sidebarLines&&panel.tabScroll+row<(int)panel.tabs.size();++row) {
+        int index=panel.tabScroll+row;
+        bool current=index==panel.tab;
+        if(current)fill(8,rowY(listRow+row),(leftColumn-2)*cellWidth,cellHeight,tabBar);
+        drawText(clipped(panel.tabs[index].title,(leftColumn-4)*cellWidth),2,listRow+row,current?bright:description);
     }
+    if(panel.tabScroll+sidebarLines<(int)panel.tabs.size())drawText("MORE V",2,listRow+sidebarLines,heading);
+    else drawText(std::to_string(panel.tab+1)+" / "+std::to_string(panel.tabs.size()),2,listRow+sidebarLines,dim);
     drawText(panel.tabs[panel.tab].title,leftColumn,0,heading);
     int item=0,total=0;
     for(size_t i=0;i<panel.lines.size();++i)if(panel.lines[i].option){++total;if((int)i<=panel.selected)++item;}
@@ -765,10 +821,11 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
         if(progress.loaded){char time[80];snprintf(time,sizeof(time),"  %d:%02d / %d:%02d%s",(int)progress.seconds/60,(int)progress.seconds%60,(int)progress.duration/60,(int)progress.duration%60,progress.paused?" (paused)":"");detail+=time;}
     }
     if(option.action==pictureWallChoose)detail=pictureWallStatus();
+    if(option.action==recordRun||option.action==stopRun||option.action==replayRun||option.action==chooseRun)detail=std::string(RunReplay_Status())+" "+detail;
     if(option.cost)detail+=" "+std::string(option.cost);
     auto lines=wrap(detail,608,3);
     for(size_t i=0;i<lines.size();++i)drawText(lines[i],2,tipRow+(int)i,description);
-    drawText("Tab: category  Arrows: adjust  R: reset item",2,helpRow,description);
+    drawText("Tab: category  Wheel: scroll  R: reset",2,helpRow,description);
     fill(width-232,rowY(helpRow),100,cellHeight,0xff303030);
     drawTextAt("F10 Discard",width-228,helpRow,text);
     fill(width-128,rowY(helpRow),120,cellHeight,selectionBar);
@@ -811,6 +868,54 @@ void I_Render3DLoadingDraw(unsigned *pixels,const char *title,const char *stage,
 }
 
 void I_Render3DSettings(void) { I_Render3DSettingsMenu(); }
+
+// Exercises the actual guide controls and the persisted option table.
+extern "C" int I_TestStartupGuide(void){
+    if(!guide.open||(gamestate==GS_LEVEL&&!paused))return 0;
+    Settings saved=settings;
+    settings.bulletTimeSpeed=55;settingsChanged();
+    if(p_bullettime_speed!=55)return 0;
+    if(guide.cursor&&SDL_GetCursor()!=guide.cursor)return 0;
+    auto art=guideDecode(guidePortraitRuns,guidePortraitWidth*guidePortraitHeight);
+    if(art.size()!=size_t(guidePortraitWidth*guidePortraitHeight))return 0;
+    for(auto &page:guidePages)for(auto paragraph:page.paragraphs){
+        auto lines=wrap(paragraph,376,3);
+        if(lines.empty()||lines.back().find("...")!=std::string::npos)return 0;
+    }
+    I_Render3DSettingsClick(280,268,1);
+    if(settings.rewind||p_rewind)return 0;
+    I_Render3DSettingsClick(280,300,1);
+    if(settings.bulletTime||p_bullettime)return 0;
+    I_Render3DSettingsClick(80,328,1);
+    if(settings.startupGuide)return 0;
+    I_Render3DSettingsClick(80,300,1);
+    if(settings.romeroCommentary)return 0;
+    Settings parsed;int arg=M_CheckParm((char*)"-graphics");const char*path=arg&&arg+1<myargc?myargv[arg+1]:"graphics.cfg";FILE*f=fopen(path,"r");if(!f)return 0;
+    char key[64];double value;
+    while(fscanf(f,"%63s %lf",key,&value)==2)readOption(parsed,key,value);
+    fclose(f);finishReading(parsed);
+    if(parsed.rewind||parsed.bulletTime||parsed.startupGuide||parsed.romeroCommentary||parsed.bulletTimeSpeed!=55)return 0;
+    I_Render3DSettingsClick(180,380,1);if(guide.page!=1)return 0;
+    I_Render3DSettingsClick(300,120,5);if(guide.page!=2)return 0;
+    I_Render3DSettingsClick(60,380,1);if(guide.page!=1)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_END,0);if(guide.page!=guidePageCount-1)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_HOME,0);if(guide.page!=0)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
+    I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);
+    if(guide.page!=1)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);
+    if(guide.open||paused)return 0;
+    // Reload saved preferences, then exercise the same path used at startup.
+    settings=parsed;guide.startupChecked=false;guideStartup();if(guide.open)return 0;
+    settings=saved;settingsChanged();
+    I_Render3DSettingsMenu();bool found=false;
+    for(auto &tab:panel.tabs)for(auto &section:tab.sections)for(auto &o:section.options)if(o.action==showGuideFromSettings)found=true;
+    if(!found)return 0;
+    showGuideFromSettings();if(!guide.open||panel.open||!paused)return 0;
+    I_Render3DSettingsClick(550,380,1);if(guide.open||paused)return 0;
+    if(guide.cursor&&SDL_GetCursor()==guide.cursor)return 0;
+    return 1;
+}
 
 // Runs within the native smoke harness, with a level loaded and the panel closed.
 extern "C" int I_TestSettingsControls(void) {
@@ -863,6 +968,23 @@ extern "C" int I_TestSettingsControls(void) {
     if(panel.open)return 0;
     I_Render3DSettingsMenu();
     if(panel.draft.fluidRocketFire!=saved.fluidRocketFire||panel.draft.fluidGloves!=saved.fluidGloves||panel.draft.peekLeft!=saved.peekLeft||panel.draft.peekRight!=saved.peekRight)return 0;
+    // Every category must stay visible and clickable without entering the footer.
+    int last=(int)panel.tabs.size()-1;
+    selectTab(last);
+    if(panel.tabScroll<=0||last-panel.tabScroll>=sidebarLines)return 0;
+    I_Render3DSettingsClick(24,(listRow+last-panel.tabScroll)*cellHeight+4,1);
+    if(panel.tab!=last)return 0;
+    selectTab(0);
+    if(panel.tabScroll!=0)return 0;
+    I_Render3DSettingsClick(24,(listRow+sidebarLines)*cellHeight+4,1);
+    if(panel.tab<sidebarLines)return 0;
+    I_Render3DSettingsClick(24,cellHeight+4,1);
+    if(panel.tab>=sidebarLines)return 0;
+    selectTab(0);
+    I_Render3DSettingsClick(24,listRow*cellHeight+4,5);
+    if(panel.tab!=1)return 0;
+    I_Render3DSettingsClick(24,listRow*cellHeight+4,4);
+    if(panel.tab!=0)return 0;
     I_Render3DSettingsClick(24,2*cellHeight+4,1);
     if(panel.tab!=0)return 0;
     I_Render3DSettingsKey(SDL_SCANCODE_END,0);

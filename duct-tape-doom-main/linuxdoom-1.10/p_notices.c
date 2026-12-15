@@ -104,3 +104,9 @@ void P_LoadNotices(const unsigned char* data,int length){
   for(int n=0;n<4;++n)p->cooldown[n]=(int)v[4+n];
  }
 }
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_NoticeRewindState(void) {
+ REWIND_STATE(progress);REWIND_STATE(events);REWIND_STATE(head);REWIND_STATE(tail);REWIND_STATE(variant);
+}

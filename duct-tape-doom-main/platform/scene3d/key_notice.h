@@ -8,9 +8,33 @@ extern int p_keypickup_card[MAXPLAYERS],p_keypickup_tic[MAXPLAYERS];
 }
 #include "notice_catalog.h"
 namespace doom3d {
+// Small, untransformed Doom HUD lettering. Preserve every source font pixel;
+// shrinking animated notices can remove the strokes that identify the font.
+static std::array<int,2> drawDoomHudText(std::vector<unsigned>& out,const char *label,int center,int y,unsigned color){
+    std::vector<const Image*> glyphs;int width=0,height=0;
+    for(const char *c=label;*c;++c){
+        char name[9];snprintf(name,sizeof(name),"STCFN%03d",int((unsigned char)*c));
+        int lump=W_CheckNumForName(name);const Image *glyph=lump<0?nullptr:&lumpImage(lump,false);
+        glyphs.push_back(glyph);width+=glyph?glyph->width:4;if(glyph)height=std::max(height,glyph->height);
+    }
+    const byte *palette=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+    int x=center-width/2;
+    for(const Image *glyph:glyphs){
+        if(!glyph){x+=4;continue;}
+        for(int yy=0;yy<glyph->height;++yy)for(int xx=0;xx<glyph->width;++xx){
+            size_t at=(yy*glyph->width+xx)*2;
+            if(at+1>=glyph->pixels.size()||!glyph->pixels[at+1]||x+xx<0||x+xx>=SCREENWIDTH||y+yy<0||y+yy>=SCREENHEIGHT)continue;
+            const byte *rgb=palette+glyph->pixels[at]*3;unsigned shade=std::max({rgb[0],rgb[1],rgb[2]});
+            out[(y+yy)*SCREENWIDTH+x+xx]=(unsigned(glyph->pixels[at+1])<<24)
+                |((((color>>16)&255)*shade/255)<<16)|((((color>>8)&255)*shade/255)<<8)|(color&255)*shade/255;
+        }
+        x+=glyph->width;
+    }
+    return {width,height};
+}
 // Shared presentation for keys and level milestones.
 static void drawNotice(std::vector<unsigned>& out,const std::string& title,
-                       const std::string& subtitle,unsigned color,float t,float centerY,int style=0,bool left=false){
+                       const std::string& subtitle,unsigned color,float t,float centerY,int style=0,bool left=false,float centerX=-1,float baseScale=1,bool accent=true){
     // Use the IWAD's actual Doom message lettering, including its shaded bevel.
     auto glyph=[&](char c)->const Image* {
         if(c==' ')return nullptr;
@@ -47,11 +71,14 @@ static void drawNotice(std::vector<unsigned>& out,const std::string& title,
     float ease=1-std::pow(1-enter,3.f),fade=enter*(1-exit*exit);
     // A short accent grows from the center; a highlight travels along it once.
     int line=int(26*ease);
-    for(int x=width/2-line;x<=width/2+line;++x)put(x,13,0x90000000|color);
-    if(t<.65f)put(width/2-line+int(2*line*std::clamp(t/.65f,0.f,1.f)),13,0xffffffff);
+    if(accent){
+        for(int x=width/2-line;x<=width/2+line;++x)put(x,13,0x90000000|color);
+        if(t<.65f)put(width/2-line+int(2*line*std::clamp(t/.65f,0.f,1.f)),13,0xffffffff);
+    }
     float angle=((style==2?-12:-6)*(1-ease)+3*exit)*.01745329252f,c=std::cos(angle),s=std::sin(angle);
-    float scale=1+.06f*std::sin(enter*3.14159265f),cx=SCREENWIDTH-8-(width+1)/2+42*(1-ease)+14*exit,cy=centerY-3*std::sin(enter*3.14159265f);
+    float scale=baseScale*(1+.06f*std::sin(enter*3.14159265f)),cx=SCREENWIDTH-8-(width+1)/2+42*(1-ease)+14*exit,cy=centerY-3*std::sin(enter*3.14159265f);
     if(left)cx=8+(width+1)/2-42*(1-ease)-14*exit;
+    if(centerX>=0)cx=centerX;
     if(style==2&&t<.28f){cx+=std::sin(t*90)*2*(1-t/.28f);cy+=std::cos(t*70)*(1-t/.28f);}
     if(style==1)scale+=.025f*std::sin(t*12)*std::exp(-t*2);
     if(style==3&&t<.3f)fade*=.65f+.35f*std::abs(std::sin(t*55));

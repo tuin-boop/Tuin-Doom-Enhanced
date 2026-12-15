@@ -8,6 +8,10 @@ static void check(bool ok,const char *message) {
 }
 
 extern "C" {
+// This isolated drawing fixture owns no rewind history. GPU integration
+// tests cover restoration; discard any optional snapshot allocated here.
+int P_RewindRestoring(void){return 0;}
+void P_RewindAttach(void *object,size_t,void (*)(void*),void (*destroy)(void*)){destroy(object);}
 state_t states[NUMSTATES]={};
 int firstspritelump=100;
 int numsprites=NUMSPRITES;

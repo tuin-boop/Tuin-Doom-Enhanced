@@ -36,6 +36,43 @@ rcsid[] = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 
 #include "doomstat.h"
 #include "r_state.h"
+#include "d_event.h"
+#include "time_controls.h"
+#include "p_run_replay.h"
+#include <string.h>
+
+int p_bullettime=1;
+float p_bullettime_speed=30;
+static int bulletTime;
+static time_cadence_t timeCadence;
+static byte timeButtons[MAXPLAYERS];
+extern int arcade_active;
+static int timeControlsAllowed(void) {
+    return gamestate==GS_LEVEL&&!netgame&&!demorecording&&!demoplayback&&!arcade_active;
+}
+void P_BulletTimeReset(void) {
+    bulletTime=0;
+    memset(&timeCadence,0,sizeof(timeCadence));
+    memset(timeButtons,0,sizeof(timeButtons));
+}
+int P_BulletTimeActive(void) { return (p_bullettime||RunReplay_Playing())&&bulletTime&&timeControlsAllowed(); }
+void P_BulletTimeSet(int enabled) {bulletTime=enabled!=0;}
+void P_BulletTimeToggle(void) {
+    if(!p_bullettime||!timeControlsAllowed()||menuactive||paused||r_photoactive||RunReplay_Playing()) return;
+    bulletTime=!bulletTime;
+    players[consoleplayer].message=bulletTime?"BULLET TIME ON":"BULLET TIME OFF";
+}
+float P_WorldTimeScale(void) {
+    if(gamestate!=GS_LEVEL||netgame||demorecording||demoplayback||menuactive||paused||r_photoactive) return 1.0f;
+    if(RunReplay_Playing())return RunReplay_TimeScale();
+    if(R_WheelSlowMotion&&R_WheelSlowMotion()) return .05f;
+    if(P_BulletTimeActive()){
+        float speed=p_bullettime_speed;
+        if(speed<10)speed=10;if(speed>100)speed=100;
+        return speed/100.0f;
+    }
+    return 1.0f;
+}
 
 
 int	leveltime;
@@ -167,6 +204,7 @@ void P_Ticker (void)
     int		i;
 
     if(r_photoactive&&!netgame){
+        memset(timeButtons,0,sizeof(timeButtons));
         if(r_photosteps<=0)return;
         --r_photosteps;
         /* Advance the world, without replaying held movement/fire commands. */
@@ -175,11 +213,6 @@ void P_Ticker (void)
             players[i].cmd.angleturn=players[i].cmd.buttons=0;
         }
     }
-    static unsigned wheelTicks;
-    if(!netgame&&!demorecording&&!demoplayback&&!menuactive&&!paused&&R_WheelSlowMotion&&R_WheelSlowMotion()){
-        if(++wheelTicks%20)return; /* 5% simulation speed; input/render remain responsive. */
-    }else wheelTicks=0;
-
     // run the tic
     if (paused)
 	return;
@@ -194,6 +227,39 @@ void P_Ticker (void)
     }
     
 		
+    if(bulletTime&&!timeControlsAllowed()) P_BulletTimeReset();
+    float timeScale=P_WorldTimeScale();
+    unsigned divisor=timeScale<.1f?20:timeScale<1?4:1;
+    if(P_BulletTimeActive()) {
+        /* Don't lose a brief click or weapon selection between slow ticks. */
+        for(i=0;i<MAXPLAYERS;++i) if(playeringame[i]) {
+            byte buttons=players[i].cmd.buttons;
+            if(!(buttons&BT_SPECIAL)) {
+                timeButtons[i]|=buttons&(BT_ATTACK|BT_USE);
+                if(buttons&BT_CHANGE) timeButtons[i]=(timeButtons[i]&~(BT_CHANGE|BT_WEAPONMASK))|(buttons&(BT_CHANGE|BT_WEAPONMASK));
+            }
+        }
+    }
+    int step=timeScale>=.1f&&timeScale<1&&timeScale!=.25f
+        ?TimeCadenceRatio(&timeCadence,(unsigned)(timeScale*100+.5f),100):TimeCadenceStep(&timeCadence,divisor);
+    if(!step) {
+        /* Looking remains at the regular input rate while physics, enemies,
+           doors, projectiles and weapon states advance in slow motion. */
+        if(P_BulletTimeActive()) for(i=0;i<MAXPLAYERS;++i) if(playeringame[i]) {
+            player_t *p=&players[i];
+            if(p->mo&&p->playerstate==PST_LIVE&&!p->mo->reactiontime&&!(p->mo->flags&MF_JUSTATTACKED))
+                p->mo->angle+=(angle_t)((int32_t)p->cmd.angleturn*65536);
+        }
+        return;
+    }
+    for(i=0;i<MAXPLAYERS;++i) {
+        if(playeringame[i]&&!(players[i].cmd.buttons&BT_SPECIAL)) {
+            byte *buttons=&players[i].cmd.buttons;
+            if(!(*buttons&BT_CHANGE)&&(timeButtons[i]&BT_CHANGE)) *buttons=(*buttons&~BT_WEAPONMASK)|(timeButtons[i]&(BT_CHANGE|BT_WEAPONMASK));
+            *buttons|=timeButtons[i]&(BT_ATTACK|BT_USE);
+        }
+        timeButtons[i]=0;
+    }
     if (R_BeforeTic) R_BeforeTic();
     for (i=0 ; i<MAXPLAYERS ; i++)
 	if (playeringame[i])
@@ -208,4 +274,11 @@ void P_Ticker (void)
     // for par times
     leveltime++;
     if(r_photoevent&&!r_photoactive&&r_photoauto)r_photoactive=2; /* Open after the completed simulation tick. */
+}
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_TimeRewindState(void) {
+ REWIND_STATE(bulletTime);REWIND_STATE(timeCadence);REWIND_STATE(timeButtons);
+ REWIND_STATE(r_photoevent);REWIND_STATE(r_photoeventsubject);REWIND_STATE(r_photocooldown);
 }

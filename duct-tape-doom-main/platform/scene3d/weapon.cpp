@@ -9,29 +9,32 @@
 #include "../fluid_gloves.h"
 #include "../mod_soundbank.h"
 extern "C" int I_StartNamedSound(const char*,int,int,int,int);
+extern "C" int I_StartNamedSoundScaled(const char*,float,int,float,int);
 extern "C" {
 #include "d_items.h"
 int P_FluidShotDamage(void);
 #include "p_fluid.h"
+#include "p_berserk.h"
 #include "i_sound.h"
 }
 
 namespace doom3d {
+int renderCheckFrame();
 static doomfluid::Weapons fluidAnimation;
 static doomweapon::WeaponSwitch fluidSwitch;
 static std::unique_ptr<doommod::TextureBank> fluidTextures;
 static std::map<std::string,int> fluidImageKeys;
-static bool fluidAlt=false,fluidReload=false;
+static bool fluidAlt=false,fluidReload=false,fluidUse=false;
 static int fluidAmbientHandle=0;
 static std::string fluidAmbientName;
-void fluidWeaponAux(int alt,int reload){fluidAlt=alt!=0;fluidReload=reload!=0;}
+void fluidWeaponAux(int alt,int reload,int use){fluidAlt=alt!=0;fluidReload=reload!=0;fluidUse=use!=0;}
 static bool fluidEnabled() {return P_FluidWeaponsEnabled()!=0;}
-static int playFluidSound(const std::string&event,int volume=127) {
+static int playFluidSound(const std::string&event,float volume=127,float pitch=1) {
     std::string sound="MRIntW/HQ/"+event;
     if(!ModSounds_Has(sound.c_str()))sound="MRIntW/"+event;
     if(event=="ShotgunPumpDown"&&!ModSounds_Has("MRIntW/HQ/ShotgunPumpDown"))sound="MRIntW/ShotgunPump";
     if(event=="PistolReload2"&&!ModSounds_Has(sound.c_str()))sound="MRIntW/PistolReload";
-    if(ModSounds_Has(sound.c_str()))return I_StartNamedSound(sound.c_str(),event=="FistSwing"?38:volume,128,128,64);
+    if(ModSounds_Has(sound.c_str()))return I_StartNamedSoundScaled(sound.c_str(),event=="FistSwing"?38:volume,128,pitch,64);
     return 0;
 }
 static void initializeFluidTextures() {
@@ -104,9 +107,18 @@ void snapshotWeaponPositions() {
         fluidAnimation.effects(settings.fluidFiringSmoke,settings.fluidReloadSmoke,settings.fluidHotSmoke,
             settings.fluidSawSmoke,settings.fluidSawBlood,settings.fluidIdleGestures);
         fluidAnimation.barrelSmokeDuration(settings.fluidSmokeDuration);
-        fluidAnimation.input(fluidAlt,fluidReload,ready);
+        // GetAge() in a psprite action is the player's age, not gesture time.
+        static const mobj_t* ageOwner=nullptr;static unsigned ageLevel=~0u;
+        static int born=0;static bool wasAlive=false;
+        if(ageLevel!=r_levelserial){ageLevel=r_levelserial;born=0;}
+        else if(ageOwner&&ageOwner!=player.mo||!wasAlive&&player.health>0&&ageOwner)born=leveltime;
+        ageOwner=player.mo;wasAlive=player.health>0;
+        fluidAnimation.actorAge(std::max(0,leveltime-born));
+        fluidAnimation.availableRockets(player.ammo[am_misl]);
+        fluidAnimation.input(fluidAlt,fluidReload,ready,fluidUse);
         fluidAnimation.movement(player.cmd.angleturn,tourpitch,units(player.bob),units(player.mo->momz),player.mo->z>player.mo->floorz,player.cmd.forwardmove||player.cmd.sidemove,leveltime);
         fluidAnimation.tick(weaponType);
+        if(weaponType==wp_fist&&fluidAnimation.attackActive()&&P_TimedBerserkActive(&player)&&((-player.powers[pw_strength])&1)==0)fluidAnimation.tick(weaponType);
         const auto state=player.psprites[ps_weapon].state;
         int switchPhase=state==&states[weaponinfo[weaponType].upstate]?1:
                         state==&states[weaponinfo[weaponType].downstate]?2:0;
@@ -119,13 +131,14 @@ void snapshotWeaponPositions() {
             for(const auto&e:fluidAnimation.barrelEmitters())fluidBarrelSmoke(&players[displayplayer],e.stream,e.x,e.y,e.scale,e.alpha,e.speed,e.fire);
         for(const auto&e:fluidAnimation.takeFireSmoke())fluidFiringSmoke(&players[displayplayer],e.weapon,e.x,e.y,e.power,e.rotation,e.offset);
         for(const auto&event:fluidAnimation.takeSounds())playFluidSound(event);
+        for(const auto&event:fluidAnimation.takeGestureSounds())playFluidSound(event.name,127*event.volume,event.pitch);
         std::string ambient=player.health>0?fluidAnimation.ambientSound():"";
         int ambientVolume=int(40*fluidAnimation.ambientLevel());
         if(ambientVolume<1||player.pendingweapon!=wp_nochange)ambient.clear();
         if(ambient!=fluidAmbientName){if(fluidAmbientHandle)I_StopSound(fluidAmbientHandle);fluidAmbientHandle=0;fluidAmbientName=ambient;}
         if(!ambient.empty()){
             if(!I_SoundIsPlaying(fluidAmbientHandle))fluidAmbientHandle=playFluidSound(ambient,ambientVolume);
-            I_UpdateSoundParams(fluidAmbientHandle,ambientVolume,128,int(64+64*fluidAnimation.ambientLevel()));
+            I_UpdateSoundParams(fluidAmbientHandle,int(ambientVolume/127.f*snd_SfxVolume),128,int(64+64*fluidAnimation.ambientLevel()));
         }
     }
     for(int i=0;i<NUMPSPRITES;++i) {
@@ -200,12 +213,12 @@ static Image &fluidImage(const std::string&name,bool relit,int bloodTint=-1) try
             for(size_t p=0;p<pixels.size();p+=2)pixels[p]=table[pixels[p]];
         }
         // The source blood overlays are grayscale masks with MRIntWBldRed applied.
-        if(name.size()==6 && name.rfind("SA",0)==0 && name[2]>='B' && name[2]<='F' && (name[3]>='1'&&name[3]<='4')) {
+        if(bloodTint==3 || (name.size()==6 && name.rfind("SA",0)==0 && name[2]>='B' && name[2]<='F' && (name[3]>='1'&&name[3]<='4'))) {
             const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
             std::array<byte,256> table{};
             for(int i=0;i<256;++i){
                 float luminance=pal[i*3]*.3f+pal[i*3+1]*.59f+pal[i*3+2]*.11f;
-                const std::array<float,3> tint=bloodTint==1?std::array<float,3>{.1f,.1f,1.1f}:bloodTint==2?std::array<float,3>{.16f,1.f,.29f}:std::array<float,3>{.5f,0,0};
+                const std::array<float,3> tint=bloodTint==3?std::array<float,3>{2.f,.25f,.25f}:bloodTint==1?std::array<float,3>{.1f,.1f,1.1f}:bloodTint==2?std::array<float,3>{.16f,1.f,.29f}:std::array<float,3>{.5f,0,0};
                 float best=1e9f;int match=0;
                 for(int j=0;j<256;++j){float d=0;for(int k=0;k<3;++k){float delta=pal[j*3+k]-std::min(255.f,luminance*tint[k]);d+=delta*delta;}if(d<best){best=d;match=j;}}
                 table[i]=byte(match);
@@ -328,7 +341,28 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
     if(fluidEnabled()&&player->health>0&&!fluidSwitch.active()){
         auto smoke=fluidAnimation.smokeLayers(renderFraction);fluid.insert(fluid.end(),smoke.begin(),smoke.end());
     }
+    // Explicit render-check fixture; never changes the player's weapon or input.
+    int gestureCheck=M_CheckParm((char*)"-renderfluidgesture");
+    if(gestureCheck&&M_CheckParm((char*)"-rendercheck")&&gestureCheck+2<myargc&&fluidEnabled()){
+        static std::vector<doomfluid::Layer> fixture;
+        if(fixture.empty()){
+            int type=std::clamp(atoi(myargv[gestureCheck+1]),0,8),tic=std::clamp(atoi(myargv[gestureCheck+2]),0,400);
+            doomfluid::Weapons sample;sample.reset(type);sample.availableRockets(99);
+            int again=M_CheckParm((char*)"-renderfluidagain"),alt=M_CheckParm((char*)"-renderfluidalt");
+            int againAt=again&&again+1<myargc?atoi(myargv[again+1]):-1,altAt=alt&&alt+1<myargc?atoi(myargv[alt+1]):-1;
+            for(int t=0;t<=tic;++t){sample.input(altAt>=0&&t>=altAt,t==0||t==againAt);sample.tick(type);}
+            fixture=sample.layers(1,settings.fluidBareHands);
+        }
+        fluid=fixture;
+    }
     if(settings.weaponLighting&&camera.effects[2]==0&&player->mo)updateWeaponProbe(camera,player->mo->subsector->sector);
+    int shotCheck=M_CheckParm((char*)"-renderfluidshot");
+    if(shotCheck&&M_CheckParm((char*)"-rendercheck")&&shotCheck+2<myargc&&fluidEnabled()){
+        int type=std::clamp(atoi(myargv[shotCheck+1]),1,2),tic=std::clamp(atoi(myargv[shotCheck+2])+renderCheckFrame(),0,50);
+        doomfluid::Weapons sample;sample.reset(type);sample.shot(type,.5f);
+        for(int t=0;t<tic;++t)sample.tick(type);
+        fluid=sample.layers(1,settings.fluidBareHands);
+    }
     for(int i=0;i<(fluid.empty()?NUMPSPRITES:(int)fluid.size());++i) {
         bool modded=!fluid.empty();
         auto psp=player->psprites[modded?0:i];if(!psp.state)continue;
@@ -460,3 +494,14 @@ std::vector<Vertex> crosshairVertices(float worldW,float worldH) {
 
 
 
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindWeapon() {
+ doomrewind::object(fluidAnimation,32768);REWIND_STATE(fluidSwitch);
+ REWIND_STATE(weaponMotion);REWIND_STATE(weaponWasActive);REWIND_STATE(weaponPlayer);REWIND_STATE(weaponType);
+}
+void silenceRewindWeapon() {
+ if(fluidAmbientHandle)I_StopSound(fluidAmbientHandle);fluidAmbientHandle=0;fluidAmbientName.clear();
+}
+}

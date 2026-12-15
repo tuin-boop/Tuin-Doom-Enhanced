@@ -9,3 +9,5 @@ __pycache__/
 /launcher/Tests.exe
 
 /volume-build/
+
+/smoke.cfg

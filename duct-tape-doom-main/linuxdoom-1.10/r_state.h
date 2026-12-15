@@ -110,7 +110,7 @@ extern void (*R_BeforeTic)(void);
 extern void (*R_MuzzleFlash)(mobj_t *source, int weapon, int projectile);
 extern void (*R_WeaponAttack)(player_t *player);
 extern void (*R_SawHit)(player_t *player,mobj_t *victim);
-extern void (*R_WeaponAux)(int alt, int reload);
+extern void (*R_WeaponAux)(int alt, int reload, int use);
 // Renderer-only hitscan wall impact: side faces the shooter; x,y,z is the puff.
 extern void (*R_RocketImpact)(mobj_t *rocket);
 extern int (*R_DoorRocketImpact)(mobj_t *rocket);

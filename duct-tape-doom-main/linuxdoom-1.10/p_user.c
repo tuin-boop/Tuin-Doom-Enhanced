@@ -35,6 +35,7 @@ rcsid[] = "$Id: p_user.c,v 1.3 1997/01/28 22:08:29 b1 Exp $";
 
 #include "p_local.h"
 #include "p_tiny.h"
+#include "p_berserk.h"
 
 #include "doomstat.h"
 
@@ -478,6 +479,8 @@ void P_PlayerThink (player_t* player)
 	player->usedown = false;
     
     // cycle psprites
+    // Disabling the optional timed variant restores classic, lasting Berserk.
+    if(player->powers[pw_strength]<0&&!P_TimedBerserkEnabled())player->powers[pw_strength]=1;
     P_MovePsprites (player);
     
     // Counters, time dependend power ups.

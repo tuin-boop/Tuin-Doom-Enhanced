@@ -78,7 +78,8 @@ typedef struct {
     /* Where a placed sound is, for the natural falloff, how far it carries
        (I_SoundReach), and how it was last panned and pitched. */
     float x, y, reach;
-    int placed, separation, pitch;
+    int placed, separation;
+    double pitch;
 } mix_channel_t;
 static sample_t samples[NUMSFX];
 static mix_channel_t channels[MIX_CHANNELS];
@@ -103,6 +104,7 @@ static float limiter_gain = 1;
 static unsigned named_starts;
 unsigned I_NamedSoundStarts(void) {return named_starts;}
 static int fluid_sound_addon=1;
+int I_StartNamedSoundScaled(const char *logical,float volume,int separation,float multiplier,int priority);
 static int fluid_weapon_sound(int id,int volume,int separation,int pitch,int priority,int weapon);
 int I_StartNamedSound(const char *logical,int volume,int separation,int pitch,int priority);
 static int made_impacts = 1, glass_fracture, ambience = 1, footsteps = 1;
@@ -169,7 +171,7 @@ fixed_t I_SoundReach(int id) { return (fixed_t)(reach_of(id) * FRACUNIT); }
    Panning follows DMX: full level on both sides at the center (separation
    128), fading on the far side only. The reverb send falls off slower than
    the dry sound, so far sounds come out wetter. */
-static void gains(mix_channel_t *channel, float volume, int separation, int pitch)
+static void gains(mix_channel_t *channel, float volume, int separation, double pitch)
 {
     float level = SDL_clamp(volume, 0.0f, 15.0f) / 15.0f * channel->gain;
     separation = SDL_clamp(separation, 1, 254);
@@ -457,7 +459,7 @@ void I_SubmitSound(void) { }
 void I_SetChannels(void) { }
 /* Takes the free channel, or the quietest (the oldest of equals), so a
    faint far-off sound gives way to a near one. */
-static int start_sample(sample_t sample, float volume, int separation, int pitch, float cutoff, float there, float send_scale, float gain, unsigned group, int limit)
+static int start_sample(sample_t sample, float volume, int separation, double pitch, float cutoff, float there, float send_scale, float gain, unsigned group, int limit)
 {
     if (!stream || (!sample.data&&!sample.pcm)) return 0;
     SDL_LockAudioStream(stream);
@@ -508,7 +510,7 @@ int I_StartSound(int id,int volume,int separation,int pitch,int priority)
     SDL_UnlockAudioStream(stream);
     return handle;
 }
-int I_StartNamedSound(const char *logical,int volume,int separation,int pitch,int priority)
+static int start_named_sound(const char *logical,float volume,int separation,double pitch,int priority)
 {
     if(!strcmp(logical,"DuctTape/ArenaUnsafe")||!strcmp(logical,"DuctTape/ArenaSafe")) {
         int safe=!strcmp(logical,"DuctTape/ArenaSafe");
@@ -538,6 +540,15 @@ int I_StartNamedSound(const char *logical,int volume,int separation,int pitch,in
         if(M_CheckParm("-modsoundtrace"))fprintf(stdout,"Named sound played: %s (%d Hz, %d frames, %s)\n",logical,sample.rate,sample.length,view.pcm?"decoded PK3 audio":"IWAD audio");
     }
     return handle;
+}
+int I_StartNamedSound(const char *logical,int volume,int separation,int pitch,int priority)
+{
+    return start_named_sound(logical,volume,separation,pitch,priority);
+}
+int I_StartNamedSoundScaled(const char *logical,float volume,int separation,float multiplier,int priority)
+{
+    if(!isfinite(multiplier)||multiplier<=0)return 0;
+    return start_named_sound(logical,volume/127.0f*snd_SfxVolume,separation,128.0+64.0*log2((double)multiplier),priority);
 }
 static int fluid_weapon_sound(int id,int volume,int separation,int pitch,int priority,int weapon)
 {
@@ -721,3 +732,12 @@ int I_Mixer_LoadSoundFont(const char *path)
     return 1;
 }
 
+
+/* Stop old-timeline effects without restarting music or touching video audio. */
+void I_SilenceRewindEffects(void) {
+ if(!stream)return;
+ SDL_LockAudioStream(stream);
+ for(int i=0;i<MIX_CHANNELS;++i)channels[i].handle=0;
+ RoomReverbs_Clear();
+ SDL_UnlockAudioStream(stream);
+}

@@ -116,7 +116,12 @@ static void pdaSync(){
  if(pdaGame==int(gamemission))return;pdaGame=int(gamemission);pdaKnown.fill(false);pdaKnown[MT_PLAYER]=true;pdaKnown[NUMMOBJTYPES]=true;pdaKnown[NUMMOBJTYPES+1]=true;
  char path[64];snprintf(path,sizeof(path),"pda-discoveries-%d.dat",pdaGame);FILE *f=fopen(path,"rb");if(f){char tag[32];if(fgets(tag,sizeof(tag),f)&&!strcmp(tag,"TUINPDA1\n")){int id;for(int n=0;n<NUMMOBJTYPES+2&&fscanf(f,"%d",&id)==1;++n)if(id>=0&&id<NUMMOBJTYPES+2)pdaKnown[id]=true;}fclose(f);}
 }
-static void pdaDiscover(int type,bool popup){pdaSync();if(type<0||type>=NUMMOBJTYPES)return;if(!pdaKnown[type]){pdaKnown[type]=true;pdaSave();}scanDiscovery.sync(r_levelserial,displayplayer,leveltime);if(popup)scanDiscovery.hit(type,settings.monsterScanner!=0);}
+static void pdaDiscover(int type,bool popup){
+ pdaSync();if(RunReplay_Playing()||type<0||type>=NUMMOBJTYPES||pdaKnown[type])return;
+ pdaKnown[type]=true;pdaSave();
+ scanDiscovery.sync(r_levelserial,displayplayer,leveltime);
+ if(popup)scanDiscovery.hit(type,settings.monsterScanner!=0);
+}
 void monsterScanHit(mobj_t *target,mobj_t *source,int damage){
  if(!target||!source||damage<=0||target->health<=0||target->player||source->player!=&players[displayplayer])return;
  if((target->flags&MF_COUNTKILL)||target->type==MT_SKULL||target->type==MT_BARREL)pdaDiscover(target->type,true);
@@ -218,7 +223,12 @@ static void pdaRunChecks(){
  monsterScanHit(&target,&source,1);check(pdaKnown[MT_TROOP],"first player hit unlocks monster");check(scanDiscovery.pending.empty(),"default-off popup stays hidden");
  check(!pdaKnown[MT_CYBORG],"unencountered monster stays hidden");
  target.type=MT_BARREL;target.flags=0;monsterScanHit(&target,&source,1);check(pdaKnown[MT_BARREL],"barrel unlocks");
- settings.monsterScanner=1;item.type=MT_SHOTGUN;pdaPickup(&players[consoleplayer],&item);pdaPickup(&players[consoleplayer],&item);check(pdaKnown[MT_SHOTGUN]&&scanDiscovery.pending.size()==1,"weapon unlock queues only once");
+ settings.monsterScanner=1;
+ scanDiscovery.sync(r_levelserial+1,displayplayer,0);pdaDiscover(MT_TROOP,true);
+ check(scanDiscovery.pending.empty(),"known monster does not rediscover on another level");
+ scanDiscovery.sync(r_levelserial,displayplayer,leveltime);pdaDiscover(MT_TROOP,true);
+ check(scanDiscovery.pending.empty(),"known monster does not rediscover after time goes backward");
+ item.type=MT_SHOTGUN;pdaPickup(&players[consoleplayer],&item);pdaPickup(&players[consoleplayer],&item);check(pdaKnown[MT_SHOTGUN]&&scanDiscovery.pending.size()==1,"weapon unlock queues only once");
  item.type=MT_MISC3;pdaPickup(&players[consoleplayer],&item);check(pdaKnown[MT_MISC3],"armor bonus unlocks");
  item.type=MT_INV;pdaPickup(&players[consoleplayer],&item);check(pdaKnown[MT_INV],"powerup unlocks");
  pdaCategory=3;auto list=pdaList();check(list.size()==1&&list[0]==MT_SHOTGUN,"category only shows discovered weapons");
@@ -231,7 +241,7 @@ static void pdaRunChecks(){
  I_Render3DWheelKey(1);I_Render3DWheelMove(340,0);I_Render3DWheelKey(0);check(pdaActive&&paused&&!wheelActive,"weapon wheel opens PDA before rendering");pdaClose();
  netgame=true;pdaToggle();check(pdaActive&&!paused,"multiplayer remains live");pdaClose();netgame=wasNet;worldPending=hadWorld;
  pdaKnown=known;scanDiscovery=discovery;settings.monsterScanner=popup;settings.pda=enabled;pdaCategory=0;pdaSelected=MT_PLAYER;pdaScroll=0;pdaAngle=0;
- fprintf(stderr,"PDA integration: 13 checks passed (discovery, hidden entries, pickups, rotation, pause and live multiplayer).\n");
+ fprintf(stderr,"PDA integration: 15 checks passed (discovery across levels and rewind, hidden entries, pickups, rotation, pause and live multiplayer).\n");
 }
 
 }

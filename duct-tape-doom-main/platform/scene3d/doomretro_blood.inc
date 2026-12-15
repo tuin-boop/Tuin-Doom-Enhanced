@@ -1,0 +1,122 @@
+/* Doom Retro blood port. Adapted from Brad Harding's p_mobj.c P_SpawnBlood,
+   P_SpawnMoreBlood, P_ZMovement and corpse-smear logic, and p_inter.c
+   P_SpawnGibBlood. Copyright (C) 2013-2027 Brad Harding; GPL-3.0-or-later.
+   Changes: render-only particles/private visual RNG, our 3D
+   wall queries and sector-clipped BLD2 decals. See DOOM-RETRO-BLOOD.md.
+   Included inside doom3d after bloodFloorSplat. */
+struct RetroDrop {float x,y,z,oldx,oldy,oldz,vx,vy,vz;int state,tics,tint;bool flip;};
+struct RetroSlide {float x,y;int remaining=512;};
+static std::vector<RetroDrop> retroDrops;
+static std::unordered_map<const mobj_t*,RetroSlide> retroSlides;
+static unsigned retroLevel=~0u;
+static int retroStyle=-1;
+static int retroRandom(int low,int high){return low+int(randomRange(0,float(high-low+1)))%(high-low+1);}
+static int retroSubRandom(){return retroRandom(0,255)-retroRandom(0,255);}
+static int retroSpriteDimension(const mobj_t &m,int frame,bool width){
+    if(m.sprite<0||m.sprite>=numsprites)return 0;
+    const auto &sprite=sprites[m.sprite];if(frame<0||frame>=sprite.numframes)return 0;
+    const Image &image=lumpImage(firstspritelump+sprite.spriteframes[frame].lump[0],false);
+    return width?image.width:image.height;
+}
+static void retroBloodReset(){retroDrops.clear();retroSlides.clear();retroLevel=r_levelserial;retroStyle=settings.bloodStyle;}
+static void retroCheck(){if(retroLevel!=r_levelserial||retroStyle!=settings.bloodStyle)retroBloodReset();}
+static bool retroFloor(float x,float y,float maximum,const mobj_t *origin=nullptr){
+    const sector_t *s=R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector;
+    if(floorZ(s)>maximum+.1f||s->floorpic==skyflatnum||(size_t(s-sectors)<sectorMist.size()&&sectorMist[s-sectors].liquid))return false;
+    if(origin){float dx=x-units(origin->x),dy=y-units(origin->y),reach=std::hypot(dx,dy);WallHit hit;
+        if(reach>.1f&&firstSolidWall(units(origin->x),units(origin->y),maximum+1,dx/reach,dy/reach,0,reach,hit))return false;}
+    bloodFloorSplat(x,y,int(s-sectors),8,retroSubRandom()*(0x002C62C6u*(2.0*doomPi/4294967296.0)),1,false,gameSeconds(),BLOOD_SPLAT);
+    return true;
+}
+static void retroAdd(float x,float y,float z,float vx,float vy,float vz,int damage){
+    int state=damage<9?S_BLOOD3:damage<=12?S_BLOOD2:S_BLOOD1;
+    int tics=std::max(1,int(states[state].tics)-(state==S_BLOOD1?(retroRandom(0,255)&3):0));
+    retroDrops.push_back({x,y,z,x,y,z,vx,vy,vz,state,tics,bloodSourceTint,bool(retroRandom(0,1))});
+}
+void retroBloodHit(const mobj_t *target,float x,float y,float z,float dx,float dy,int damage){
+    if(!target||!bloodOn()||(target->flags&MF_NOBLOOD)||target->type==MT_SKULL||target->type==MT_BOSSBRAIN)return;
+    retroCheck();BloodSourceScope tint(target);
+    if(!settings.bloodSpray){retroFloor(x,y,units(target->floorz),target);return;}
+    // P_SpawnBlood's count, graded momentum, reverse direction and spread.
+    int blood=(std::max(0,damage)>>2)+1,count=std::min(blood,128);
+    angle_t angle=R_PointToAngle2(0,0,fixed_t(dx*FRACUNIT),fixed_t(dy*FRACUNIT))+ANG180;
+    float bottom=units(target->z),top=bottom+float(retroSpriteDimension(*target,0,false));
+    for(int i=0;i<count;++i){
+        int momentum=count==1?blood:blood-i*(blood-1)/(count-1);
+        retroAdd(x+retroRandom(-2,2),y+retroRandom(-2,2),std::clamp(z+retroSubRandom()/64.f,bottom,top),
+                 units(FixedMul(momentum*FRACUNIT/4,finecosine[angle>>ANGLETOFINESHIFT])),units(FixedMul(momentum*FRACUNIT/4,finesine[angle>>ANGLETOFINESHIFT])),float(2+momentum/6),damage);
+        angle+=retroSubRandom()*0x002C62C6u;
+    }
+}
+void retroBloodGib(const mobj_t &target){
+    if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn()||(target.flags&MF_NOBLOOD))return;
+    retroCheck();BloodSourceScope tint(&target);
+    for(int i=0;i<30;++i)retroAdd(units(target.x),units(target.y),units(target.z)+units(target.height)*2/3,
+        float(retroRandom(2,8)),float(retroRandom(-8,8)),float(retroRandom(-8,8)),20);
+}
+void retroBloodKill(const mobj_t &target){
+    if(settings.bloodStyle!=1||!bloodOn()||(target.flags&MF_NOBLOOD)||target.type==MT_SKULL||target.type==MT_BARREL)return;
+    retroCheck();BloodSourceScope tint(&target);
+    auto entry=retroSlides.emplace(&target,RetroSlide{units(target.x),units(target.y),512}).first;
+    int radius=(retroSpriteDimension(target,0,true)>>1)+12;
+    float x=units(target.x),y=units(target.y);
+    if(!(target.flags&MF_SPAWNCEILING)){x+=retroRandom(-radius/3,radius/3);y+=retroRandom(-radius/3,radius/3);}
+    int count=std::min(entry->second.remaining,retroRandom(150,200)+radius);
+    for(int i=0;i<count;++i){int a=retroRandom(0,FINEANGLES-1);fixed_t r=retroRandom(0,radius)*FRACUNIT;if(retroFloor(x+units(FixedMul(r,finecosine[a])),y+units(FixedMul(r,finesine[a])),units(target.floorz),&target))--entry->second.remaining;}
+}
+void retroCorpseGibbed(mobj_t *target,mobj_t *barrel,int damage){
+    if(!target)return;
+    forgetFall(target);forgetRagdoll(target);
+    if(settings.bloodStyle==1)retroBloodGib(*target);
+    else {float dx=barrel?units(target->x-barrel->x):1,dy=barrel?units(target->y-barrel->y):0;
+        float n=std::max(.01f,std::hypot(dx,dy));sprayKill(*target,dx/n,dy/n,4,-1,true,damage);}
+}
+void tickRetroBlood(){
+    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();return;}
+    for(auto &d:retroDrops){
+        d.oldx=d.x;d.oldy=d.y;d.oldz=d.z;
+        float h=std::hypot(d.vx,d.vy);WallHit hit;
+        if(h>.01f&&firstSolidWall(d.x,d.y,d.z,d.vx/h,d.vy/h,d.vz/h,h,hit)){d.x+=d.vx*std::max(0.f,hit.t-.05f)/h;d.y+=d.vy*std::max(0.f,hit.t-.05f)/h;d.vx=d.vy=0;}
+        else{d.x+=d.vx;d.y+=d.vy;}
+        d.z+=d.vz;
+        const sector_t *s=R_PointInSubsector(fixed_t(d.x*FRACUNIT),fixed_t(d.y*FRACUNIT))->sector;
+        if(d.z<=floorZ(s)){
+            int previous=bloodSourceTint;bloodSourceTint=d.tint;
+            retroFloor(d.x,d.y,1e9f);
+            int x1=retroRandom(-5,5),y1=retroRandom(-5,5),x2,y2;
+            do{x2=retroRandom(-5,5);}while(x2==x1);do{y2=retroRandom(-5,5);}while(y2==y1);
+            retroFloor(d.x+x1,d.y+y1,1e9f);
+            retroFloor(d.x-x2,d.y-y2,1e9f);
+            bloodSourceTint=previous;d.state=S_NULL;continue;
+        }
+        if(d.z>ceilZ(s)){d.z=ceilZ(s);if(d.vz>0)d.vz=0;}
+        d.vz=d.vz==0?-2.f:d.vz-1;
+        if(--d.tics<=0){int next=states[d.state].nextstate;d.state=next>=S_BLOOD1&&next<=S_BLOOD3?next:S_NULL;if(d.state)d.tics=std::max(1,int(states[d.state].tics));}
+    }
+    retroDrops.erase(std::remove_if(retroDrops.begin(),retroDrops.end(),[](const RetroDrop &d){return d.state==S_NULL;}),retroDrops.end());
+    if(!settings.bloodSpray)return;
+    std::unordered_set<const mobj_t*> seen;
+    for(int i=0;i<numsectors;++i)for(mobj_t *m=sectors[i].thinglist;m;m=m->snext){
+        if(!(m->flags&MF_CORPSE)||(m->flags&MF_NOBLOOD)||m->type==MT_BARREL||m->type==MT_SKULL)continue;
+        seen.insert(m);auto found=retroSlides.find(m);
+        if(found==retroSlides.end()){retroSlides[m]={units(m->x),units(m->y),512};continue;}
+        auto &slide=found->second;int amount=std::min(8,int((std::abs(units(m->momx))+std::abs(units(m->momy)))*4));
+        if(m->z<=m->floorz&&amount&&slide.remaining){BloodSourceScope tint(m);int radius=std::max(1,retroSpriteDimension(*m,m->frame&FF_FRAMEMASK,true)>>1);
+            for(int n=0;n<amount&&slide.remaining>0;++n){if(retroFloor(units(m->x)+retroRandom(-radius,radius),units(m->y)+retroRandom(-radius,radius),units(m->floorz)))--slide.remaining;}}
+        slide.x=units(m->x);slide.y=units(m->y);
+    }
+    for(auto i=retroSlides.begin();i!=retroSlides.end();)if(!seen.count(i->first))i=retroSlides.erase(i);else ++i;
+}
+static void buildRetroBlood(const Uniforms &camera){
+    retroCheck();if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn())return;
+    for(const auto &d:retroDrops){
+        const auto &state=states[d.state];if(state.sprite<0||state.sprite>=numsprites)continue;
+        int frame=state.frame&FF_FRAMEMASK;if(frame>=sprites[state.sprite].numframes)continue;
+        int lump=firstspritelump+sprites[state.sprite].spriteframes[frame].lump[0],key=0;
+        const Image &image=bloodSpriteImage(lump,d.tint,key);
+        float f=std::clamp(renderFraction,0.f,1.f),x=d.oldx+(d.x-d.oldx)*f,y=d.oldy+(d.y-d.oldy)*f,z=d.oldz+(d.z-d.oldz)*f;
+        float light=lighting(R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector);
+        auto vertex=[&](float u,float v){float across=u-image.left;Vertex result={x+camera.right[0]*across,y+camera.right[1]*across,z+image.top-v,d.flip?image.width-u:u,v,light,MODE_SPRITE};result.sunU=-3;result.sunV=.67f;return result;};
+        quad(batches[key],vertex(0,0),vertex(float(image.width),0),vertex(float(image.width),float(image.height)),vertex(0,float(image.height)));
+    }
+}

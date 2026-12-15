@@ -66,7 +66,20 @@ typedef struct memblock_s
     int			id;	// should be ZONEID
     struct memblock_s*	next;
     struct memblock_s*	prev;
+    /* History owns payloads, never allocator headers or free-list links. */
+    unsigned rewindrefs;
+    int rewindretired;
+    int rewindtag;
 } memblock_t;
+
+typedef void (*zone_rewind_visit_t)(void *payload,int size,int tag,void **owner,void *context);
+void Z_RewindVisit(zone_rewind_visit_t visit,void *context);
+void Z_RewindRetain(void *payload);
+void Z_RewindRelease(void *payload);
+void Z_RewindRetireLevel(void);
+void Z_RewindRestore(void *payload,int tag,void **owner);
+size_t Z_RewindRetiredBytes(void);
+extern void (*Z_RewindClearHistory)(void);
 
 //
 // This is used to get the local FILE:LINE info from CPP

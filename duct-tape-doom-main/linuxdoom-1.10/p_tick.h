@@ -35,6 +35,15 @@
 // Carries out all thinking of monsters and players.
 void P_Ticker (void);
 
+/* Session-only time controls; never alter demo/network simulation speed. */
+extern int p_bullettime;
+extern float p_bullettime_speed;
+void P_BulletTimeToggle(void);
+void P_BulletTimeReset(void);
+int P_BulletTimeActive(void);
+float P_WorldTimeScale(void);
+void P_BulletTimeSet(int enabled);
+
 
 
 #endif

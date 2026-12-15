@@ -779,3 +779,12 @@ bool windowPane(int index,PaneView &out) {
 }
 void glassShutdown() {glassProbes.clear();glassCaptures.clear();captured.clear();captureKey=-1;panes.clear();paneOfLine.clear();nearLines.clear();shards.clear();missileWatch.clear();glassVertices.clear();glassLevelSerial=~0u;}
 } // namespace doom3d
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindGlass() {
+ doomrewind::vector(panes);
+ size_t size=0;for(auto &s:shards)size+=sizeof(Shard)+s.outline.size()*sizeof(doom_glass::Point)+4096;
+ doomrewind::object(shards,size);doomrewind::object(missileWatch,missileWatch.size()*96);
+}
+}

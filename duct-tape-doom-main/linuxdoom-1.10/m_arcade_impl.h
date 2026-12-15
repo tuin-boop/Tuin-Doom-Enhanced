@@ -200,10 +200,12 @@ static void arcade_font(int x,int y,const char *text,int scale){
     arcade_rank_tint=0;
 }
 /* Tilted main-menu signature, sharing the smooth true-colour rank pass. */
+int menu_brand_hires=0;
 int Menu_BrandOpen(void){return menuactive && currentMenu==&MainDef && !messageToPrint && !arcade_screen;}
 static void menu_brand(void){
+    if(menu_brand_hires)return;
     /* Use the loaded Doom font patches, including their bevel shading. */
-    const char *text="TUINDOOMENHANCED";
+    const char *text="TUINENGINE";
     byte ink[256*32]={0};int width=0,height=0;
     const byte *pal=W_CacheLumpName("PLAYPAL",PU_CACHE);
     arcade_init_colors();
@@ -229,9 +231,9 @@ static void menu_brand(void){
         int u=x,v=y;if(v>=32)continue;
         int value=ink[v*256+u];if(!value)continue;
         int top=47-x/10;
-        arcade_rank_tint=pass?(4u<<24)|value:0;
+        arcade_rank_tint=0;
         if(!pass)arcade_box(left+x-1,top+y-1,3,3,0);
-        else arcade_box(left+x,top+y,1,1,arcade_shades[(x/16)%7][(255-value)/24]);
+        else arcade_box(left+x,top+y,1,1,arcade_shades[1][(255-value)/24]);
     }
     arcade_rank_tint=0;
 }

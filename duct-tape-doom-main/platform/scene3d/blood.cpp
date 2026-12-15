@@ -1,5 +1,13 @@
 /* Blood splats on floors, walls and ceilings from hits, and pools under corpses. */
 #include "internal.h"
+#include <memory>
+#include "../../linuxdoom-1.10/p_rewind.h"
+#include "../../assets/doomretro-blood/images.h"
+#include "../../assets/doomretro-blood/translations.h"
+extern "C" int prndindex;
+#ifdef DOOM_TEST_DRIVER
+extern "C" int I_TestNativeBloodDropCount();
+#endif
 
 namespace doom3d {
 // Blood: decals drawn in the world pass and lit like the surface under them.
@@ -9,9 +17,10 @@ namespace doom3d {
 int bloodSourceTint=0;
 int monsterBloodTint(const mobj_t *thing) {
     if(!thing)return 0;
-    return thing->type==MT_HEAD?1:(thing->type==MT_BRUISER||thing->type==MT_KNIGHT)?2:0;
+    return thing->type==MT_HEAD||(settings.bloodStyle==1&&thing->type==MT_MISC61)?1:(thing->type==MT_BRUISER||thing->type==MT_KNIGHT)?2:0;
 }
 static byte bloodTintIndex(byte index,int tint) {
+    if(settings.bloodStyle==1)return tint==1?retroCRBLUE[index]:tint==2?retroCRGREEN[index]:retroCRRED[index];
     if(!tint)return index;
     const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
     static std::array<std::array<byte,256>,2> tables;
@@ -58,13 +67,13 @@ static byte bloodIndex(float shade) {
 }
 std::array<float,3> bloodColor(float shade) {
     if(bloodPalette().empty())return {0.5f,0,0};
-    const byte *rgb=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE)+bloodTintIndex(bloodIndex(shade),bloodSourceTint)*3;
+    const byte *rgb=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE)+bloodTintIndex(settings.bloodStyle==1?186:bloodIndex(shade),bloodSourceTint)*3;
     return {rgb[0]/255.0f,rgb[1]/255.0f,rgb[2]/255.0f};
 }
 Image &bloodSpriteImage(int lump,int tint,int &key) {
     key=-1-lump;
     if(!tint)return lumpImage(lump,false);
-    key=-15000000-lump*3-std::clamp(tint,1,2);
+    key=(settings.bloodStyle==1?-16000000:-15000000)-lump*3-std::clamp(tint,1,2);
     auto found=images.find(key);if(found!=images.end())return found->second;
     const auto &source=lumpImage(lump,false);auto pixels=source.pixels;
     for(size_t i=0;i<pixels.size();i+=2)pixels[i]=bloodTintIndex(pixels[i],tint);
@@ -74,6 +83,17 @@ static Image &bloodImage(int variant) {
     int key=bloodKeyBase+variant;
     auto found=images.find(key);if(found!=images.end())return found->second;
     int tint=variant/32;variant%=32;
+    if(variant>=12&&variant<24){
+        const auto &asset=retroBloodAssets[variant-12];
+        SDL_Surface *png=SDL_LoadPNG_IO(SDL_IOFromConstMem(asset.data,asset.size),true);
+        SDL_Surface *rgba=png?SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32):nullptr;SDL_DestroySurface(png);
+        if(rgba){
+            std::vector<byte> mask(size_t(rgba->w)*rgba->h*2);
+            for(int y=0;y<rgba->h;++y)for(int x=0;x<rgba->w;++x){size_t at=(size_t(y)*rgba->w+x)*2;mask[at]=bloodTintIndex(186,tint);mask[at+1]=((byte*)rgba->pixels)[y*rgba->pitch+x*4+3];}
+            Image image=upload(rgba->w,rgba->h,mask.data());SDL_DestroySurface(rgba);
+            return images.emplace(key,std::move(image)).first->second;
+        }
+    }
     uint32_t seed=hash32(variant*7919u+17u);
     int width=variant==bloodPool?64:variant==bloodDrip?3:variant==bloodSmear?32:variant>=bloodSpeckFirst?8:32;
     int height=variant==bloodDrip?40:variant==bloodSmear?16:width;
@@ -139,6 +159,7 @@ static Image &bloodImage(int variant) {
     return images.emplace(key,upload(width,height,pixels.data())).first->second;
 }
 static int variantOf(int kind) {
+    if(settings.bloodStyle==1)return 12+int(randomRange(0,12))%12;
     int pick=int(randomRange(0,4));
     return kind==BLOOD_SPECK?bloodSpeckFirst+pick%bloodSpecks:kind==BLOOD_SMEAR?bloodSmear:1+pick%bloodSplats;
 }
@@ -147,19 +168,46 @@ struct BloodWall { int line,side,section;float along,dz,born,size,stretch;int va
 struct BloodPool { float x,y,born,size,angle;int sector,tint; };
 static std::vector<BloodFloor> bloodFloors;static std::vector<BloodWall> bloodWalls;static std::vector<BloodPool> bloodPools;
 static std::unordered_map<const mobj_t*,bool> pooledCorpses;
+// Settled floor marks do not change every tick. Keep immutable 256-mark
+// chunks across rewind frames, copying only chunks whose contents changed.
+// Account shared storage once, including chunks still held after old frames expire.
+struct BloodFloorChunk {
+    std::vector<BloodFloor> marks;
+    size_t bytes;
+    BloodFloorChunk(const BloodFloor *begin,size_t count):marks(begin,begin+count),bytes(sizeof(BloodFloorChunk)+marks.capacity()*sizeof(BloodFloor)){P_RewindSharedBytes(bytes,1);}
+    ~BloodFloorChunk(){P_RewindSharedBytes(bytes,0);}
+};
+using BloodFloorHistory=std::vector<std::shared_ptr<const BloodFloorChunk>>;
+static BloodFloorHistory bloodFloorHistory;
+static size_t bloodFloorHead;
 static unsigned bloodLevelSerial;
+static int bloodStyleCache=-1;
 constexpr size_t maxFloorBlood=320,maxWallBlood=160;
 static void checkBloodLevel() {
-    if(bloodLevelSerial==r_levelserial)return;
-    bloodFloors.clear();bloodWalls.clear();bloodPools.clear();pooledCorpses.clear();bloodLevelSerial=r_levelserial;
+    if(bloodLevelSerial==r_levelserial&&bloodStyleCache==settings.bloodStyle)return;
+    bloodStyleCache=settings.bloodStyle;
+    bloodFloors.clear();bloodFloorHead=0;bloodFloorHistory.clear();bloodWalls.clear();bloodPools.clear();pooledCorpses.clear();bloodLevelSerial=r_levelserial;
 }
 void bloodFloorSplat(float x,float y,int sector,float size,float angle,float stretch,bool ceiling,float born,int kind) {
     if(!bloodOn()||sector<0||sector>=numsectors)return;
     checkBloodLevel();
-    if(bloodFloors.size()>=maxFloorBlood)bloodFloors.erase(bloodFloors.begin());
-    bloodFloors.push_back({x,y,born,size,angle,std::max(1.0f,stretch),sector,variantOf(kind)+32*bloodSourceTint,kind!=BLOOD_SMEAR&&randomRange(0,1)<0.5f,ceiling});
+    int variant=variantOf(kind)+32*bloodSourceTint;
+    if(settings.bloodStyle==1){
+        if(ceiling||sectors[sector].floorpic==skyflatnum||(size_t(sector)<sectorMist.size()&&sectorMist[sector].liquid))return;
+        size=float(bloodImage(variant).height);stretch=1;
+    }
+    size_t limit=settings.bloodStyle==1?131072:maxFloorBlood;
+    BloodFloor mark={x,y,born,size,angle,std::max(1.0f,stretch),sector,variant,settings.bloodStyle!=1&&kind!=BLOOD_SMEAR&&randomRange(0,1)<0.5f,ceiling};
+    if(settings.bloodStyle==1&&bloodFloors.size()==limit){
+        bloodFloors[bloodFloorHead]=mark;bloodFloorHead=(bloodFloorHead+1)%limit;return;
+    }
+    bloodFloorHead=0;
+    if(bloodFloors.size()>=limit)bloodFloors.erase(bloodFloors.begin());
+    bloodFloors.push_back(mark);
 }
+#include "doomretro_blood.inc"
 void bloodWallSplat(const WallHit &hit,float x,float y,float z,float size,float stretch,float born,int kind,bool drips) {
+    if(settings.bloodStyle==1)return;
     if(!bloodOn())return;
     checkBloodLevel();
     WallSpan span;if(!wallSpan(lines[hit.line],hit.side,hit.section,span))return;
@@ -207,37 +255,153 @@ void bloodHit(mobj_t *target,mobj_t *shooter,fixed_t fx,fixed_t fy,fixed_t fz,fi
     float x=units(fx),y=units(fy),z=units(fz),dx=units(fdx),dy=units(fdy),length=std::hypot(dx,dy);
     if(length<0.001f)return;
     dx/=length;dy/=length;
+    if(settings.bloodStyle==1){retroBloodHit(target,x,y,z,dx,dy,damage);return;}
     if(settings.bloodSpray)sprayHit(target,x,y,z,dx,dy,units(slope),damage);
     else placeSplats(x,y,z,dx,dy,damage);
 }
 // A rotated rectangle of blood clipped to its sector's floor (or ceiling)
 // polygons: size across, stretched along angle.
+bool retroBloodBinding(int key,SurfaceBinding &binding){
+    int packed=key-bloodKeyBase-128;
+    if(packed<0||packed/128>=numflats)return false;
+    int variant=packed%128;
+    if(variant%32<12||variant%32>=24||variant/32>2)return false;
+    binding={&bloodImage(variant),&lumpImage(firstflat+flattranslation[packed/128],true),0};
+    return true;
+}
+static float retroSplatDrawHeight(const Uniforms &camera,float x,float y,float top,float height){
+    float depth=(x-camera.eye[0])*camera.forward[0]+(y-camera.eye[1])*camera.forward[1]+(top-camera.eye[2])*camera.forward[2];
+    float focal=std::max(1.f,std::abs(camera.projection[1])*100.f);
+    // Doom Retro's inclusive column endpoints retain at least one source
+    // pixel. Preserve those raster steps instead of shrinking to a hairline.
+    float pixelWorld=std::max(.001f,depth)/focal;
+    return (std::floor(height/pixelWorld)+1)*pixelWorld;
+}
+static int retroSplatColor(const Uniforms &camera,const sector_t &sector,float x,float y,int tint){
+    // Doom Retro uses 128 light levels / 384 scale slots, not vanilla's
+    // 16 / 48. Reusing the vanilla table turned distant red into brown.
+    float depth=std::max(1.f,(x-camera.eye[0])*-camera.right[1]+(y-camera.eye[1])*camera.right[0]);
+    float focal=std::abs(camera.projection[1])*std::max(1.f,camera.fx2[0])*100.f;
+    int light=std::clamp(((sector.lightlevel-2)>>1)+players[displayplayer].extralight*2,0,127);
+    int start=((128-2-light)*2)*32/128;
+    int scale=std::clamp(int(16*focal/depth),0,383);
+    int level=std::clamp(start-scale/2,0,31);
+    return colormaps[level*256+bloodTintIndex(186,tint)];
+}
+static std::array<Point,4> retroSplatCorners(const Uniforms &camera,float x,float y,float floor,float width,float height){
+    float z=floor+std::min(decalLift(x,y,camera),std::max(.001f,(camera.eye[2]-floor)*.1f));
+    float top=floor+std::min(1.f,std::max(.001f,(camera.eye[2]-floor)*.5f));
+    float drawHeight=retroSplatDrawHeight(camera,x,y,top,height);
+    auto corner=[&](float u,float v){
+        float sx=x+camera.right[0]*(u-width*.5f)-camera.up[0]*v;
+        float sy=y+camera.right[1]*(u-width*.5f)-camera.up[1]*v;
+        float sz=top-camera.up[2]*v;
+        float t=(z-camera.eye[2])/(sz-camera.eye[2]);
+        return Point{camera.eye[0]+(sx-camera.eye[0])*t,camera.eye[1]+(sy-camera.eye[1])*t};
+    };
+    // Face the full camera, including look pitch, before projecting onto
+    // the floor. A yaw-only billboard collapses when looking down.
+    return {corner(0,drawHeight),corner(width,drawHeight),corner(width,0),corner(0,0)};
+}
+// Reject only when every corner lies outside the same camera plane.
+// This includes steep look angles and close-up splats crossing the near plane.
+static bool bloodQuadVisible(const std::array<Point,4> &square,float z,const Uniforms &camera){
+    unsigned outside=31;
+    for(Point p:square){
+        float x=p.x-camera.eye[0],y=p.y-camera.eye[1],h=z-camera.eye[2];
+        float depth=x*camera.forward[0]+y*camera.forward[1]+h*camera.forward[2];
+        float across=(x*camera.right[0]+y*camera.right[1]+h*camera.right[2])*camera.projection[0];
+        float up=(x*camera.up[0]+y*camera.up[1]+h*camera.up[2])*camera.projection[1];
+        outside&=(depth<-.01f?1u:0u)|(across>depth+.01f?2u:0u)|(across< -depth-.01f?4u:0u)
+                 |(up>depth+.01f?8u:0u)|(up< -depth-.01f?16u:0u);
+    }
+    return outside==0;
+}
+// Match clip()'s arithmetic and edge tolerance without allocating four
+// temporary vectors for every tiny splat. Large custom-map cells fall back.
+template<class Emit> static void clippedBloodFloor(int leaf,const std::array<Point,4> &square,Emit emit){
+    const auto &floor=floors[leaf];
+    if(floor.size()>56){
+        auto polygon=floor;
+        for(int edge=0;edge<4&&!polygon.empty();++edge){Point a=square[edge],b=square[(edge+1)%4];polygon=clip(polygon,a,{b.x-a.x,b.y-a.y},false);}
+        emit(polygon.data(),polygon.size());return;
+    }
+    std::array<Point,64> buffers[2];size_t count=floor.size();std::copy(floor.begin(),floor.end(),buffers[0].begin());
+    for(int edge=0;edge<4&&count;++edge){
+        const auto &input=buffers[edge%2];auto &output=buffers[(edge+1)%2];size_t next=0;
+        Point origin=square[edge],end=square[(edge+1)%4],direction={end.x-origin.x,end.y-origin.y};
+        auto distance=[&](Point p){return double(direction.x)*(p.y-origin.y)-double(direction.y)*(p.x-origin.x);};
+        Point a=input[count-1];double da=distance(a);
+        for(size_t n=0;n<count;++n){Point b=input[n];double db=distance(b);
+            if((da>=-.01)!=(db>=-.01)){double t=da/(da-db);output[next++]={float(a.x+(b.x-a.x)*t),float(a.y+(b.y-a.y)*t)};}
+            if(db>=-.01)output[next++]=b;a=b;da=db;
+        }
+        count=next;
+    }
+    emit(buffers[0].data(),count); // four passes finish in buffer zero
+}
+static void flatRetroBlood(int variant,int sectorIndex,float x,float y,const Uniforms &camera){
+    const sector_t &sector=sectors[sectorIndex];const Image &image=bloodImage(variant);
+    float floor=floorZ(&sector);if(camera.eye[2]<=floor+.002f)return;
+    auto square=retroSplatCorners(camera,x,y,floor,float(image.width),float(image.height));
+    float lift=std::min(decalLift(x,y,camera),std::max(.001f,(camera.eye[2]-floor)*.1f)),z=floor+lift;
+    if(!bloodQuadVisible(square,z,camera))return;
+    float minx=square[0].x,maxx=minx,miny=square[0].y,maxy=miny;
+    for(Point p:square){minx=std::min(minx,p.x);maxx=std::max(maxx,p.x);miny=std::min(miny,p.y);maxy=std::max(maxy,p.y);}
+    int color=retroSplatColor(camera,sector,x,y,variant/32);
+    int key=bloodKeyBase+128+sector.floorpic*128+variant;
+    if(!images.count(key))images.emplace(key,image);
+    auto &out=batches[key];
+    // Invert the eye-ray projection to recover the original sprite UVs
+    // for vertices introduced by clipping at a sector edge.
+    float top=floor+std::min(1.f,std::max(.001f,(camera.eye[2]-floor)*.5f));
+    float drawHeight=retroSplatDrawHeight(camera,x,y,top,float(image.height));
+    float light=lighting(&sector);
+    float origin=(x-camera.eye[0])*camera.forward[0]+(y-camera.eye[1])*camera.forward[1]+(top-camera.eye[2])*camera.forward[2];
+    for(int leaf:sectorFloors[sectorIndex]){
+        const auto &b=floorBounds[leaf];if(b[2]<minx||b[0]>maxx||b[3]<miny||b[1]>maxy)continue;
+        auto vertex=[&](Point p){
+            float px=p.x-camera.eye[0],py=p.y-camera.eye[1],pz=z-camera.eye[2];
+            float den=px*camera.forward[0]+py*camera.forward[1]+pz*camera.forward[2];
+            float t=std::abs(den)>.0001f?origin/den:1;
+            float sx=camera.eye[0]+px*t-x,sy=camera.eye[1]+py*t-y,sz=camera.eye[2]+pz*t-top;
+            float u=sx*camera.right[0]+sy*camera.right[1]+sz*camera.right[2]+image.width*.5f;
+            float v=-(sx*camera.up[0]+sy*camera.up[1]+sz*camera.up[2])*image.height/drawHeight;
+            Vertex result={p.x,p.y,z,u,v,light,MODE_BLOOD|MODE_SPRITE};
+            result.sunU=-3;result.sunV=.5f;result.statics=unsigned(color);return result;
+        };
+        clippedBloodFloor(leaf,square,[&](const Point *polygon,size_t count){
+            if(count<3)return;Vertex first=vertex(polygon[0]),previous=vertex(polygon[1]);
+            for(size_t n=2;n<count;++n){Vertex next=vertex(polygon[n]);out.push_back(first);out.push_back(previous);out.push_back(next);previous=next;}
+        });
+    }
+}
 static void flatBlood(int variant,int sectorIndex,float cx,float cy,float size,float angle,float stretch,bool flip,bool ceiling,
                       float wet,float dark,float wash,const Uniforms &camera) {
     const sector_t &sector=sectors[sectorIndex];
     if((ceiling?sector.ceilingpic:sector.floorpic)==skyflatnum)return;
+    if(settings.bloodStyle==1){flatRetroBlood(variant,sectorIndex,cx,cy,camera);return;}
     const Image &image=bloodImage(variant);
     float h=size*0.5f,w=h*stretch*image.width/std::max(1,image.height),c=std::cos(angle),s=std::sin(angle),reach=std::hypot(w,h);
     Point across={c,s},up={-s,c};
     auto corner=[&](float u,float v){return Point{cx+across.x*u+up.x*v,cy+across.y*u+up.y*v};};
-    std::vector<Point> square={corner(-w,-h),corner(w,-h),corner(w,h),corner(-w,h)};
+    std::array<Point,4> square={corner(-w,-h),corner(w,-h),corner(w,h),corner(-w,h)};
     float lift=decalLift(cx,cy,camera),z=ceiling?ceilZ(&sector)-lift:floorZ(&sector)+lift,light=lighting(&sector);
+    if(!bloodQuadVisible(square,z,camera))return;
     unsigned mode=MODE_BLOOD|sectorMode(&sector);
     auto &out=batches[bloodKeyBase+variant];
     for(int leaf:sectorFloors[sectorIndex]) {
         const auto &b=floorBounds[leaf];
         if(b[2]<cx-reach||b[0]>cx+reach||b[3]<cy-reach||b[1]>cy+reach)continue;
-        auto polygon=floors[leaf];
-        for(size_t n=0;n<square.size()&&!polygon.empty();++n) {
-            Point a=square[n],d=square[(n+1)%square.size()];
-            polygon=clip(polygon,a,{d.x-a.x,d.y-a.y},false);
-        }
         auto vertex=[&](Point p) {
             float u=((p.x-cx)*across.x+(p.y-cy)*across.y+w)/(2*w),v=(h-((p.x-cx)*up.x+(p.y-cy)*up.y))/size;
-            return Vertex{p.x,p.y,z,(flip?1-u:u)*image.width,v*image.height,light,mode,wet,dark,wash};
+            Vertex result={p.x,p.y,z,(flip?1-u:u)*image.width,v*image.height,light,mode,wet,dark,wash};
+            return result;
         };
-        for(size_t n=1;n+1<polygon.size();++n)
-            for(Point p:{polygon[0],polygon[n],polygon[n+1]})out.push_back(vertex(p));
+        clippedBloodFloor(leaf,square,[&](const Point *polygon,size_t count){
+            if(count<3)return;Vertex first=vertex(polygon[0]),previous=vertex(polygon[1]);
+            for(size_t n=2;n<count;++n){Vertex next=vertex(polygon[n]);out.push_back(first);out.push_back(previous);out.push_back(next);previous=next;}
+        });
     }
 }
 // Wet blood steps from glossy to matte, darkening as it dries; values move
@@ -274,9 +438,14 @@ void buildBlood(const Uniforms &camera) {
     // Pools: corpses that came to rest, once each, sized to the body.
     for(auto &entry:pooledCorpses)entry.second=false;
     for(int i=0;i<numsectors;++i)for(mobj_t *thing=sectors[i].thinglist;thing;thing=thing->snext) {
-        if(!(thing->flags&MF_CORPSE)||(thing->flags&MF_NOBLOOD))continue;
+        bool retroDecoration=settings.bloodStyle==1&&((thing->type>=MT_MISC51&&thing->type<=MT_MISC75)||(thing->type>=MT_MISC78&&thing->type<=MT_MISC86));
+        if((!(thing->flags&MF_CORPSE)&&!retroDecoration)||(thing->flags&MF_NOBLOOD))continue;
         auto seen=pooledCorpses.find(thing);
         if(seen!=pooledCorpses.end()) {seen->second=true;continue;}
+        if(settings.bloodStyle==1){pooledCorpses[thing]=true;
+            // Retro scatters pools around preplaced corpses; fresh kills bleed
+            // through impact droplets and the shared 512-splat sliding budget.
+            if(!(thing->info->flags&MF_SHOOTABLE))retroBloodKill(*thing);continue;}
         if(thing->z>thing->floorz||thing->momx||thing->momy||sectors[i].floorpic==skyflatnum)continue;
         pooledCorpses[thing]=true;
         if(bloodPools.size()>=64)bloodPools.erase(bloodPools.begin());
@@ -292,10 +461,12 @@ void buildBlood(const Uniforms &camera) {
         if(wash<0)continue;
         flatBlood(bloodPool+32*pool.tint,pool.sector,pool.x,pool.y,pool.size*grow*spread,pool.angle,1,false,false,wet,dark,wash,camera);
     }
-    bloodFloors.erase(std::remove_if(bloodFloors.begin(),bloodFloors.end(),[&](const BloodFloor &d){return now-d.born>180;}),bloodFloors.end());
-    for(const auto &d:bloodFloors) {
+    if(settings.bloodStyle!=1)bloodFloors.erase(std::remove_if(bloodFloors.begin(),bloodFloors.end(),[&](const BloodFloor &d){return now-d.born>180;}),bloodFloors.end());
+    for(size_t n=0;n<bloodFloors.size();++n) {
+        const auto &d=bloodFloors[bloodFloorHead?(n+bloodFloorHead)%bloodFloors.size():n];
         if(now<d.born)continue;
         if(d.ceiling?camera.eye[2]>ceilZ(&sectors[d.sector]):camera.eye[2]<floorZ(&sectors[d.sector]))continue; // Back of the flat.
+        if(settings.bloodStyle==1){flatRetroBlood(d.variant,d.sector,d.x,d.y,camera);continue;}
         float wet,dark;bloodAge(now-d.born,0,3,wet,dark);
         float spread,wash=rainWash(!d.ceiling&&rainedOn(d.sector,d.x,d.y),now-d.born,dark,spread);
         if(wash<0)continue;
@@ -345,9 +516,172 @@ void buildBlood(const Uniforms &camera) {
         }
     }
     buildSpray(camera);
+    buildRetroBlood(camera);
 }
 void bloodShutdown() {
-    bloodFloors.clear();bloodWalls.clear();bloodPools.clear();pooledCorpses.clear();bloodShades.clear();bloodShadesLoaded=false;
+    bloodFloors.clear();bloodFloorHead=0;bloodFloorHistory.clear();bloodWalls.clear();bloodPools.clear();pooledCorpses.clear();bloodShades.clear();bloodShadesLoaded=false;
     sprayShutdown();
+    retroBloodReset();
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestBloodStress(){
+    const Settings saved=settings;
+    const mobj_t &player=*players[displayplayer].mo;
+    Uniforms camera{};camera.eye[0]=units(player.x);camera.eye[1]=units(player.y);camera.eye[2]=units(players[displayplayer].viewz);
+    camera.projection[0]=1;camera.projection[1]=1.333333f;camera.fx2[0]=4;
+    float a=player.angle*(2.0*doomPi/4294967296.0),fx=std::cos(a),fy=std::sin(a);
+    for(int style:{0,1}){
+        settings.blood=1;settings.bloodSpray=1;settings.bloodStyle=style;checkBloodLevel();retroBloodReset();
+        bloodFloors.clear();bloodPools.clear();bloodWalls.clear();pooledCorpses.clear();impactRandom.seed(1993);
+        int count=style?20000:320;
+        for(int i=0;i<count;++i){
+            float across=float(i%100)-50,forward=128+float((i/100)%100);
+            float x=camera.eye[0]+fx*forward+fy*across,y=camera.eye[1]+fy*forward-fx*across;
+            int sector=int(R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector-sectors);
+            bloodFloorSplat(x,y,sector,8,float(i%6),1,false,gameSeconds(),BLOOD_SPLAT);
+        }
+        for(int direction:{1,-1}){
+            camera.right[0]=fy*direction;camera.right[1]=-fx*direction;
+            camera.forward[0]=fx*direction;camera.forward[1]=fy*direction;camera.up[2]=1;
+            batches.clear();buildBlood(camera); // warm textures and vector allocations
+            uint64_t start=SDL_GetTicksNS();size_t vertices=0;
+            for(int frame=0;frame<12;++frame){for(auto &entry:batches)entry.second.clear();buildBlood(camera);}
+            double ms=(SDL_GetTicksNS()-start)/12e6;
+            for(const auto &entry:batches)vertices+=entry.second.size();
+            printf("BLOOD STRESS style=%s marks=%zu view=%s build_ms=%.3f vertices=%zu\n",style?"Retro":"Native",bloodFloors.size(),direction==1?"toward":"away",ms,vertices);fflush(stdout);
+        }
+        P_RewindClear();int oldTime=leveltime;int oldRewind=p_rewind;p_rewind=1;
+        uint64_t start=SDL_GetTicksNS();
+        for(int frame=0;frame<16;++frame){++leveltime;P_RewindCapture();}
+        printf("BLOOD STRESS style=%s rewind_ms=%.3f history_bytes=%zu\n",style?"Retro":"Native",(SDL_GetTicksNS()-start)/16e6,P_RewindMemory());fflush(stdout);
+        auto expected=bloodFloors;size_t expectedHead=bloodFloorHead;
+        ++leveltime;
+        bloodFloorSplat(camera.eye[0],camera.eye[1],int(player.subsector->sector-sectors),8,0,1,false,gameSeconds(),BLOOD_SPLAT);
+        P_RewindCapture();P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+        if(bloodFloorHead!=expectedHead||bloodFloors.size()!=expected.size()||memcmp(bloodFloors.data(),expected.data(),expected.size()*sizeof(BloodFloor)))
+            I_Error((char*)"Blood stress rewind did not restore exact splats");
+        P_RewindClear();leveltime=oldTime;p_rewind=oldRewind;
+        if(style){
+            uint64_t start=SDL_GetTicksNS();
+            const int limit=131072;int replacements=200;
+            int add=limit-int(bloodFloors.size())+replacements;
+            for(int n=0;n<add;++n)bloodFloorSplat(camera.eye[0],camera.eye[1],int(player.subsector->sector-sectors),8,float(n),1,false,gameSeconds(),BLOOD_SPLAT);
+            if(bloodFloors.size()!=size_t(limit)||bloodFloorHead!=size_t(replacements)||bloodFloors[(bloodFloorHead+limit-1)%limit].angle!=float(add-1))
+                I_Error((char*)"Retro blood FIFO cap/order failed");
+            printf("BLOOD STRESS Retro full cap=%zu replacements=%d fill_ms=%.3f\n",bloodFloors.size(),replacements,(SDL_GetTicksNS()-start)/1e6);fflush(stdout);
+            P_RewindClear();oldRewind=p_rewind;p_rewind=1;++leveltime;P_RewindCapture();
+            expected=bloodFloors;expectedHead=bloodFloorHead;++leveltime;
+            bloodFloorSplat(camera.eye[0],camera.eye[1],int(player.subsector->sector-sectors),8,-99,1,false,gameSeconds(),BLOOD_SPLAT);P_RewindCapture();
+            P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+            if(bloodFloorHead!=expectedHead||bloodFloors.size()!=expected.size()||memcmp(bloodFloors.data(),expected.data(),expected.size()*sizeof(BloodFloor)))
+                I_Error((char*)"Retro full-cap rewind did not restore ring order");
+            P_RewindClear();leveltime=oldTime;p_rewind=oldRewind;
+        }
+        // Simultaneous gib bursts exercise the moving particles as well.
+        mobj_t body=player;body.type=MT_POSSESSED;body.info=&mobjinfo[MT_POSSESSED];body.sprite=SPR_POSS;body.flags=MF_CORPSE;
+        body.x=fixed_t((camera.eye[0]+fx*128)*FRACUNIT);body.y=fixed_t((camera.eye[1]+fy*128)*FRACUNIT);
+        body.subsector=R_PointInSubsector(body.x,body.y);body.z=body.floorz=body.subsector->sector->floorheight;
+        camera.right[0]=fy;camera.right[1]=-fx;camera.forward[0]=fx;camera.forward[1]=fy;
+        uint64_t burstStart=SDL_GetTicksNS();
+        for(int n=0;n<32;++n){if(style)retroBloodGib(body);else sprayKill(body,1,0,4,-1,true,100);}
+        double spawnMs=(SDL_GetTicksNS()-burstStart)/1e6;
+        int dropCount=style?int(retroDrops.size()):I_TestNativeBloodDropCount();
+        if(dropCount<(style?960:768))I_Error((char*)"Blood stress did not fill airborne particles");
+        burstStart=SDL_GetTicksNS();for(int frame=0;frame<8;++frame){for(auto &entry:batches)entry.second.clear();particleVertices.clear();buildBlood(camera);}
+        printf("BLOOD STRESS style=%s 32_gib_bursts particles=%d spawn_ms=%.3f build_ms=%.3f\n",style?"Retro":"Native",dropCount,spawnMs,(SDL_GetTicksNS()-burstStart)/8e6);fflush(stdout);
+        sprayShutdown();retroBloodReset();
+    }
+    settings=saved;checkBloodLevel();bloodFloors.clear();bloodPools.clear();bloodWalls.clear();pooledCorpses.clear();retroBloodReset();batches.clear();
+}
+extern "C" void I_TestRetroBloodView(){
+    checkBloodLevel();bloodFloors.clear();retroBloodReset();impactRandom.seed(1993);
+    const mobj_t &player=*players[displayplayer].mo;
+    float angle=player.angle*(2.0*doomPi/4294967296.0),fx=std::cos(angle),fy=std::sin(angle),rx=fy,ry=-fx;
+    // Repeatable floor-only fixture: actual source scatter at three distances.
+    // No corpses, scorch marks or moving particles obscure the splat shapes.
+    for(int n=0;n<3;++n){
+        mobj_t body=player;body.type=MT_POSSESSED;body.info=&mobjinfo[MT_POSSESSED];
+        body.sprite=SPR_POSS;body.frame=states[S_POSS_DIE5].frame;
+        float side=n==1?28.f:-28.f,reach=32.f+n*45.f;
+        body.x=fixed_t((units(player.x)+fx*reach+rx*side)*FRACUNIT);
+        body.y=fixed_t((units(player.y)+fy*reach+ry*side)*FRACUNIT);
+        body.subsector=R_PointInSubsector(body.x,body.y);body.floorz=body.z=body.subsector->sector->floorheight;
+        body.flags=MF_CORPSE;retroBloodKill(body);retroSlides.clear();
+    }
+    const char *look=getenv("DOOM_TEST_RETRO_SPLAT_LOOK");pitch=look?float(atof(look)):-.35f;
+}
+extern "C" void I_TestRetroBloodParticles(mobj_t *target){
+    auto require=[](bool pass,const char *why){if(!pass)I_Error((char*)why);};
+    int rng=prndindex;
+    checkBloodLevel();retroBloodReset();bloodFloors.clear();
+    for(int view=0;view<4;++view)for(float look:{0.f,-.7f,-1.15f})for(float distance:{32.f,128.f,512.f}){
+        Uniforms camera{};float a=view*doomPi*.5f;
+        camera.eye[2]=41;camera.right[0]=std::sin(a);camera.right[1]=-std::cos(a);
+        camera.forward[0]=std::cos(a)*std::cos(look);camera.forward[1]=std::sin(a)*std::cos(look);camera.forward[2]=std::sin(look);
+        camera.up[0]=-std::cos(a)*std::sin(look);camera.up[1]=-std::sin(a)*std::sin(look);camera.up[2]=std::cos(look);
+        camera.projection[1]=1.333333f;camera.fx2[0]=4;
+        float x=std::cos(a)*distance,y=std::sin(a)*distance;
+        auto corners=retroSplatCorners(camera,x,y,0,7,2);float z=decalLift(x,y,camera);
+        auto project=[&](Point p){float dx=p.x,dy=p.y,dz=z-41;float d=dx*camera.forward[0]+dy*camera.forward[1]+dz*camera.forward[2];return (dx*camera.up[0]+dy*camera.up[1]+dz*camera.up[2])/d;};
+        float pixelHeight=std::abs(project(corners[0])-project(corners[3]))*camera.projection[1]*100;
+        require(std::isfinite(pixelHeight)&&pixelHeight>=.999f,"Retro splat collapsed when distant or looking down");
+        sector_t sector{};sector.lightlevel=144;
+        int shade=retroSplatColor(camera,sector,x,y,0);
+        const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+        require(pal[shade*3]>pal[shade*3+1]*2&&pal[shade*3]>pal[shade*3+2]*2,"Distant Retro blood lost its red hue");
+    }
+    for(int variant=12;variant<24;++variant){
+        const auto &image=bloodImage(variant);int opaque=0,clear=0;
+        for(size_t p=1;p<image.pixels.size();p+=2){opaque+=image.pixels[p]!=0;clear+=image.pixels[p]==0;}
+        require(image.width>0&&image.height>0&&opaque&&(variant<15||clear),"Retro original BLD2 mask failed to decode");
+    }
+    retroBloodHit(target,units(target->x),units(target->y),units(target->z)+20,1,0,20);
+    require(retroDrops.size()==6,"Retro damage-scaled blood count");
+    require(std::abs(retroDrops[0].vx+1.5f)<.01f&&retroDrops[0].vz==3&&retroDrops[0].state==S_BLOOD1,"Retro graded momentum, direction or state");
+    retroDrops.clear();retroBloodHit(target,units(target->x),units(target->y),units(target->z)+20,1,0,8);
+    require(retroDrops.size()==3&&retroDrops[0].state==S_BLOOD3&&retroDrops[0].tics==8,"Retro small-hit animation");
+    retroDrops.clear();retroBloodHit(target,units(target->x),units(target->y),units(target->z)+20,1,0,1000);
+    require(retroDrops.size()==128,"Retro MAXHITBLOOD");
+    retroDrops.clear();retroBloodGib(*target);
+    require(retroDrops.size()==30,"Retro thirty-drop gib burst");
+    for(const auto &drop:retroDrops)require(drop.vx>=2&&drop.vx<=8&&drop.vy>=-8&&drop.vy<=8&&drop.vz>=-8&&drop.vz<=8,"Retro gib momentum ranges");
+    retroDrops.clear();bloodFloors.clear();
+    retroAdd(units(target->x),units(target->y),units(target->floorz)-1,0,0,-1,20);
+    tickRetroBlood();require(retroDrops.empty()&&bloodFloors.size()==3,"Retro floor impact must leave three splats");
+    for(const auto &splat:bloodFloors)require(splat.variant%32>=12&&splat.variant%32<24&&!splat.flip,"Retro floor art or mirroring");
+    unsigned oldflags=target->flags;target->flags|=MF_NOBLOOD;
+    retroBloodHit(target,0,0,0,1,0,20);retroBloodGib(*target);
+    require(retroDrops.empty(),"Bloodless actors emitted Retro blood");target->flags=oldflags;
+    require(prndindex==rng,"Cosmetic Retro blood consumed gameplay RNG");
+    bloodFloors.clear();retroBloodReset();
+}
+#endif
 } // namespace doom3d
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindBlood() {
+ REWIND_STATE(bloodFloorHead);
+ if(!P_RewindRestoring()){
+    constexpr size_t chunkSize=256;
+    size_t chunks=(bloodFloors.size()+chunkSize-1)/chunkSize;bloodFloorHistory.resize(chunks);
+    for(size_t i=0;i<chunks;++i){
+        size_t first=i*chunkSize,count=std::min(chunkSize,bloodFloors.size()-first);
+        auto &chunk=bloodFloorHistory[i];
+        if(!chunk||chunk->marks.size()!=count||memcmp(chunk->marks.data(),bloodFloors.data()+first,count*sizeof(BloodFloor)))
+            chunk=std::make_shared<BloodFloorChunk>(bloodFloors.data()+first,count);
+    }
+    auto *copy=new BloodFloorHistory(bloodFloorHistory);
+    P_RewindAttach(copy,sizeof(BloodFloorHistory)+copy->capacity()*sizeof(BloodFloorHistory::value_type),
+        +[](void *p){
+            const auto &chunks=*static_cast<BloodFloorHistory*>(p);bloodFloors.clear();
+            size_t count=0;for(const auto &chunk:chunks)count+=chunk->marks.size();bloodFloors.reserve(count);
+            for(const auto &chunk:chunks)bloodFloors.insert(bloodFloors.end(),chunk->marks.begin(),chunk->marks.end());
+            bloodFloorHistory=chunks;
+        },+[](void *p){delete static_cast<BloodFloorHistory*>(p);});
+ }
+ doomrewind::vector(bloodWalls);doomrewind::vector(bloodPools);
+ doomrewind::object(pooledCorpses,pooledCorpses.size()*64);
+ doomrewind::vector(retroDrops);doomrewind::object(retroSlides,retroSlides.size()*64);
+}
+}

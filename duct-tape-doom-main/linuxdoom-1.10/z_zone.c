@@ -59,6 +59,8 @@ typedef struct
 
 
 memzone_t*	mainzone;
+void (*Z_RewindClearHistory)(void);
+static size_t retiredBytes;
 
 
 
@@ -129,6 +131,15 @@ void Z_Free (void* ptr)
 
     if (block->id != ZONEID)
 	I_Error ("Z_Free: freed a pointer without ZONEID");
+
+    if(block->rewindretired)I_Error("Z_Free: history payload freed twice");
+    if(block->rewindrefs) {
+        if((uintptr_t)block->user>0x100)*block->user=0;
+        block->rewindretired=1;
+        block->tag=PU_LEVEL;
+        retiredBytes+=block->size;
+        return;
+    }
 		
     if ((uintptr_t)block->user > 0x100)
     {
@@ -192,6 +203,7 @@ Z_Malloc
     memblock_t* rover;
     memblock_t* newblock;
     memblock_t*	base;
+    static int reclaiming;
 
     /* Keep every block header and payload aligned on 64-bit hosts. */
     const int alignment = _Alignof(max_align_t);
@@ -221,6 +233,11 @@ Z_Malloc
     {
 	if (rover == start)
 	{
+	    if(Z_RewindClearHistory&&!reclaiming){
+	        reclaiming=1;Z_RewindClearHistory();
+	        void *result=Z_Malloc(size-sizeof(memblock_t),tag,user);
+	        reclaiming=0;return result;
+	    }
 	    // scanned all the way around the list
 	    I_Error ("Z_Malloc: failed on allocation of %i bytes", size);
 	}
@@ -284,6 +301,9 @@ Z_Malloc
 	base->user = (void *)2;		
     }
     base->tag = tag;
+    base->rewindrefs=0;
+    base->rewindretired=0;
+    base->rewindtag=0;
 
     // next allocation will start looking here
     mainzone->rover = base->next;	
@@ -305,6 +325,9 @@ Z_FreeTags
 {
     memblock_t*	block;
     memblock_t*	next;
+
+    if(lowtag<=PU_LEVSPEC&&hightag>=PU_LEVEL&&Z_RewindClearHistory)
+        Z_RewindClearHistory();
 	
     for (block = mainzone->blocklist.next ;
 	 block != &mainzone->blocklist ;
@@ -321,6 +344,49 @@ Z_FreeTags
 	    Z_Free ( (byte *)block+sizeof(memblock_t));
     }
 }
+
+/* A retired block remains allocated until the last snapshot releases it.
+   This keeps targets, sector links and thinker addresses stable across time. */
+void Z_RewindVisit(zone_rewind_visit_t visit,void *context) {
+    memblock_t *b;
+    for(b=mainzone->blocklist.next;b!=&mainzone->blocklist;b=b->next)
+        if(b->user&&!b->rewindretired&&!b->rewindtag&&b->tag>=PU_LEVEL&&b->tag<PU_PURGELEVEL)
+            visit((byte*)b+sizeof(*b),b->size-sizeof(*b),b->tag,b->user,context);
+}
+void Z_RewindRetain(void *payload) {
+    memblock_t *b=(memblock_t*)((byte*)payload-sizeof(memblock_t));
+    if(b->id!=ZONEID||b->rewindretired)I_Error("History retained invalid zone payload");
+    ++b->rewindrefs;
+}
+void Z_RewindRelease(void *payload) {
+    memblock_t *b=(memblock_t*)((byte*)payload-sizeof(memblock_t));
+    if(b->id!=ZONEID||!b->rewindrefs)I_Error("History released invalid zone payload");
+    if(!--b->rewindrefs&&b->rewindretired) {
+        retiredBytes-=b->size;b->rewindretired=0;
+        /* Its owner may itself have expired; it was cleared on retirement. */
+        b->user=(void**)2;Z_Free(payload);
+    }else if(!b->rewindrefs&&b->rewindtag){b->tag=b->rewindtag;b->rewindtag=0;}
+}
+void Z_RewindRetireLevel(void) {
+    memblock_t *b=mainzone->blocklist.next;
+    while(b!=&mainzone->blocklist) {
+        memblock_t *next=b->next;
+        while(next!=&mainzone->blocklist&&!next->user)next=next->next;
+        if(b->user&&!b->rewindretired&&b->tag>=PU_LEVEL&&b->tag<PU_PURGELEVEL) {
+            /* Blocks born after the destination snapshot may have no refs. */
+            Z_Free((byte*)b+sizeof(*b));
+        }
+        b=next;
+    }
+}
+void Z_RewindRestore(void *payload,int tag,void **owner) {
+    memblock_t *b=(memblock_t*)((byte*)payload-sizeof(memblock_t));
+    if(b->id!=ZONEID||!b->rewindrefs)I_Error("History restored expired zone payload");
+    if(b->rewindretired) {retiredBytes-=b->size;b->rewindretired=0;}
+    b->tag=tag;b->user=owner;b->rewindtag=0;
+    if((uintptr_t)owner>0x100)*owner=payload;
+}
+size_t Z_RewindRetiredBytes(void) {return retiredBytes;}
 
 
 
@@ -445,7 +511,8 @@ Z_ChangeTag2
     if (tag >= PU_PURGELEVEL && (uintptr_t)block->user < 0x100)
 	I_Error ("Z_ChangeTag: an owner is required for purgable blocks");
 
-    block->tag = tag;
+    block->rewindtag=block->rewindrefs&&tag>=PU_PURGELEVEL?tag:0;
+    block->tag=block->rewindtag?PU_LEVEL:tag;
 }
 
 

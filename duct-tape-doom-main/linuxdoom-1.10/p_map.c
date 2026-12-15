@@ -1518,13 +1518,15 @@ int		bombdamage;
 // "bombsource" is the creature
 // that caused the explosion at "bombspot".
 //
+#include "p_corpse_gibs.h"
 boolean PIT_RadiusAttack (mobj_t* thing)
 {
     fixed_t	dx;
     fixed_t	dy;
     fixed_t	dist;
 	
-    if (!(thing->flags & MF_SHOOTABLE) )
+    if (!(thing->flags & MF_SHOOTABLE) &&
+        !(P_CorpseGibBlast(bombspot)&&P_ExplosionCorpseCandidate(thing)))
 	return true;
 
     // Boss spider and cyborg
@@ -1548,7 +1550,8 @@ boolean PIT_RadiusAttack (mobj_t* thing)
     if ( P_CheckSight (thing, bombspot) )
     {
 	// must be in direct path
-	P_DamageMobj (thing, bombspot, bombsource, bombdamage - dist);
+        if(P_ExplosionCorpseCandidate(thing))P_ExplosionGibCorpse(thing,bombspot,bombdamage-dist);
+        else P_DamageMobj (thing, bombspot, bombsource, bombdamage - dist);
     }
     
     return true;

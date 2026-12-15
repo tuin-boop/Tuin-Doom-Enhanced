@@ -131,7 +131,7 @@ void fluidWeaponAttack(player_t *player);
 void fluidSawHit(player_t *player,mobj_t *victim);
 void fluidIndoorSmoke(mobj_t *source,int weapon);
 void fluidBarrelSmoke(player_t *player,int stream,float x,float y,float scale,float alpha,float speed,float fire);
-void fluidWeaponAux(int alt,int reload);
+void fluidWeaponAux(int alt,int reload,int use);
 void resetWeaponPositions();
 
 // config.cpp
@@ -470,6 +470,11 @@ struct BloodSourceScope {
 };
 std::array<float,3> bloodColor(float shade);
 void bloodHit(mobj_t *target,mobj_t *shooter,fixed_t fx,fixed_t fy,fixed_t fz,fixed_t fdx,fixed_t fdy,fixed_t slope,int damage);
+void retroBloodHit(const mobj_t*,float,float,float,float,float,int);
+void retroBloodGib(const mobj_t&);
+void retroBloodKill(const mobj_t&);
+void tickRetroBlood();
+void retroCorpseGibbed(mobj_t*,mobj_t*,int);
 void buildBlood(const Uniforms &camera);
 // Splats shown from born on: a splat, a drop's speck, or a body's smear
 // (thick end forward along angle). size across, stretched along angle.

@@ -477,3 +477,20 @@ void SV_Load(const unsigned char *data,int length){
   }
  }else {scene.load(stream);previousDoorZ=scene.doorZ;}
 }
+
+#include "rewind_state.h"
+extern "C" void SV_RewindState(void) {
+ int active=SV_Active();REWIND_STATE(active);
+ if(!active)return;
+ if(SV_MapMode()) {
+  auto state=mapWorld.rewindState();
+  doomrewind::vector(state.cuts);doomrewind::vector(state.heights);
+  if(P_RewindRestoring())mapWorld.rewindRestore(state);
+  doomrewind::vector(mapHeights);
+ }else doomrewind::object(scene,scene.terrain.density.size()*16+scene.door.density.size()*16);
+ doomrewind::vector(pendingCollapses);doomrewind::vector(fallingSupports);
+ REWIND_STATE(collapseLevel);REWIND_STATE(collapseGeneration);REWIND_STATE(collapseTic);
+ REWIND_STATE(previousDoorZ);REWIND_STATE(actorImpactTic);REWIND_STATE(actorImpactResult);
+ REWIND_STATE(actorMissile);REWIND_STATE(directImpact);REWIND_STATE(pendingMissile);
+ REWIND_STATE(pendingPoint);REWIND_STATE(pendingOwner);
+}

@@ -1,4 +1,5 @@
 #include "fluid_weapons.h"
+#include "fluid_flash.h"
 namespace doomfluid {
 void Weapons::adoptSwitchPose(const std::vector<Layer>& layers){
     if(weapon!=3)return;
@@ -30,14 +31,21 @@ void Weapons::switchWeapon(int w){
     reset(w);sawStains=retainedStains;heatEvents=pendingHeat;std::copy(values,values+9,storedHeat);storedBarrels=saved;rocketHeat=savedRocketHeat;
     if(w>=0&&w<9)heat=storedHeat[w];if(w==3)hotBarrels=saved;
 }
-void Weapons::reset(int w){sawStains.clear();heatEvents.clear();std::fill(storedHeat,storedHeat+9,0.f);storedBarrels.clear();fireSmoke.clear();thirdIdleAge=-1;idleHand={};idleHandMotion.reset();smoke.clear();hotBarrels.clear();heat=blood=rocketHeat=0;smokeClock=0;rocketFlash={};displayedSwayX=0;alternatePunch=true;ssgCatchAge=-1;reloadVariant=0;reloadSplitHeld=false;shotgunCatchAge=-1;shotgunReturnWait=0;shotgunCatchMotion.reset();bumpHand={};bumpMotion.reset();fistEnd=-1;shells.clear();movementPose={};idlePose={};movementMotion.reset();idleMotion.reset();swayX=swayY=swayVX=swayVY=returnSpeed=bounce=bounceSpeed=0;bobState=0;idleDelay=0;idleStep=-1;idleWait=0;weapon=w;age=-1;pose={};pose.pivotX=pose.pivotY=.5f;motion.reset();motion.set(pose,false);frame=w==7?'C':'A';muzzle=oldMuzzle=0;plasmaFrame=0;spin=oldSpin=30;spinSpeed=gunFrame=0;soundEvents.clear();sawHold=0;charging=emptyPistol=rocketDontClose=false;hand={};handMotion.reset();auxAction=0;auxAge=gripAge=-1;gripHand={};gripMotion.reset();auxHand={};auxHandMotion.reset();altHeld=reloadHeld=oldAlt=oldReload=bfgIdle=manualReload=false;}
+void Weapons::reset(int w){spinDirection=1;manualSpinCoast=false;gesture.reset();gestureSounds.clear();reloadBuffer=0;useHeld=bufferedUse=false;sawStains.clear();heatEvents.clear();std::fill(storedHeat,storedHeat+9,0.f);storedBarrels.clear();fireSmoke.clear();thirdIdleAge=-1;idleHand={};idleHandMotion.reset();smoke.clear();hotBarrels.clear();heat=blood=rocketHeat=0;smokeClock=0;rocketFlash={};shotgunFlashX=0;displayedSwayX=0;alternatePunch=true;ssgCatchAge=-1;reloadVariant=0;reloadSplitHeld=false;shotgunCatchAge=-1;shotgunReturnWait=0;shotgunCatchMotion.reset();bumpHand={};bumpMotion.reset();fistEnd=-1;shells.clear();movementPose={};idlePose={};movementMotion.reset();idleMotion.reset();swayX=swayY=swayVX=swayVY=returnSpeed=bounce=bounceSpeed=0;bobState=0;idleDelay=0;idleStep=-1;idleWait=0;weapon=w;age=-1;pose={};pose.pivotX=pose.pivotY=.5f;motion.reset();motion.set(pose,false);frame=w==7?'C':'A';muzzle=oldMuzzle=0;plasmaFrame=0;spin=oldSpin=30;spinSpeed=gunFrame=0;soundEvents.clear();sawHold=0;charging=emptyPistol=rocketDontClose=false;hand={};handMotion.reset();auxAction=0;auxAge=gripAge=-1;gripHand={};gripMotion.reset();auxHand={};auxHandMotion.reset();altHeld=reloadHeld=oldAlt=oldReload=bfgIdle=manualReload=false;}
 void Weapons::attack(int w){if(w==6||w==7){auxAction=0;auxAge=-1;bfgIdle=false;pose={};}if(w==0){shot(w);return;}if(w==7){if(weapon!=w)switchWeapon(w);sawHold=10;if(age<0){age=0;chainsaw();motion.set(pose);}return;}if(w==6){if(weapon!=w)switchWeapon(w);age=0;charging=true;power=0;pose.pivotX=.5f;pose.pivotY=0;bfg();motion.set(pose);}}
-void Weapons::shot(int w,float strength){if(weapon!=w)switchWeapon(w);thirdIdleAge=-1;if(w!=0&&w!=7){float gain=w==1?float(int(effectRandom(1,3))):w==2?float(int(effectRandom(2,4))):w==3?effectRandom(1,1.1f):w==4?effectRandom(7,9):w==8?effectRandom(2,2.3f):0;
+void Weapons::shot(int w,float strength){if(w==3){manualSpinCoast=false;spinDirection=1;}if(weapon!=w)switchWeapon(w);thirdIdleAge=-1;if(w!=0&&w!=7){float gain=w==1?float(int(effectRandom(1,3))):w==2?float(int(effectRandom(2,4))):w==3?effectRandom(1,1.1f):w==4?effectRandom(7,9):w==8?effectRandom(2,2.3f):0;
 gain*=smokeDuration;
 if(w==1||w==2)heatEvents.push_back({w,w==1?6:17,gain});
 else heat=std::min((w==4?35.f:w==8?105.f:525.f)*smokeDuration,heat+gain);
-if(w==3){int barrel=int(std::floor(spin/60));if(hotBarrels.size()<3)hotBarrels.push_back(barrel);else hotBarrels[0]=barrel;}}auxAction=0;auxAge=-1;manualReload=false;ssgCatchAge=-1;bfgIdle=false;if(w==6){charging=false;age=25;bfg();motion.set(pose);return;}age=0;power=std::clamp(strength,0.f,1.f);if(w!=3)pose={};frame='A';if(w==1){pose.pivotX=random(secondGrip?.35f:0,.5f);pose.pivotY=random(0,secondGrip?.3f:.4f);rotation=(pose.pivotX-.5f)*power;pistol();}else if(w==2){pose.pivotX=.5f;pose.pivotY=.5f;shotgun();}else if(w==3)chaingun();else if(w==4)rocket();else if(w==5){muzzle=-1.5f;plasma();}else if(w==8)superShotgun();else if(w==0)fist();else if(w==7){sawHold=10;chainsaw();}emitFireSmoke();motion.set(pose);}
-void Weapons::tick(int w){if(weapon!=w)switchWeapon(w);motion.beforeTick();handMotion.beforeTick();auxHandMotion.beforeTick();bumpMotion.beforeTick();catchBulletMotion.beforeTick();tickShells();if(sawHold>0)--sawHold;oldMuzzle=muzzle;oldSpin=spin;if(age>=0){++age;if(w==1)pistol();else if(w==2)shotgun();else if(w==3)chaingun();else if(w==4)rocket();else if(w==5)plasma();else if(w==6)bfg();else if(w==8)superShotgun();else if(w==0)fist();else if(w==7)chainsaw();}else if(w==7&&auxAction!=4)chainsaw();if(w==3){if(auxReady&&altHeld&&std::abs(spinSpeed)<10.f)--spinSpeed;if((age<0||age>4)&&!(auxReady&&altHeld))spinSpeed*=.85f;if(std::abs(spinSpeed)<.001f)spinSpeed=0;spin-=spinSpeed;gunFrame=std::abs(std::fmod(gunFrame+spinSpeed*.03f,4.f));frame='A'+int(gunFrame);}auxiliary();tickShotgunCatch();tickSmoke();if(movementActive)tickMovement();motion.set(pose,!(w==5&&(age==4||age==7||age==17||age==22)));}
+if(w==3){int barrel=int(std::floor(spin/60));if(hotBarrels.size()<3)hotBarrels.push_back(barrel);else hotBarrels[0]=barrel;}}if(auxAction!=7&&auxAction!=8){auxAction=0;auxAge=-1;gesture.reset();}reloadBuffer=0;manualReload=false;ssgCatchAge=-1;bfgIdle=false;if(w==6){charging=false;age=25;bfg();motion.set(pose);return;}age=0;power=std::clamp(strength,0.f,1.f);if(w!=3)pose={};frame='A';if(w==1){pose.pivotX=random(secondGrip?.35f:0,.5f);pose.pivotY=random(0,secondGrip?.3f:.4f);rotation=(pose.pivotX-.5f)*power;pistol();}else if(w==2){pose.pivotX=.5f;pose.pivotY=.5f;shotgun();}else if(w==3)chaingun();else if(w==4)rocket();else if(w==5){muzzle=-1.5f;plasma();}else if(w==8)superShotgun();else if(w==0)fist();else if(w==7){sawHold=10;chainsaw();}emitFireSmoke();motion.set(pose,w!=1&&w!=2);}
+void Weapons::tick(int w){if(weapon!=w)switchWeapon(w);
+    // The hand flick drives opposite to the motor. Latch its direction so
+    // releasing right-click coasts without suddenly reversing again.
+    if(w==3){
+        if(altHeld&&!oldAlt)spinDirection=1;
+        if(reloadHeld&&!oldReload&&!useHeld&&(auxAction==8||auxReady&&age<0))spinDirection=-1;
+    }
+if(w==3&&auxAction==8){gesture.input(reloadHeld,useHeld,rocketAmmo,age>=0);gesture.preStep(manualSpinCoast?.04:.15,altHeld,auxReady,age>=0);spinSpeed=gesture.speed();}motion.beforeTick();handMotion.beforeTick();auxHandMotion.beforeTick();bumpMotion.beforeTick();catchBulletMotion.beforeTick();tickShells();if(sawHold>0)--sawHold;oldMuzzle=muzzle;oldSpin=spin;if(age>=0){++age;if(w==1)pistol();else if(w==2)shotgun();else if(w==3)chaingun();else if(w==4)rocket();else if(w==5)plasma();else if(w==6)bfg();else if(w==8)superShotgun();else if(w==0)fist();else if(w==7)chainsaw();}else if(w==7&&auxAction!=4)chainsaw();if(w==3){if(auxReady&&altHeld&&auxAction!=8&&std::abs(spinSpeed)<30.f)spinSpeed=(spinSpeed>0?1.f:-1.f)*std::min(30.f,std::abs(spinSpeed)+2.f);if((age<0||age>4)&&!(auxReady&&altHeld)&&auxAction!=8)spinSpeed*=manualSpinCoast?.96f:.85f;if(std::abs(spinSpeed)<.05f&&auxAction!=8)manualSpinCoast=false;if(std::abs(spinSpeed)<.001f)spinSpeed=0;spin-=spinSpeed*spinDirection;gunFrame=std::abs(std::fmod(gunFrame+spinSpeed*spinDirection*.03f,4.f));frame='A'+int(gunFrame);}auxiliary();tickShotgunCatch();tickSmoke();if(movementActive)tickMovement();motion.set(pose,!((w==5&&(age==4||age==7||age==17||age==22))||(w==2&&age==1&&!manualReload)));}
 void Weapons::tickMovement(){
     movementMotion.beforeTick();idleMotion.beforeTick();idleHandMotion.beforeTick();
     static const float mults[]={-.6f,-.5f,.8f,.4f,.5f,.8f,.1f,.6f,1.f};
@@ -165,8 +173,14 @@ void Weapons::tickShotgunCatch(){
     shotgunCatchMotion.set(shotgunCatchHand);
 }
 void Weapons::pistol(){
+    // GunFire's B/-2 shot frame precedes the two BB recoil states. The flash
+    // starts here, not after the first recoil state has already moved the gun.
+    if(age==0){frame='B';pose.y=-2;return;}
+    --age;pistolRecoil();if(age>=0)++age;
+}
+void Weapons::pistolRecoil(){
     // GunFire with the package's default InstantFire, single right hand.
-    static const std::string frames="BBCFJGEDKBHHHHHHHAAAAAAAAAAAAAAA";
+    static const std::string frames="BBCFJGEDIBHHHHHHHAAAAAAAAAAAAAAA";
     if(age>=int(frames.size())){age=-1;frame=emptyPistol?'C':'A';pose={};return;}
     frame=frames[age];
     if(emptyPistol&&age>=3){
@@ -185,6 +199,13 @@ void Weapons::pistol(){
     else {pose.scaleX=1+(pose.scaleX-1)*.8f;pose.scaleY=1+(pose.scaleY-1)*.8f;pose.x*=.7f;pose.y*=.7f;pose.rotation*=.7f;}
 }
 void Weapons::shotgun(){
+    if(manualReload){shotgunRecoil();return;}
+    // Original GunFire holds its neutral shot frame for one tic, then applies
+    // recoil and the single sideways nudge to the independent flash overlay.
+    if(age==0){frame='A';pose.pivotX=pose.pivotY=.5f;shotgunFlashX=0;return;}
+    --age;shotgunRecoil();if(age>=0)++age;
+}
+void Weapons::shotgunRecoil(){
     // GunFire -> Pump -> Pumping, matching the source's one-tic frames.
     if(manualReload&&age>=24){
         frame='F';
@@ -202,7 +223,9 @@ void Weapons::shotgun(){
     }
     static const std::string frames="AAAAAAAAABCCEEFFFFHHHHGFFFFEEEECCAAAAAAA";
     if(age>=int(frames.size())){age=-1;frame='A';pose={};return;}frame=frames[age];
-    if(age==0){pose.pivotX=.5f+(random(0,1)<.5f?-.2f:.2f)*power;pose.pivotY=.3f+.3f*power;pose.scaleX=1.3f+.1f*power;pose.scaleY=1+(.3f+.1f*power)*1.5f;pose.x=-3+power;pose.y=14+2*power;pose.rotation=(pose.pivotX-.5f)*-pose.x;}
+    if(age==0){pose.pivotX=.5f+(random(0,1)<.5f?-.2f:.2f)*power;pose.pivotY=.3f+.3f*power;pose.scaleX=1.3f+.1f*power;pose.scaleY=1+(.3f+.1f*power)*1.5f;pose.x=-3+power;pose.y=14+2*power;pose.rotation=(pose.pivotX-.5f)*-pose.x;
+        shotgunFlashX=-(pose.pivotX-.65f)*(.3f+.1f*power)*80+pose.x;
+    }
     else if(age>=2&&age<=6){pose.scaleX-=std::min(.05f,std::max(0.f,pose.scaleX-1));pose.scaleY=age<5?pose.scaleY-std::min(.07f,std::max(0.f,pose.scaleY-1)):pose.scaleX;float f=age<5?.4f:.5f;pose.x*=f;pose.y*=f;pose.rotation*=f;}
     else if(age==7||age==8){pose.x=pose.y=pose.rotation=0;pose.scaleX=pose.scaleY=1;}
     else if(age==9){pump=random(-10,10);pose.pivotX=(pump+10)/20;pose.pivotY=1;pose.rotation+=pump*.1f;}
@@ -260,6 +283,7 @@ std::vector<Layer> Weapons::baseLayers(float f,bool bareHands)const{
         else if(age>=28&&age<46)result.push_back({std::string("SH12")+(age<41?'G':'H')+"0",handMotion.sample(f),false});
         if(displayAge>=23&&displayAge<42){auto barrels=transform;if(displayAge==41){barrels.x+=90;barrels.y+=130;}result.push_back({"SH12I0",barrels,false});}
         if(age>=0&&age<5)result.push_back({std::string("SH12")+"NOOON"[age]+"0",transform,true,1,true});
+        if(age>=0&&age<6){auto flash=transform;flash.pivotX=.5f;flash.pivotY=age<4?.5f:1.f;flash.scaleX*=age<4?1.f:age==4?.6f:.36f;flash.scaleY*=age<4?1.f:age==4?.6f:.36f;result.push_back({std::string("SH2F")+"ABBAAA"[age]+"0",flash,true,1,true});}
         return result;
     }
     if(weapon==3){
@@ -315,7 +339,29 @@ std::vector<Layer> Weapons::baseLayers(float f,bool bareHands)const{
         explosion.scaleX=explosion.scaleY=scale;
         result.insert(result.begin(),{std::string("MI1F")+(age==2?'C':age<5?'D':'E')+"0",explosion,true,.7f-.2f*std::max(0,age-6),true});
     }
-    if(age>=0&&age<(weapon==4?2:4)){const char*flash=weapon==1?"ABBC":weapon==2?"ABBA":"AB";result.push_back({std::string(weapon==1?"P1SF":weapon==2?"SH1F":"MI1F")+flash[age]+"0",transform,true,1,true});}return result;
+    if(age>=0&&age<(weapon==4?2:4)){
+        // GunLight is the positive overlay that follows the physical gun.
+        const char*flash=weapon==1?"ABBC":weapon==2?"CDDC":"AB";
+        auto light=transform;
+        if(weapon==1&&age==0)light.pivotX=light.pivotY=0;
+        if(weapon==2&&age==1){
+            // Source GunLight interpolates while the first GunFire recoil
+            // pose snaps. Keep their two psprite interpolation flags separate.
+            light=doomweapon::interpolate({},pose,f);
+            light.pivotX=pose.pivotX;light.pivotY=pose.pivotY;
+        }
+        result.push_back({std::string(weapon==1?"P1SF":weapon==2?"SH1F":"MI1F")+flash[age]+"0",light,true,1,true});
+    }
+    if(weapon==1||weapon==2){
+        auto flash=pistolShotgunFlash(weapon,age,f,shotgunFlashX);
+        if(flash.frame){
+            // Lay4 is negative: the barrel occludes the flash. It neither
+            // scales nor rotates with the recoil of the main weapon layer.
+            Layer layer{std::string(weapon==1?"P1SF":"SH1F")+flash.frame+"0",flash.transform,true,1,true};
+            layer.overlay=-1001;result.insert(result.begin(),layer);
+        }
+    }
+    return result;
 }
 void Weapons::plasma(){
     if(age<=3){plasmaFrame=plasmaFrame%7+1;frame='A'+plasmaFrame;pose.pivotX=.5f;pose.pivotY=1;pose.x=random(-1,1);pose.y=random(3,4);pose.scaleY=random(1,1.1f);pose.scaleX=pose.scaleY+random(-.05f,.05f);muzzle+=.8f;return;}
@@ -466,18 +512,27 @@ void Weapons::chainsaw(){
     else {frame='C'+age%4;pose.x*=.7f;pose.y*=.7f;pose.rotation*=.7f;pose.scaleX=1+(pose.scaleX-1)*.7f;pose.scaleY=1+(pose.scaleY-1)*.7f;if(std::abs(pose.y)<.1f){age=-1;pose={};}}
 }
 void Weapons::auxiliary(){
-    bool altPress=altHeld&&!oldAlt,reloadPress=reloadHeld&&!oldReload;
+    bool altPress=altHeld&&!oldAlt;
+    if(reloadHeld&&!oldReload){reloadBuffer=12;bufferedUse=useHeld;}
+    bool reloadPress=reloadBuffer>0;
+    if(reloadBuffer>0)--reloadBuffer;
+    if(weapon==3&&auxAction==8&&reloadHeld&&!oldReload&&!useHeld){gesture.queueTrick();reloadBuffer=0;}
+    if(weapon==4&&auxAction==7&&reloadHeld&&!oldReload&&!useHeld){
+        gesture.stopRocket();reloadBuffer=0;reloadPress=false;
+    }
     oldAlt=altHeld;oldReload=reloadHeld;
+    if(weapon==4&&reloadPress&&!bufferedUse&&auxAction==0){auxAction=7;auxAge=-1;reloadBuffer=0;}
     if(auxReady&&age<0&&auxAction==0){
+        if(reloadPress)reloadBuffer=0;
         if(weapon==0){if(reloadPress)secondFist=!secondFist;if(altPress){auxAction=3;auxAge=-1;fistEnd=-1;bumpMotion.reset();}}
         if(weapon==1){if(reloadPress&&gripAge<0){secondGrip=!secondGrip;gripAge=0;
             gripHand={};gripHand.pivotX=gripHand.pivotY=1;
             gripHand.x=secondGrip?-120:0;gripHand.y=secondGrip?70:10;
             gripHand.rotation=secondGrip?-50:-30;gripHand.scaleX=gripHand.scaleY=secondGrip?.85f:.95f;
             gripMotion.set(gripHand,false);soundEvents.push_back("WeapGlove2");}if(altPress){auxAction=2;auxAge=-1;}}
-        if(weapon==2&&(altPress||reloadPress)){manualReload=true;shotgunReturnWait=0;age=9;pose={};shotgun();}
-        if(weapon==8&&(altPress||reloadPress)){manualReload=true;ssgCatchAge=-1;age=10;pose={};superShotgun();}
-        if(weapon>=3&&weapon<=6&&reloadPress){auxAction=1;auxAge=-1;}
+        if(weapon==2&&(altHeld||reloadHeld)){manualReload=true;shotgunReturnWait=0;age=9;pose={};shotgun();}
+        if(weapon==8&&(altHeld||reloadHeld)){manualReload=true;ssgCatchAge=-1;age=10;pose={};superShotgun();}
+        if(weapon>=3&&weapon<=6&&(reloadPress||weapon==5&&reloadHeld||weapon==3&&reloadHeld)){auxAction=!bufferedUse&&weapon==4?7:!bufferedUse&&weapon==5?5:!bufferedUse&&weapon==6?6:!bufferedUse&&weapon==3?8:1;auxAge=-1;}
         if(weapon==7&&(altPress||reloadPress)){auxAction=4;auxAge=-1;}
         if(weapon==6&&altPress)bfgIdle=!bfgIdle;
     }
@@ -625,6 +680,18 @@ void Weapons::auxiliary(){
             }
         }
         bumpMotion.set(bumpHand);
+    }else if(auxAction==5||auxAction==6||auxAction==7||auxAction==8){
+        if(auxAge==0){gesture.start(weapon,[this](float a,float b){return random(a,b);},pose,rocketAmmo,sourceActorAge);if(weapon==3){
+            gesture.speed(spinSpeed);gesture.spinControl(30,2);
+            if(manualSpinCoast&&std::abs(spinSpeed)>4)gesture.chainTrick();
+            manualSpinCoast=true;
+        }}
+        if(weapon==3&&age>=0){gesture.speed(spinSpeed);gesture.body(pose);gesture.fire();}
+        if(weapon!=3||auxAge==0)gesture.input(reloadHeld,useHeld,rocketAmmo,age>=0);
+        if(auxAge>0)gesture.tick();
+        auto events=gesture.takeSounds();gestureSounds.insert(gestureSounds.end(),events.begin(),events.end());
+        if(weapon==3){spinSpeed=gesture.speed();if(age<0)pose=gesture.body();}
+        if(!gesture.active()){auxAction=0;if(weapon!=4&&weapon!=3){pose=gesture.body();muzzle=oldMuzzle=0;}}
     }else if(auxAction==4){
         // SawIdle + starter-cord pull, repeat while either fidget key is held.
         frame='C'+(auxAge/2)%4;pose.pivotX=.5f;pose.pivotY=.7f;
@@ -654,8 +721,10 @@ std::vector<Layer> Weapons::layers(float f,bool bareHands)const{
     if(weapon==0&&secondFist&&auxAction!=3&&age<0){auto other=t;result.push_back({std::string(bareHands?"PUN3":"PUN1")+"C0",other,false});}
     if(weapon==1&&auxAction!=2){
         if(gripAge>=0)result.insert(result.begin(),{secondGrip?"MRD1G0":"MRD1H0",gripMotion.sample(f),false});
-        else if(secondGrip){result.insert(result.begin(),{"P2SGB0",t,false});result.push_back({"P2SGA0",t,false});}
+        else if(secondGrip){result.insert(result.begin(),{"P1SGY0",t,false});result.push_back({"P1SGX0",t,false});}
     }
+    if(auxAction==5||auxAction==6)result=gesture.layers(f);
+    if(auxAction==7||auxAction==8){auto extra=gesture.layers(f);std::vector<Layer> sorted;for(auto&l:extra)if(l.overlay<0)sorted.push_back(l);sorted.insert(sorted.end(),result.begin(),result.end());for(auto&l:extra)if(l.overlay>=0)sorted.push_back(l);result=std::move(sorted);}
     if(weapon==6&&bfgIdle&&age<0)result.push_back({"BFGOA0",t,true,.35f,true});
     if(auxAction==1&&auxAge<(weapon==3?89:88)){
         Layer inspection={"MRD1G0",auxHandMotion.sample(f),false,1,false,false,true};

@@ -1,3 +1,6 @@
+#include "p_run_replay.h"
+#include "p_berserk.h"
+#include "p_corpse_gibs.h"
 extern "C" {
 #include "i_lan.h"
 }
@@ -9,7 +12,10 @@ extern "C" void M_StartControlPanel(void);
 /* The scene's public state, its lifecycle and the per-frame entry points
    (prepareFrame), plus the backend-independent I_Render3D calls. */
 #include "internal.h"
+#include "tuin_engine_logo.h"
+extern "C" int menu_brand_hires;
 #include "../video_player.h"
+#include "../replay_look.h"
 #include "video_wall.h"
 #include "picture_wall.h"
 #include "graffiti.h"
@@ -23,6 +29,7 @@ extern "C" void M_StartControlPanel(void);
 #include "director.h"
 #include "photo.h"
 #include "monster_scan.h"
+#include "romero_commentary.h"
 #include "../../assets/arcade/podium_png.h"
 extern "C" { int Arcade_PodiumRect(float*); extern int arcade_podium_hires; extern unsigned arcade_rank_pixels[SCREENWIDTH*SCREENHEIGHT]; }
 #include "../mod_soundbank.h"
@@ -41,10 +48,15 @@ extern int st_helmet_style;
 int I_Render3DPeekOrigin(mobj_t*,fixed_t*,fixed_t*,fixed_t*);
 #include "../audio/sound_options.h"
 #include "../../linuxdoom-1.10/p_local.h"
+#include "../../linuxdoom-1.10/p_tick.h"
 }
 #include "../settings_panel.h"
+#include "../rewind_state.h"
+extern "C" void I_SilenceRewindEffects(void);
 
 namespace doom3d {
+void rewindImpacts(),rewindBodies(),rewindFalls(),rewindRagdolls(),rewindRagdollsRestored();
+void rewindWounds(),rewindBlood(),rewindSplashes(),rewindGlass(),rewindShotLights(),rewindWeapon(),silenceRewindWeapon();
 GpuTextureRef arcadePodiumTexture;
 GpuTextureRef arcadeRankTexture;
 Profile profile;
@@ -72,12 +84,35 @@ static float oldEye[3], oldYaw;
 std::vector<std::array<float,2>> oldHeights;
 float renderFraction=1;
 uint64_t tickTime;
+GpuTextureRef engineBrandTexture;
+float engineBrandAspect=3.f;
+static void loadEngineBrand(){
+    if(engineBrandTexture)return;
+    SDL_Surface *png=SDL_LoadPNG_IO(SDL_IOFromConstMem(tuin_engine_logo_png,sizeof(tuin_engine_logo_png)),true);
+    SDL_Surface *rgba=png?SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32):nullptr;SDL_DestroySurface(png);
+    if(rgba){engineBrandAspect=float(rgba->w)/rgba->h;engineBrandTexture=gpuCreateTexture(GpuFormat::RGBA8,rgba->w,rgba->h,rgba->pixels,rgba->pitch);SDL_DestroySurface(rgba);}
+    menu_brand_hires=engineBrandTexture?1:0;
+}
 static uint64_t titleTime;
 static int frameCount;
 static float fps,frameMs,peakFrameMs;
 static uint64_t previousFrame;
 static float framePeak;
 static std::unordered_map<const mobj_t*, std::array<float,3>> oldThings;
+static void rewindState() {
+    REWIND_STATE(pitch);REWIND_STATE(flashlightOn);
+    // Discoveries are player knowledge, retained across maps and rewinds.
+    doomrewind::vector(lampDrop);
+    rewindWeapon();rewindImpacts();rewindBodies();rewindFalls();rewindRagdolls();
+    rewindWounds();rewindBlood();rewindSplashes();rewindGlass();rewindShotLights();
+}
+static void rewindRestored() {
+    /* No simulation tick, actor callbacks, map rebuild or light bake here. */
+    oldThings.clear();oldHeights.clear();tickTime=0;renderFraction=1;
+    controllerAimPitchActive=false;controllerAimPitchClock=0;
+    rewindRagdollsRestored();
+}
+
 void interpolatedPosition(const mobj_t &thing,float fraction,float &x,float &y,float &z) {
     x=units(thing.x);y=units(thing.y);z=units(thing.z);
     auto old=oldThings.find(&thing);
@@ -105,7 +140,7 @@ static void renderViewPlace(player_t &player) {
 // Keep the previous/current snapshots for the entire slowed world tick.
 static double worldInterpolation(uint64_t now){
     static uint64_t snapshot=0,last=0;static double progress=0;
-    double rate=wheelActive&&!netgame&&!demorecording&&!demoplayback&&!menuactive&&!paused?.05:1.0;
+    double rate=RunReplay_Playing()?1:P_WorldTimeScale();
     if(snapshot!=tickTime){snapshot=tickTime;progress=(now-tickTime)/(1e9/TICRATE)*rate;}
     else if(last&&now>=last)progress+=(now-last)/(1e9/TICRATE)*rate;
     last=now;return std::clamp(progress,0.0,1.0);
@@ -162,6 +197,24 @@ static void acceleratedView(player_t *player) {
 }
 extern "C" void I_SetSpatialSound(int,int,int);
 void applySettings() {
+    /* F4 changes may replace artwork or presentation caches held by history. */
+    P_RewindClear();
+    static int bloodStyleApplied=-1;
+    if(bloodStyleApplied!=settings.bloodStyle){bloodShutdown();bloodStyleApplied=settings.bloodStyle;}
+    p_rewind=settings.rewind;
+    p_bullettime=settings.bulletTime;
+    p_bullettime_speed=settings.bulletTimeSpeed;
+    if(!RunReplay_Playing())p_timedberserk=settings.timedBerserk;
+    if(!RunReplay_Playing())p_barrelcorpsegibs=settings.barrelCorpseGibs?3:0;
+    R_CorpseGib=settings.accelerated?retroCorpseGibbed:nullptr;
+    R_BloodGib=settings.accelerated&&settings.bloodStyle==1?+[](mobj_t *m){retroBloodGib(*m);}:nullptr;
+    if(!p_bullettime&&!RunReplay_Playing())P_BulletTimeSet(0);
+    R_RunReplayView=+[](float value,int light){pitch=tourpitch=value;flashlightOn=light!=0;controllerAimPitchActive=false;};
+    R_RunReplayLight=+[]()->int{return flashlightOn;};
+    R_RewindState=settings.accelerated?rewindState:nullptr;
+    R_RewindRestored=settings.accelerated?rewindRestored:nullptr;
+    R_RewindReady=settings.accelerated?+[]()->int{return levelSerial==r_levelserial&&!floors.empty();}:nullptr;
+    R_RewindSilence=+[]{I_SilenceRewindEffects();silenceRewindWeapon();};
     I_SetSpatialSound(settings.soundOutput,settings.roomTails,settings.farRooms);
     controlleraimassist=settings.controllerAimAssist!=0;
     fitGame(settings);
@@ -260,16 +313,19 @@ void sceneInit(SDL_Window *window) {
     if(paletteOption&&paletteOption+1<myargc)settings.palette=atoi(myargv[paletteOption+1])!=0;
 }
 void sceneShutdown() {
+    I_Render3DGuideShutdown();
     graffitiShutdown();
     pictureWallShutdown();
     videoPlayer::setWallHandler(nullptr);videoWallReset();
     roomPulseShutdown();skyLayersShutdown();skyLightShutdown();
     arcadePodiumTexture.reset();arcade_podium_hires=0;
-    arcadeRankTexture.reset();
+    P_RewindClear();R_RewindState=nullptr;R_RewindRestored=nullptr;R_RewindReady=nullptr;R_RewindSilence=nullptr;
+    arcadeRankTexture.reset();engineBrandTexture.reset();menu_brand_hires=0;
     for(auto &texture:keyHandTextures)texture.reset();keyHandVisible=keyWeaponDrop=0;
     toastyTexture.reset();toastyVisible=0;romeroTexture.reset();romeroAge=-1;
+    commentaryTexture.reset();commentaryVisible=false;
     stopRelight();
-    R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
+    R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
     lightBlockers.clear();flashes={};oldThings.clear();oldHeights.clear();
     vertexSections.clear();batches.clear();shadowBatches.clear();decalBatches.clear();effectBatches.clear();effectAddBatches.clear();mirrorBatches.clear();particleVertices.clear();
     mistVertices.clear();skyVertices.clear();shaftVertices.clear();heatVertices.clear();
@@ -353,7 +409,9 @@ static bool wornPlate(int key,int pic,bool flat) {
 }
 // Binds a batch texture with its next animation frame and crossfade amount.
 // The engine switches frames before leveltime++, so the phase uses leveltime-1.
+bool retroBloodBinding(int,SurfaceBinding&);
 SurfaceBinding surfaceBinding(int key) {
+    SurfaceBinding retro{};if(retroBloodBinding(key,retro))return retro;
     Image &image=images.at(key);
     const Image *next=&image;float blend=0;
     int pic=key>=0?key:-1-key-firstflat,nextPic=0;
@@ -426,6 +484,7 @@ FrameView prepareFrame(int w,int h) {
     const bool spikes=M_CheckParm((char*)"-profilespikes")!=0;
     uint64_t diag=spikes?SDL_GetTicksNS():0;double stages[6]={};
     auto stamp=[&](int n){if(spikes){auto now=SDL_GetTicksNS();stages[n]=(now-diag)/1e6;diag=now;}};
+    if(Menu_BrandOpen())loadEngineBrand();
     FrameView view={};Uniforms &camera=view.camera;
     uint64_t prepareStart=profileStart();
     static unsigned profileSerial;
@@ -523,7 +582,7 @@ FrameView prepareFrame(int w,int h) {
             fraction=worldInterpolation(SDL_GetTicksNS());
             if(std::hypot(camera.eye[0]-oldEye[0],camera.eye[1]-oldEye[1])<128) {
                 for(int i=0;i<3;++i)camera.eye[i]=oldEye[i]+(camera.eye[i]-oldEye[i])*fraction;
-                yaw=oldYaw+std::remainder(yaw-oldYaw,2*doomPi)*fraction;
+                if(!P_BulletTimeActive()||RunReplay_Playing())yaw=oldYaw+std::remainder(yaw-oldYaw,2*doomPi)*fraction;
             }
         }
         // A game with its own look (Heretic) sets the pitch, demos included;
@@ -533,6 +592,14 @@ FrameView prepareFrame(int w,int h) {
         if(controllerAimPitchActive)look=pitch;
         tourpitch=look;freeaim=(!netgame||lan_session)&&settings.look&&(!demoplayback||director_demo);
         if(controllerAimPitchActive)freeaim=(!netgame||lan_session);
+        // Ease the rendered replay view, after publishing the unfiltered aim.
+        // The native simulation and replay checksums still use the exact inputs.
+        static ReplayLook replayLook;
+        static float replayEye[3]={};
+        bool jump=std::hypot(camera.eye[0]-replayEye[0],camera.eye[1]-replayEye[1])>128||std::abs(camera.eye[2]-replayEye[2])>128;
+        for(int i=0;i<3;++i)replayEye[i]=camera.eye[i];
+        replayLook.update(yaw,look,SDL_GetTicksNS(),r_levelserial,settings.runReplaySmooth&&RunReplay_Playing()
+            &&!jump&&!paused&&!menuactive&&!r_photoactive&&!director_watch);
         camera.right[0]=sin(yaw);camera.right[1]=-cos(yaw);
         camera.forward[0]=cos(yaw)*cos(look);camera.forward[1]=sin(yaw)*cos(look);camera.forward[2]=sin(look);
         camera.up[0]=-cos(yaw)*sin(look);camera.up[1]=-sin(yaw)*sin(look);camera.up[2]=cos(look);
@@ -656,8 +723,26 @@ std::vector<unsigned> hudPixels(const unsigned *pixels) {
     std::vector<unsigned> modern(SCREENWIDTH*SCREENHEIGHT,0);
     if((r_photoactive||director_watch||director_demo&&demoplayback)&&!menuactive){if(!r_photoactive)std::fill(overlay.begin(),overlay.end(),0);}
     else modernHud(modern);
+    if(worldPending&&gamestate==GS_LEVEL&&!menuactive&&!pdaActive&&!automapactive&&!r_photoactive&&!director_watch&&P_TimedBerserkActive(&players[displayplayer])){
+        int ticks=-players[displayplayer].powers[pw_strength];
+        unsigned color=ticks<=5*TICRATE&&(leveltime/5)%2?0xc52c22:0xff6655;
+        float center=settings.fps?72.f:SCREENWIDTH/2.f;
+        auto label=drawDoomHudText(overlay,"BERSERK",int(center),3,color);
+        int fill=(std::clamp(ticks,0,TIMED_BERSERK_TICS)*36+TIMED_BERSERK_TICS-1)/TIMED_BERSERK_TICS;
+        int barY=std::min(SCREENHEIGHT-1,3+label[1]+2);
+        for(int x=0;x<36;++x)overlay[barY*SCREENWIDTH+int(center)-18+x]=x<fill?0xff000000u|color:0x80301515u;
+    }
+    if(P_RewindActive()&&worldPending&&!menuactive&&!pdaActive) {
+        char remaining[40];snprintf(remaining,sizeof(remaining),"%.1F SECONDS LEFT",P_RewindSeconds());
+        drawNotice(overlay,"REWIND",remaining,0x78d8ff,1.f,80,0,true);
+    }
+    if(RunReplay_Recording()&&worldPending&&!menuactive&&!pdaActive) {
+        char duration[48];snprintf(duration,sizeof duration,"%02d:%02d - F4 RUN REPLAYS",int(RunReplay_Seconds())/60,int(RunReplay_Seconds())%60);
+        drawNotice(overlay,"CLEAN RUN REC",duration,0x78d8ff,1.f,35,0,true);
+    }
     directorMarkers(overlay);
     monsterScanPanel(overlay);
+    commentaryDraw(overlay);
     if(!r_photoactive&&!(director_demo&&demoplayback)){
     keyNotice(overlay);
     keyHandNotice();
@@ -717,6 +802,7 @@ static int renderArg(const char *name,int fallback) {
     return at&&at+1<myargc?atoi(myargv[at+1]):fallback;
 }
 static int renderFramesTaken=0;
+int renderCheckFrame() {return renderFramesTaken;}
 bool renderCheckDue() {
     int after=renderArg("-rendertic",10)+renderFramesTaken*std::max(1,renderArg("-renderevery",1));
     bool due=M_CheckParm((char*)"-rendercheck")&&worldPending&&gametic>after;
@@ -725,7 +811,23 @@ bool renderCheckDue() {
     if(due&&M_CheckParm((char*)"-rendersettings")&&!I_Render3DSettingsOpen()) {I_Render3DSettingsMenu();return false;}
     return due;
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestRetroSplatPixels(const unsigned char *bgra,int width,int height,int stride){
+    if(!bgra)I_Error((char*)"Retro splat visual fixture did not produce pixels");
+    int black=0,red=0,total=0;
+    for(int y=height*60/100;y<height*80/100;++y)for(int x=width*4/100;x<width*35/100;++x){
+        const unsigned char *p=bgra+y*stride+x*4;int r=p[2],g=p[1],b=p[0];
+        black+=!r&&!g&&!b;red+=r>40&&r>3*g&&r>3*b;++total;
+    }
+    if(black>total/100||red<total/(getenv("DOOM_TEST_RETRO_SPLAT_LOOK")?50:4))I_Error((char*)"Retro splats regressed to black stripes or thin dark streaks: %d black / %d red / %d pixels",black,red,total);
+    printf("PASS Retro splat rendering: %d red pixels, %d black pixels; original projection and palette colouring\n",red,black);
+}
+
+#endif
 void saveScreenshot(const void *bgra,int width,int height,int stride) {
+#ifdef DOOM_TEST_DRIVER
+    if(getenv("DOOM_TEST_RETRO_SPLAT_VIEW"))I_TestRetroSplatPixels((const unsigned char*)bgra,width,height,stride);
+#endif
     const char *folder=SDL_getenv("TUIN_SCREENSHOTS");
     if(!folder||!*folder)folder="Screenshots";
     SDL_CreateDirectory(folder);
@@ -773,9 +875,10 @@ void updateTitle(int width,int height,const char *renderer) {
         fps=frameCount*1e9/(now-titleTime);frameMs=1000.f/std::max(fps,1.f);peakFrameMs=framePeak;framePeak=0;
         frameCount=0;titleTime=now;
         char rate[32]="";if(settings.fps)snprintf(rate,sizeof(rate)," · %.0f fps",fps);
-        char title[256];snprintf(title,sizeof(title),"%s · %s · %dx%d%s%s · F4: graphics · F7: screenshot · Esc: menu",
+        char title[256];snprintf(title,sizeof(title),"%s · %s · %dx%d%s%s%s · F4: graphics · F7: screenshot · Esc: menu",
             Game_Title(),settings.accelerated?renderer:"Classic",width,height,rate,
-            Game_HasEffect(GAME_EFFECT_FLASHLIGHT)?" · F: flashlight":"");
+            P_BulletTimeActive()&&!RunReplay_Playing()?" · BULLET TIME":"",
+            Game_HasEffect(GAME_EFFECT_FLASHLIGHT)?" · F: bullet time / hold: flashlight":" · F: bullet time");
         SDL_SetWindowTitle(gameWindow,title);
     }
 }
@@ -785,6 +888,7 @@ void updateTitle(int width,int height,const char *renderer) {
 // Backend-independent parts of the renderer interface.
 using namespace doom3d;
 void I_Render3DStartFrame(void) {
+    I_Render3DStartupGuide();
     uint64_t now=SDL_GetTicksNS();
     float dt=controllerAimPitchClock&&now>=controllerAimPitchClock?(float)(now-controllerAimPitchClock)/1e9f:0;
     controllerAimPitchClock=now;
@@ -797,6 +901,22 @@ void I_Render3DStartFrame(void) {
     worldPending=false;v_overlayactive=false;
 }
 #ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestControllerAltGestureBinding(int binding){
+    settings.fluidWeapons=1;readOption(settings,"controller_alt_gesture",binding);applySettings();
+    if(I_Render3DControllerBinding(8)!=binding)I_Error((char*)"Controller alternate gesture binding did not apply");
+}
+extern "C" void I_TestControllerGestureBinding(int binding){
+    Settings defaults;if(defaults.controllerGestureButton!=-1)I_Error((char*)"Default controller gesture is not LT");
+    settings.fluidWeapons=1;readOption(settings,"controller_gesture",binding);applySettings();
+    if(I_Render3DControllerBinding(7)!=binding)I_Error((char*)"Controller gesture binding did not apply");
+    FILE *file=tmpfile();if(!file)I_Error((char*)"Cannot test saved controller binding");
+    writeOptions(file,settings);rewind(file);Settings parsed;char key[64];double value;
+    while(fscanf(file,"%63s %lf",key,&value)==2)readOption(parsed,key,value);
+    fclose(file);finishReading(parsed);
+    if(parsed.controllerGestureButton!=binding)I_Error((char*)"Controller gesture preference did not round-trip");
+}
+extern "C" void I_TestRetroBloodOption(int style,int gibs){settings.blood=1;settings.bloodSpray=1;settings.bloodStyle=style;settings.barrelCorpseGibs=gibs;applySettings();}
+extern "C" void I_TestTimedBerserkOption(int value){settings.timedBerserk=value;applySettings();}
 extern "C" void I_TestBundledModSettings() {
     int weapons=settings.fluidWeapons,sounds=settings.fluidSounds,monsters=settings.fluidMonsters;
     int digSetting=settings.breakableWalls;
@@ -987,7 +1107,7 @@ void I_Render3DWheelStick(float x,float y) {
 int I_Render3DModernHUD(void) {return settings.accelerated&&settings.hudStyle!=0;}
 void I_Render3DFullscreenChanged(int enabled) {settings.fullscreen=enabled!=0;}
 void I_Render3DLook(float delta) {
-    if(!settings.look||!settings.accelerated||demoplayback)return;
+    if(!settings.look||!settings.accelerated||demoplayback||P_RewindActive()||RunReplay_Playing())return;
     if(settings.invertLook)delta=-delta;
     float gameLook;
     if(Game_LookPitch(&gameLook))Game_Look(-delta*0.002f);
@@ -995,6 +1115,7 @@ void I_Render3DLook(float delta) {
 }
 float I_Render3DControllerSensitivity(void) {return settings.controllerSensitivity/100.0f;}
 void I_Render3DControllerAimPitch(float value,int active) {
+    if(RunReplay_Playing())return;
     if(active){controllerAimPitch=std::clamp(value,-1.2f,1.2f);controllerAimPitchActive=true;}
     else controllerAimPitchActive=false;
 }
@@ -1007,10 +1128,12 @@ int I_Render3DControllerBinding(int action) {
         case 4:return settings.controllerPdaButton;
         case 5:return settings.controllerMapButton;
         case 6:return settings.controllerFlashlightButton;
+        case 7:return settings.fluidWeapons?settings.controllerGestureButton:-2;
+        case 8:return settings.fluidWeapons?settings.controllerAltGestureButton:-2;
         default:return -1;
     }
 }
-void I_Render3DToggleFlashlight(void) {if(settings.accelerated&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT))flashlightOn=!flashlightOn;}
+void I_Render3DToggleFlashlight(void) {if(!RunReplay_Playing()&&settings.accelerated&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT))flashlightOn=!flashlightOn;}
 void I_Render3DScreenshot(void) {photoSavedAt=0;r_photoNoticeUntil=0;screenshotPending=true;}
 const I_Render3DFrameProfile *I_Render3DLastFrame(void) {return &profile.frame;}
 void I_Render3DProfileTeleported(void) {surfaceSelection.clear();surfaceLightTime=0;}

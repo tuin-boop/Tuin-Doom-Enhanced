@@ -74,6 +74,8 @@ struct Settings {
     int controllerFireButton=-1; // -1 uses the right trigger axis.
     int controllerUseButton=0,controllerRunButton=1,controllerWheelButton=3;
     int controllerPdaButton=4,controllerMapButton=2,controllerFlashlightButton=7;
+    int controllerAltGestureButton=9; // SDL left shoulder (LB), -2 disabled.
+    int controllerGestureButton=-1; // -1 left trigger, -2 disabled; otherwise SDL button.
     int invertLook=0; // Mouse look: moving the mouse forward tilts the view down.
     int classicAim=0; // With mouse look: bullets autoaim at a monster in front as in DOOM, following the view only with none.
     int quickConfirm=1; // Quicksave and quickload ask before overwriting or loading.
@@ -115,6 +117,7 @@ struct Settings {
     int deaths=0; // Deaths: 0 the game's frames, 1 varied, 2 procedural falls, 3 ragdolls, 4 ragdolls Hollywood (flying, punch, spins).
     int hitReactions=1; // Hit reactions: death reactions and hit flinches.
     int bloodLevel=2; // Blood: 0 off, 1 splats and pools, 2 full (spray, shine).
+    int bloodStyle=0,barrelCorpseGibs=0; // 0 native, 1 Doom Retro; optional barrel corpse reaction.
     int blood=1; // Splats on floors and walls from hitscan hits; pools under corpses.
     int bloodSpray=1; // With blood: hits and kills throw drops that land as splats; wounds drip, sliding bodies smear, bodies thrown into walls splash them.
     int bloodShine=1; // Fresh blood glints under dynamic lights, then dries matte.
@@ -175,6 +178,10 @@ struct Settings {
     int throughWalls=0;
     int breachDoors=0;
     int keyArena=0,arenaRadius=512,monsterRecovery=1,boostChaingun=0;
+    int rewind=1,bulletTime=1,startupGuide=1,romeroCommentary=1;
+    int runReplaySmooth=1;
+    float bulletTimeSpeed=30;
+    int timedBerserk=0;
     int doorBlowout=0;
     int keyDoorShield=1,switchDoorShield=1;
     int wallDamage=250;

@@ -507,6 +507,7 @@ struct MirrorView { float eye[2],right[2]; };
 static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,const Flash *beam,std::vector<Caster> &casters,
                      const MirrorView *mirror,const ThingLighting &lit) {
     bool self=thing==players[displayplayer].mo&&!director_view_active;
+    if(thing->type==MT_BLOOD&&settings.bloodStyle==1&&settings.blood&&settings.bloodSpray)return;
     if((self&&!mirror)||thing->sprite<0||thing->sprite>=numsprites) return;
     if(customGunPuff(thing)||liquidProjectileHidden(thing))return;
     DeathView death={thing->sprite,thing->frame,thing->angle,false,1,0,{}};

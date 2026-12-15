@@ -99,3 +99,9 @@ void P_FluidTick(mobj_t *actor){
     entry->x=actor->x;entry->y=actor->y;entry->z=actor->z;
 }
 
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_FluidRewindState(void) {
+ REWIND_STATE(walks);REWIND_STATE(stepping);REWIND_STATE(divisor);
+}

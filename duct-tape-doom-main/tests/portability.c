@@ -173,6 +173,21 @@ static int allocator(void)
     Z_ChangeTag2(owner, PU_CACHE);
     Z_Free(owner);
     CHECK(owner == NULL);
+    /* A cached/removed level block must keep its address until history lets go. */
+    byte *payload=Z_Malloc(32,PU_LEVEL,&owner);memset(payload,0x5a,32);
+    Z_RewindRetain(payload);Z_RewindRetain(payload);
+    Z_ChangeTag2(payload,PU_CACHE);
+    memblock_t *header=(memblock_t*)(payload-sizeof(memblock_t));
+    CHECK(header->tag<PU_PURGELEVEL);
+    Z_Free(payload);CHECK(owner==NULL&&Z_RewindRetiredBytes()>0);
+    Z_RewindRelease(payload);CHECK(Z_RewindRetiredBytes()>0);
+    Z_RewindRestore(payload,PU_LEVEL,&owner);
+    CHECK(owner==payload&&payload[31]==0x5a&&Z_RewindRetiredBytes()==0);
+    Z_RewindRelease(payload);Z_Free(payload);CHECK(owner==NULL);
+    payload=Z_Malloc(32,PU_LEVEL,&owner);Z_RewindRetain(payload);
+    Z_ChangeTag2(payload,PU_CACHE);Z_RewindRelease(payload);
+    header=(memblock_t*)(payload-sizeof(memblock_t));CHECK(header->tag==PU_CACHE);
+    Z_Free(payload);CHECK(owner==NULL&&Z_FreeMemory()==before);
     Z_CheckHeap();
     return 0;
 }

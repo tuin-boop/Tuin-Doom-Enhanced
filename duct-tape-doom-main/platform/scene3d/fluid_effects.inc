@@ -16,12 +16,23 @@ static std::vector<FluidBurst> fluidBursts;
 static std::vector<FluidMark> fluidMarks;
 static unsigned fluidSerial;
 static std::vector<FluidParticle> indoorSmoke;
+static byte fluidMaskCoverage(int mask,int index){
+    const auto &m=fluidMasks[mask];
+    if(mask!=14)return m.alpha[index];
+    // Round the grainy rocket fire's cross-section, retaining its original
+    // bright centre and stipple. Feather only the rim; smoke/fume masks,
+    // including the square mask reused by muzzle fumes, remain untouched.
+    float x=((index%m.w)+.5f)*2/m.w-1,y=((index/m.w)+.5f)*2/m.h-1;
+    float edge=std::clamp((1-std::hypot(x,y))/.25f,0.f,1.f);
+    edge=edge*edge*(3-2*edge);
+    return byte(std::lround(m.alpha[index]*edge));
+}
 static int fluidImage(int mask) {
     // Private image keys cannot collide with WAD lumps or wall textures.
     int lump=100000000+mask,key=-1-lump;
     if(!images.count(key)) {
         const auto &m=fluidMasks[mask];std::vector<byte> data(m.w*m.h*2);
-        for(int i=0;i<m.w*m.h;++i){data[i*2]=0;data[i*2+1]=m.alpha[i];}
+        for(int i=0;i<m.w*m.h;++i){data[i*2]=0;data[i*2+1]=fluidMaskCoverage(mask,i);}
         images.emplace(key,upload(m.w,m.h,data.data()));
     }
     return lump;
@@ -324,6 +335,12 @@ void fluidProjectileFlight(const mobj_t &mo) {
     float x=units(mo.x),y=units(mo.y),z=units(mo.z),vx=units(mo.momx),vy=units(mo.momy),vz=units(mo.momz);
     float len=std::sqrt(vx*vx+vy*vy+vz*vz);if(len<.01f)return;
     if(type==MT_ROCKET) {
+        // Anchor the entire effect at the exhaust, behind the sprite body.
+        // Keep the offset along the full flight vector for pitched rockets;
+        // the missile itself, particle velocities and source timing stay intact.
+        constexpr float exhaustSetback=22.f;
+        constexpr float exhaustLowering=4.f;
+        x-=vx/len*exhaustSetback;y-=vy/len*exhaustSetback;z-=vz/len*exhaustSetback+exhaustLowering;
         // Original default flags disable flight smoke, but enable impact smoke.
         int mask=settings.fluidRocketFire?14:15;
         originalRocketParticle(x-vx/len*9,y-vy/len*9,z+5-vz/len*9,mask,false,{190/255.f,40/255.f,0},2,float(rocketRandom(24,35)),vx,vy,vz,0,.7f);
@@ -455,7 +472,10 @@ static void drawFluidEffects(const Uniforms &camera) {
     std::sort(sorted.begin(),sorted.end(),[&](auto a,auto b){return depth(a)>depth(b);});
     for(auto ptr:sorted){const auto &p=*ptr;if(depth(ptr)<1)continue;int lump=fluidImage(p.mask);const auto &im=fluidMasks[p.mask];
         float f=renderFraction-1,x=p.x+p.vx*f,y=p.y+p.vy*f,z=p.z+p.vz*f,h=std::max(.1f,p.size+p.growth*f)*p.halfSize,alpha=p.alpha*(p.fadeTics<0?1:std::clamp(1-(p.age+f)/(p.fadeTics>0?p.fadeTics:p.life),0.f,1.f));
-        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,(p.mask==14||p.fullBright)?4096u:0u};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
+        // Effects are billboards. Without MODE_SPRITE, the stippled-fire bit
+        // (4096) aliases MODE_SCENERY_RETURN in world.vert: depth is moved to
+        // the sky curtain and the fire tint is zeroed, producing a black square.
+        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|((p.mask==14||p.fullBright)?4096u:0u)};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
         auto &out=p.add?effectAddBatches[lump]:effectBatches[lump];quad(out,v(-h,h,0,0),v(h,h,im.w,0),v(h,-h,im.w,im.h),v(-h,-h,0,im.h));
     }
 }

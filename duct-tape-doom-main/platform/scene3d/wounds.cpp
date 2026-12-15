@@ -357,3 +357,12 @@ void woundedQuads(std::vector<Vertex> &out,const Vertex &base,const Image &image
     flush(h);
 }
 } // namespace doom3d
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindWounds() {
+ size_t size=0;for(auto &p:wounds){size+=128;for(auto &w:p.second)size+=sizeof(Wound)+w.frames.size()*64;}
+ doomrewind::object(wounds,size);
+ if(P_RewindRestoring())surfaces.clear();
+}
+}

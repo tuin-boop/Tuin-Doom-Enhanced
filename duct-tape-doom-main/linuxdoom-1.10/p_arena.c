@@ -1,3 +1,4 @@
+#include "p_run_replay.h"
 #include <math.h>
 #include <string.h>
 #include <stddef.h>
@@ -66,7 +67,7 @@ void P_ArenaMoveResult(mobj_t *m,int moved){
  int i;
  if(!p_monsterrecovery||netgame||demoplayback||demorecording||arcade_active||serial!=r_levelserial||!(m->flags&MF_COUNTKILL)||m->health<=0)return;
  /* Direct-mapped runtime cache keeps chase overhead constant on big maps. */
- i=((uintptr_t)m>>4)%1024;
+ i=RunReplay_ActorSlot(m,1024);
  if(recovery[i].actor!=m){memset(&recovery[i],0,sizeof(recovery[i]));}
  if(!recovery[i].actor){recovery[i].actor=m;recovery[i].x=m->x;recovery[i].y=m->y;recovery[i].since=leveltime;}
  if(P_AproxDistance(m->x-recovery[i].x,m->y-recovery[i].y)>8*FRACUNIT||leveltime-recovery[i].lastFail>2*TICRATE){
@@ -77,7 +78,7 @@ void P_ArenaMoveResult(mobj_t *m,int moved){
 static void recoverMonster(mobj_t *m,player_t *p){
  int i,n;
  static const int dx[8]={1,1,0,-1,-1,-1,0,1},dy[8]={0,1,1,1,0,-1,-1,-1};
- i=((uintptr_t)m>>4)%1024;
+ i=RunReplay_ActorSlot(m,1024);
  if(recovery[i].actor!=m||m->health<=0)return;
  if(leveltime-recovery[i].lastFail>2*TICRATE||P_AproxDistance(m->x-recovery[i].x,m->y-recovery[i].y)>8*FRACUNIT){
   recovery[i].since=leveltime;recovery[i].x=m->x;recovery[i].y=m->y;return;
@@ -121,7 +122,7 @@ static void recoverMonster(mobj_t *m,player_t *p){
  }
 }
 void P_ArenaForgetMonster(mobj_t *m){
- int i=((uintptr_t)m>>4)%1024;if(recovery[i].actor==m)memset(&recovery[i],0,sizeof(recovery[i]));
+ int i=RunReplay_ActorSlot(m,1024);if(recovery[i].actor==m)memset(&recovery[i],0,sizeof(recovery[i]));
 }
 static void recoverTick(player_t *p){
  if(!p_monsterrecovery){memset(recovery,0,sizeof(recovery));return;}
@@ -222,4 +223,10 @@ int P_ArenaLoad(const unsigned char *data,int length){
  }else return 0;
  if(arena.elapsed<0||arena.elapsed>120*TICRATE||arena.count<0||arena.count>ROUTE||arena.cursor<0||arena.cursor>=ROUTE||arena.wanted<0||arena.wanted>25||arena.spawned<0||arena.spawned>arena.wanted||arena.wave<0||arena.wave>3||arena.waveEnd>arena.wanted||arena.waveEnd<arena.spawned||arena.active<0||arena.active>2||(arena.active&&(arena.radius<256*FRACUNIT||arena.radius>1536*FRACUNIT))){memset(&arena,0,sizeof(arena));return size;}
  serial=r_levelserial;return size;
+}
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_ArenaRewindState(void) {
+ REWIND_STATE(arena);REWIND_STATE(recovery);REWIND_STATE(serial);
 }

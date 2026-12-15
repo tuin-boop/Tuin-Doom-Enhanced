@@ -9,10 +9,11 @@ extern "C" float I_PhotoFlash(void);
 #include "../scene3d/video_wall.h"
 #include "../scene3d/picture_wall.h"
 #include "../scene3d/graffiti.h"
+#include "../scene3d/romero_portrait.h"
 extern "C" int Arcade_PodiumRect(float*);
 extern "C" int Arcade_MenuOpen(void);
 extern "C" int director_view_active;
-namespace doom3d {extern GpuTextureRef arcadeRankTexture,scanPanelTexture;extern bool scanPanelVisible;extern float scanPopupAlpha,scanPopupSlide;}
+namespace doom3d {extern GpuTextureRef arcadeRankTexture,scanPanelTexture,engineBrandTexture;extern float engineBrandAspect;extern bool scanPanelVisible;extern float scanPopupAlpha,scanPopupSlide;}
 
 namespace gpu3d {
 // The in-game settings panel: a quad over the whole drawable whose texture
@@ -27,6 +28,7 @@ static std::vector<Vertex> picturePreviewQuad;
 static int videoWidth=0,videoHeight=0;
 static uint64_t videoSerial=0;
 static std::vector<Vertex> toastyQuad,romeroQuad,arcadePodiumQuad;
+static std::vector<Vertex> commentaryQuad,engineBrandQuad;
 static std::vector<Vertex> arcadeRankQuad,scanQuad,pdaCursorQuad,scanPanelQuad;
 static SDL_GPUTexture *scanColor=nullptr,*scanDepth=nullptr;
 static float settingsOrigin[2]={},settingsScale=1;
@@ -61,10 +63,20 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
         SDL_GPUTextureSamplerBinding portrait={gpu(romeroTexture),linearClamp};
         SDL_BindGPUFragmentSamplers(pass,0,&portrait,1);drawVertices(pass,romeroQuad);
     }
+    if(!commentaryQuad.empty()&&commentaryTexture){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding portrait={gpu(commentaryTexture),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&portrait,1);drawVertices(pass,commentaryQuad);
+    }
     if(!arcadePodiumQuad.empty()&&arcadePodiumTexture){
         SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
         SDL_GPUTextureSamplerBinding art={gpu(arcadePodiumTexture),linearClamp};
         SDL_BindGPUFragmentSamplers(pass,0,&art,1);drawVertices(pass,arcadePodiumQuad);
+    }
+    if(!engineBrandQuad.empty()&&engineBrandTexture){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding logo={gpu(engineBrandTexture),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&logo,1);drawVertices(pass,engineBrandQuad);
     }
     if(!arcadeRankQuad.empty()&&arcadeRankTexture){
         SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
@@ -646,6 +658,20 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         for(auto &b:scanSprites)transient.push_back(&b.second);
     }
     pdaCursorQuad.clear();if(pdaActive&&pdaCursorTexture){float x=(view.uiX+(pdaCursor[0]-3)*view.uiWidth/320)/width,y=(view.uiY+(pdaCursor[1]-1)*view.uiHeight/200)/height;screenQuad(pdaCursorQuad,x*2-1,1-y*2,10.f*view.uiWidth/320/width*2,10.f*view.uiHeight/200/height*2,0,0,1,1);transient.push_back(&pdaCursorQuad);}
+    engineBrandQuad.clear();
+    if(Menu_BrandOpen()&&engineBrandTexture){
+        // Fit the compact mark in the upper-right menu signature area.
+        // Rotate in physical pixels so its aspect and tilt survive widescreen.
+        float cx=view.uiX+246.f*view.uiWidth/320,cy=view.uiY+30.f*view.uiHeight/200;
+        float w=136.f*view.uiWidth/320,h=w/engineBrandAspect,angle=-6.f*3.14159265f/180;
+        auto vertex=[&](float x,float y,float u,float v){
+            float px=cx+std::cos(angle)*x-std::sin(angle)*y,py=cy+std::sin(angle)*x+std::cos(angle)*y;
+            return Vertex{2*px/width-1,1-2*py/height,0,u,v,1,MODE_SCREEN};
+        };
+        Vertex a=vertex(-w/2,-h/2,0,0),b=vertex(w/2,-h/2,1,0),c=vertex(w/2,h/2,1,1),d=vertex(-w/2,h/2,0,1);
+        engineBrandQuad.insert(engineBrandQuad.end(),{a,b,c,a,c,d});
+        transient.push_back(&engineBrandQuad);
+    }
     arcadeRankQuad.clear();
     if((Arcade_MenuOpen()||Menu_BrandOpen())&&arcadeRankTexture){
         // Composite after palette/post-processing so purple stays purple.
@@ -665,6 +691,17 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         x+=(bw-aw)*.5f/drawableWidth;y+=(bh-ah)*.5f/drawableHeight;
         screenQuad(arcadePodiumQuad,x*2-1,1-y*2,aw*2/drawableWidth,ah*2/drawableHeight,0,0,1,1);
         transient.push_back(&arcadePodiumQuad);
+    }
+    commentaryQuad.clear();
+    if(commentaryVisible&&commentaryTexture){
+        // Fit the unmodified PNG in physical pixels: no 320x200 resampling or
+        // Doom pixel-aspect stretch. Nearest sampling preserves the pixel art.
+        float x=(view.uiX+9*view.uiWidth/320)/width,y=(view.uiY+24*view.uiHeight/200)/height;
+        float bw=28*view.uiWidth/320/width*drawableWidth,bh=28*view.uiHeight/200/height*drawableHeight;
+        float pw=std::min(bw,bh*commentaryAspect),ph=pw/commentaryAspect;
+        x+=(bw-pw)*.5f/drawableWidth;y+=(bh-ph)*.5f/drawableHeight;
+        screenQuad(commentaryQuad,x*2-1,1-y*2,pw*2/drawableWidth,ph*2/drawableHeight,0,0,1,1);
+        transient.push_back(&commentaryQuad);
     }
     romeroQuad.clear();
     if(romeroAge>=0 && romeroTexture){

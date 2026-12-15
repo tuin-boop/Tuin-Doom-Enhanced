@@ -476,6 +476,66 @@ void impactsShutdown() {resetEnvironment();fluidParticles.clear();fluidBursts.cl
 
 #ifdef DOOM_TEST_DRIVER
 #include "../settings_panel.h"
+extern "C" void I_TestRocketFireView(int style){
+    using namespace doom3d;
+    settings.fluidWeapons=1;settings.fluidRocketFire=style;
+    const auto &mask=fluidMasks[14];bool feathered=false;
+    for(int y=0;y<mask.h;++y)for(int x=0;x<mask.w;++x){
+        int i=y*mask.w+x;byte alpha=fluidMaskCoverage(14,i);
+        float nx=(x+.5f)*2/mask.w-1,ny=(y+.5f)*2/mask.h-1;
+        if(nx*nx+ny*ny>=1&&alpha)I_Error((char*)"Rounded rocket fire retained square corners");
+        if(nx*nx+ny*ny<.5f&&alpha!=mask.alpha[i])I_Error((char*)"Rounded rocket fire lost its bright centre");
+        feathered|=alpha>0&&alpha<mask.alpha[i];
+        if(fluidMaskCoverage(18,i)!=fluidMasks[18].alpha[i])I_Error((char*)"Rounding rocket fire changed square muzzle fumes");
+    }
+    if(!feathered)I_Error((char*)"Rounded rocket fire has no soft rim");
+    resetFluidEffects();fluidParticles.clear();rubbleParticles.clear();indoorSmoke.clear();
+    const mobj_t &p=*players[displayplayer].mo;
+    float a=p.angle*(2.0*doomPi/4294967296.0),fx=std::cos(a),fy=std::sin(a);
+    float x=units(p.x)+fx*96,y=units(p.y)+fy*96,z=units(players[displayplayer].viewz);
+    originalRocketParticle(x,y,z,style?14:15,false,{190/255.f,40/255.f,0},2,35,0,0,0,0,.7f);
+    Uniforms camera{};camera.eye[0]=units(p.x);camera.eye[1]=units(p.y);camera.eye[2]=z;
+    camera.forward[0]=fx;camera.forward[1]=fy;camera.right[0]=fy;camera.right[1]=-fx;camera.up[2]=1;
+    drawFluidEffects(camera);
+    size_t vertices=0;
+    for(const auto &batch:effectBatches)for(const auto &v:batch.second){
+        ++vertices;if(!(v.mode&MODE_SPRITE))I_Error((char*)"Rocket fire was interpreted as decorative scenery");
+        if(v.red<.7f||v.green<.1f)I_Error((char*)"Rocket fire lost its warm tint");
+    }
+    if(vertices!=6)I_Error((char*)"Rocket fire fixture missing its billboard");
+    mobj_t angled=p;angled.type=MT_ROCKET;angled.info=&mobjinfo[MT_ROCKET];angled.target=players[displayplayer].mo;angled.flags=MF_MISSILE;
+    for(int vertical:{-8,8}){
+        angled.momx=20*FRACUNIT;angled.momy=0;angled.momz=vertical*FRACUNIT;
+        size_t first=fluidParticles.size();fluidProjectileFlight(angled);const auto &flare=fluidParticles[first];
+        float length=std::sqrt(20.f*20+float(vertical*vertical));
+        if(std::abs(flare.x-(units(angled.x)-31*20/length))>.001f||
+           std::abs(flare.z-(units(angled.z)+1-31*vertical/length))>.001f)
+            I_Error((char*)"Rocket exhaust setback did not follow upward/downward flight");
+    }
+    fluidParticles.clear();
+    mobj_t rocket=p;rocket.type=MT_ROCKET;rocket.info=&mobjinfo[MT_ROCKET];rocket.target=players[displayplayer].mo;rocket.flags=MF_MISSILE;
+    bool rear=std::getenv("DOOM_TEST_ROCKET_FIRE_REAR")!=nullptr;
+    float flightX=rear?fx:fy,flightY=rear?fy:-fx;
+    rocket.momx=fixed_t(flightX*20*FRACUNIT);rocket.momy=fixed_t(flightY*20*FRACUNIT);rocket.momz=0;
+    for(int tick=0;tick<5;++tick){
+        if(tick)tickFluidEffects();float side=-40+tick*20.f;
+        rocket.x=fixed_t((x+flightX*side)*FRACUNIT);rocket.y=fixed_t((y+flightY*side)*FRACUNIT);rocket.z=fixed_t((z-5)*FRACUNIT);
+        size_t first=fluidParticles.size();fluidProjectileFlight(rocket);
+        for(size_t n=first;n<fluidParticles.size();++n){
+            const auto &particle=fluidParticles[n];
+            float behind=(units(rocket.x)-particle.x)*flightX+(units(rocket.y)-particle.y)*flightY;
+            if(behind<21.99f)I_Error((char*)"Rocket fire overlaps the projectile body instead of its exhaust");
+            if(std::abs(particle.z-(units(rocket.z)+1))>.001f)I_Error((char*)"Rocket plume was not lowered to the exhaust centre");
+        }
+    }
+    drawFluidEffects(camera);
+    size_t trailVertices=0;
+    for(const auto *groups:{&effectBatches,&effectAddBatches})for(const auto &batch:*groups)for(const auto &v:batch.second){
+        ++trailVertices;if(!(v.mode&MODE_SPRITE)||v.red<.7f)I_Error((char*)"Moving rocket trail lost sprite mode or fire colour");
+    }
+    if(trailVertices<60)I_Error((char*)"Moving rocket trail missing fading fire particles");
+    printf("PASS rocket fire billboard: style %d, sprite mode prevents scenery flag collision, five-tick fading trail\n",style);
+}
 extern "C" void I_TestImpactOptions() {
     using namespace doom3d;
     // A solid boundary must reflect debris; an open doorway must admit it.
@@ -516,6 +576,11 @@ extern "C" void I_TestImpactOptions() {
             // Soft glow sparks share mask 12; the flare and four trail particles come first.
             if(fire<5||fire>6)I_Error("Rocket flare/trail style missing");
             if(missile.z!=missile.floorz||missile.momz!=8*FRACUNIT)I_Error("Rocket fire style changed projectile height or velocity");
+            const auto &flare=fluidParticles[count];
+            float length=std::sqrt(20.f*20+8.f*8);
+            if(std::abs(flare.x-(units(missile.x)-31*20/length))>.001f||
+               std::abs(flare.z-(units(missile.z)+1-31*8/length))>.001f)
+                I_Error("Rocket exhaust setback did not follow its pitched flight direction");
             const auto &trail=fluidParticles[count+1];
             for(size_t i=count+1;i<count+5;++i){const auto &p=fluidParticles[i];
                 if(p.life!=5||p.size!=25||p.growth!=-5||p.color!=trail.color)I_Error("Rocket differs from original Fluid trail timing/color");}
@@ -719,3 +784,15 @@ extern "C" void I_TestImpactOptions() {
 }
 
 #endif
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindImpacts() {
+ doomrewind::vector(wallDecals);doomrewind::vector(flatDecals);doomrewind::vector(debris);doomrewind::vector(scorches);
+ doomrewind::vector(doorPanels);doomrewind::vector(doorShields);
+ doomrewind::object(detachedDoorEdges,detachedDoorEdges.size()*48);REWIND_STATE(doorSupportTic);REWIND_STATE(impactRandom);
+ doomrewind::vector(impactParticles);doomrewind::vector(gunPuffs);
+ doomrewind::vector(fluidParticles);doomrewind::vector(rubbleParticles);doomrewind::vector(fluidBursts);
+ doomrewind::vector(fluidMarks);doomrewind::vector(indoorSmoke);
+}
+}

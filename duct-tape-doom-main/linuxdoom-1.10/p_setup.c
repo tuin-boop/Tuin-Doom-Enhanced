@@ -44,6 +44,8 @@ rcsid[] = "$Id: p_setup.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_tick.h"
+#include "p_rewind.h"
 #include "p_digwall.h"
 #include "p_fluid.h"
 
@@ -822,6 +824,9 @@ P_SetupLevel
     char	lumpname[9];
     int		lumpnum;
 	
+    /* Each new or loaded level starts at normal speed. */
+    P_RewindClear();
+    P_BulletTimeReset();
     P_FluidReset(); P_GlobalDigReset(); ++r_levelserial;
     totalkills = totalitems = totalsecret = wminfo.maxfrags = 0;
     wminfo.partime = 180;

@@ -1,3 +1,4 @@
+#include "p_run_replay.h"
 #include "m_arcade.h"
 /* Bounded, opt-in species tactics. All actual movement goes through P_Move. */
 int p_advancedtactics;
@@ -7,11 +8,11 @@ boolean P_TacticsEnabled(void){return !arcade_active&&p_advancedtactics&&!demopl
 void P_SetAdvancedTactics(int enabled){if(enabled!=p_advancedtactics){memset(tactics,0,sizeof(tactics));tacticsBudget=-1;}p_advancedtactics=enabled;}
 static tactic_t *P_TacticData(mobj_t *actor){
     if(tacticsSerial!=r_levelserial){memset(tactics,0,sizeof(tactics));tacticsSerial=r_levelserial;tacticsBudget=-1;}
-    tactic_t *t=&tactics[((uintptr_t)actor>>4)%1024];
-    if(t->actor!=actor){memset(t,0,sizeof(*t));t->actor=actor;t->side=(((uintptr_t)actor>>5)&1)?1:-1;t->seen=-1000;}
+    tactic_t *t=&tactics[RunReplay_ActorSlot(actor,1024)];
+    if(t->actor!=actor){memset(t,0,sizeof(*t));t->actor=actor;t->side=((RunReplay_ActorSlot(actor,1024)>>1)&1)?1:-1;t->seen=-1000;}
     return t;
 }
-void P_TacticsRemove(mobj_t *actor){if(!p_advancedtactics)return;tactic_t *t=&tactics[((uintptr_t)actor>>4)%1024];if(t->actor==actor)t->actor=NULL;}
+void P_TacticsRemove(mobj_t *actor){if(!p_advancedtactics)return;tactic_t *t=&tactics[RunReplay_ActorSlot(actor,1024)];if(t->actor==actor)t->actor=NULL;}
 static boolean P_TacticValid(mobj_t *actor){return P_TacticsEnabled()&&actor&&((actor->flags&MF_COUNTKILL)||actor->type==MT_SKULL)&&actor->health>0&&actor->target&&actor->target->health>0&&!P_Unseen(actor->target);}
 // A failed charge must yield to movement even with Aggressive AI enabled.
 boolean P_TacticsAttackBlocked(mobj_t *actor){
@@ -150,7 +151,7 @@ void P_TacticsTick(mobj_t *actor){
     if(actor->type==MT_HEAD&&leveltime%2==0){
         if(P_CheckPosition(actor,actor->x,actor->y)){
             extern fixed_t tmceilingz,tmfloorz;fixed_t lo=tmfloorz+8*FRACUNIT,hi=tmceilingz-actor->height-8*FRACUNIT;
-            if(hi>lo){fixed_t wanted=actor->target->z+(((leveltime/35+(int)((uintptr_t)actor>>5))&1)?48:8)*FRACUNIT;
+            if(hi>lo){fixed_t wanted=actor->target->z+(((leveltime/35+(int)(RunReplay_ActorSlot(actor,1024)>>1))&1)?48:8)*FRACUNIT;
                 if(wanted<lo)wanted=lo;if(wanted>hi)wanted=hi;
                 fixed_t delta=wanted-actor->z;if(delta>FRACUNIT)delta=FRACUNIT;if(delta< -FRACUNIT)delta=-FRACUNIT;actor->z+=delta;}
         }

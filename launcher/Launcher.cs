@@ -59,7 +59,10 @@ internal static class Data {
         if(!Path.GetExtension(path).Equals(".pk3",StringComparison.OrdinalIgnoreCase))return 0;
         string hash;
         using(var sha=SHA256.Create())using(var f=File.OpenRead(path))hash=BitConverter.ToString(sha.ComputeHash(f)).Replace("-","");
-        if(hash=="47EE9E7BE5D8118E39B601F5DA3BE0735E3029BAF2AF31CD5245C718BE315E52")return 1;
+        // 1.0.3pre1-GZ is the bundled native port; recognize the older bundled
+        // pack too so saved launcher selections are filtered out on upgrade.
+        if(hash=="DE1FC6CDC1FA531A37B1E77EA7E2324BC714E53100D19657FD341AC239CFF7DC"||
+           hash=="47EE9E7BE5D8118E39B601F5DA3BE0735E3029BAF2AF31CD5245C718BE315E52")return 1;
         if(hash=="6C4E6E6E2FB2CB8741DC434EAC1B4B695D6919E3A984228757C94B271B011D8B")return 2;
         if(hash=="E906D93E31D30CDB25DB6965E2EB8EA9F3A7D2D1AAF635BAB8231ABA80C259DC")return 3;
         return 0;
@@ -78,7 +81,7 @@ internal static class Data {
             if(VoxelPack(f)){if(voxels!=null)throw new IOException("Choose only one VoxelDoom pack.");voxels=f;continue;}
             int pack=FluidPack(f);
             if(pack==1){if(fluid!=null)throw new IOException("Choose only one Fluid Weapons main pack.");fluid=f;sounds.Add(f);}
-            else if(pack==2){if(fluid==null)throw new IOException("Place Fluid Weapons 1.0-UZ above its sound add-on in the list.");sounds.Add(f);}
+            else if(pack==2){if(fluid==null)throw new IOException("Place Fluid Weapons above its sound add-on in the list.");sounds.Add(f);}
             else if(pack==3){if(monsters)throw new IOException("Choose only one FluidMonsters pack.");monsters=true;}
             else{string issue=Pk3Issue(f);if(issue!=null)throw new IOException(issue);
                 if(WadHas(f,"E5M1")&&!WadHas(game,"E4M1"))throw new IOException("SIGIL requires the Ultimate Doom IWAD (DOOM.WAD). Select that IWAD, then keep SIGIL in the add-on list.");
@@ -153,29 +156,38 @@ internal static class Data {
 }
 
 internal sealed class Hero : Panel {
-    Image art;
+    Image art,logo;
     internal Hero() {
         DoubleBuffered=true;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("hero.png"))
             if(stream!=null)using(var image=Image.FromStream(stream))art=new Bitmap(image);
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("tuin-engine-logo.png"))
+            if(stream!=null)using(var image=Image.FromStream(stream))logo=new Bitmap(image);
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e); var g=e.Graphics;
         if(art!=null)g.DrawImage(art,new Rectangle(320,0,420,274));
         using(var fade=new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,Color.FromArgb(255,13,19,17),Color.FromArgb(25,13,19,17),0f))g.FillRectangle(fade,ClientRectangle);
-        using(var title=new Font("Segoe UI",23,FontStyle.Bold))g.DrawString("TUIN DOOM ENHANCED",title,Brushes.White,20,38);
+        if(logo!=null){
+            float scale=Math.Min(520f/logo.Width,140f/logo.Height);
+            var oldInterpolation=g.InterpolationMode;var oldOffset=g.PixelOffsetMode;
+            g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            g.DrawImage(logo,new Rectangle(20,8,(int)(logo.Width*scale),(int)(logo.Height*scale)));
+            g.InterpolationMode=oldInterpolation;g.PixelOffsetMode=oldOffset;
+        }else using(var title=new Font("Segoe UI",23,FontStyle.Bold))g.DrawString("TUIN ENGINE",title,Brushes.White,20,38);
         using(var small=new Font("Segoe UI",10,FontStyle.Bold))
-        using(var accent=new SolidBrush(Color.FromArgb(153,219,109)))g.DrawString("SOLID GEOMETRY - DESTRUCTION BUILD",small,accent,23,92);
+        using(var accent=new SolidBrush(Color.FromArgb(153,219,109)))g.DrawString("CLASSIC WORLDS. NEW POSSIBILITIES.",small,accent,23,153);
         using(var pen=new Pen(Color.FromArgb(106,157,75),2))g.DrawLine(pen,20,Height-2,Width-20,Height-2);
     }
-    protected override void Dispose(bool disposing) {if(disposing&&art!=null){art.Dispose();art=null;}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing) {if(disposing){if(art!=null){art.Dispose();art=null;}if(logo!=null){logo.Dispose();logo=null;}}base.Dispose(disposing);}
 }
 internal sealed class Launcher : Form {
     ComboBox games=new ComboBox(); ListBox mods=new ListBox(); Label status=new Label(); Button scan,play;
     string settings=Path.Combine(Data.Home,"launcher.xml"); bool scanning;
     [STAThread] static void Main() {
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-        Application.ThreadException+=(s,e)=>MessageBox.Show(e.Exception.Message,"Tuin-Doom-Enhanced");
+        Application.ThreadException+=(s,e)=>MessageBox.Show(e.Exception.Message,"Tuin Engine");
         Application.Run(new Launcher());
     }
     Button Button(string text, int x, int y, int width, Action action) {
@@ -183,7 +195,7 @@ internal sealed class Launcher : Form {
     }
     void Label(string text,int x,int y,int width,int height) { Controls.Add(new Label { Text=text,Left=x,Top=y,Width=width,Height=height }); }
     public Launcher() {
-        Text="Tuin-Doom-Enhanced"; ClientSize=new Size(740,610); FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
+        Text="Tuin Engine"; ClientSize=new Size(740,610); FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen; Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(19,25,23); ForeColor=Color.FromArgb(219,228,220);
 
         Label("Base game (IWAD)",20,55,500,25);
@@ -279,7 +291,7 @@ internal sealed class Launcher : Form {
             string graphics=Path.Combine(profile,"graphics.cfg");
             if(!File.Exists(graphics))File.Copy(Data.BundledResource("graphics.cfg"),graphics);
             args+=" -graphics "+Data.Quote(graphics)+" -fullscreen";
-            Save();status.Text="Starting Tuin-Doom-Enhanced...";
+            Save();status.Text="Starting Tuin Engine...";
             var start=new ProcessStartInfo(engine,args) { WorkingDirectory=Data.Home,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
             start.EnvironmentVariables["TUIN_SCREENSHOTS"]=Data.Screenshots;
             start.EnvironmentVariables["TUIN_LAN_SIGNATURE"]=signature;

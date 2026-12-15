@@ -1,3 +1,4 @@
+#include "p_run_replay.h"
 #include "m_arcade.h"
 /* Optional attack tactics; transient state deliberately stays out of saves. */
 int p_aggressiveai;
@@ -16,7 +17,7 @@ boolean P_AggressiveEnabled(void){return !arcade_active&&p_aggressiveai&&!demopl
 static void P_AggressiveReset(void){if(aggressiveSerial!=r_levelserial){memset(aggressiveActors,0,sizeof(aggressiveActors));memset(aggressiveShots,0,sizeof(aggressiveShots));aggressiveSerial=r_levelserial;}}
 static aggressive_t *P_AggressiveData(mobj_t *actor){
     P_AggressiveReset();
-    unsigned index=((uintptr_t)actor>>4)%512;
+    unsigned index=RunReplay_ActorSlot(actor,512);
     aggressive_t *data=&aggressiveActors[index];
     if(data->actor!=actor){memset(data,0,sizeof(*data));data->actor=actor;data->side=(index&1)?1:-1;}
     return data;
@@ -80,12 +81,12 @@ static void P_AggressiveShotEnd(mobj_t *actor){
 }
 void P_AggressiveMissile(mobj_t *missile,mobj_t *source){
     if(!P_AggressiveEnabled()||!(source->flags&MF_COUNTKILL))return;
-    P_AggressiveReset();aggressive_shot_t *shot=&aggressiveShots[((uintptr_t)missile>>4)%1024];
+    P_AggressiveReset();aggressive_shot_t *shot=&aggressiveShots[RunReplay_ActorSlot(missile,1024)];
     shot->missile=missile;shot->source=source;shot->target=source->target;shot->hit=false;
 }
 void P_AggressiveImpact(mobj_t *missile){
     if(!P_AggressiveEnabled())return;P_AggressiveReset();
-    aggressive_shot_t *shot=&aggressiveShots[((uintptr_t)missile>>4)%1024];
+    aggressive_shot_t *shot=&aggressiveShots[RunReplay_ActorSlot(missile,1024)];
     if(shot->missile!=missile)return;
     if(!shot->hit)P_AggressiveMiss(shot->source);
 
@@ -94,8 +95,8 @@ void P_AggressiveImpact(mobj_t *missile){
 void P_AggressiveRemove(mobj_t *actor){
     if(!p_aggressiveai)return;
     P_AggressiveReset();
-    aggressive_t *data=&aggressiveActors[((uintptr_t)actor>>4)%512];if(data->actor==actor)data->actor=NULL;
-    aggressive_shot_t *shot=&aggressiveShots[((uintptr_t)actor>>4)%1024];if(shot->missile==actor)shot->missile=NULL;
+    aggressive_t *data=&aggressiveActors[RunReplay_ActorSlot(actor,512)];if(data->actor==actor)data->actor=NULL;
+    aggressive_shot_t *shot=&aggressiveShots[RunReplay_ActorSlot(actor,1024)];if(shot->missile==actor)shot->missile=NULL;
     // Clear references before the allocator can reuse a dead shooter's address.
     if(actor->flags&MF_COUNTKILL)for(int i=0;i<1024;++i)if(aggressiveShots[i].source==actor)aggressiveShots[i].missile=NULL;
 }
@@ -103,7 +104,7 @@ void P_AggressiveContact(mobj_t *victim,mobj_t *inflictor,mobj_t *source){
     if(!P_AggressiveEnabled())return;
     P_AggressiveReset();
     if(source&&(source->flags&MF_COUNTKILL)&&source->target==victim)P_AggressiveData(source)->hit=true;
-    if(inflictor){aggressive_shot_t *shot=&aggressiveShots[((uintptr_t)inflictor>>4)%1024];if(shot->missile==inflictor&&shot->target==victim)shot->hit=true;}
+    if(inflictor){aggressive_shot_t *shot=&aggressiveShots[RunReplay_ActorSlot(inflictor,1024)];if(shot->missile==inflictor&&shot->target==victim)shot->hit=true;}
 }
 void P_AggressiveDamage(mobj_t *victim,mobj_t *inflictor,mobj_t *source,int damage){
     if(!P_AggressiveEnabled())return;

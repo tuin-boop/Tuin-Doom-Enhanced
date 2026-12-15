@@ -142,6 +142,7 @@ void main() {
     // color has darkened while drying, and the rain on it (blood.cpp
     // rainWash): its pale step (0-4) times two plus how much is washed away.
     bool blood=(vMode&MODE_BLOOD)!=0u;
+    bool retroSplat=blood&&sprite&&vSun.x< -2.5;
     uint bakeFlags=uint(c.flashlightTint.w);
     // FEATURE_GLOSSY_SCREENS: monitor glass in computer textures. Its curved CRT dome
     // shapes light highlights and an edge sheen, and like a weak lens it
@@ -218,12 +219,25 @@ void main() {
     bool overlayOpacity=sprite&&(vMode&MODE_SCREEN)!=0u&&vSun.x==-2.0;
     if(color.a<(overlayOpacity?0.001:0.45)) discard;
     // Blood the rain washes away goes texel by texel.
-    float bloodStep=blood?floor(vTint.b*0.5+0.001):0.0,bloodPale=bloodStep*0.25,bloodWash=blood?max(vTint.b-bloodStep*2.0,0.0):0.0;
+    float bloodStep=blood&&!retroSplat?floor(vTint.b*0.5+0.001):0.0,bloodPale=bloodStep*0.25,bloodWash=blood&&!retroSplat?max(vTint.b-bloodStep*2.0,0.0):0.0;
     if(bloodWash>0.0&&float(tileHash(ivec2(floor(vUV)),0x2f6b9d1eu)&255u)/255.0<bloodWash) discard;
 #ifdef COVERAGE
     // Depth comes from the rasterizer, per sample like the shading pass.
     outColor=color;return;
 #endif
+    if(retroSplat){
+        // Retro colours its floor masks with COLORMAP[186], mixes that
+        // with the floor at 50%, then snaps the result to PLAYPAL. A GPU
+        // alpha blend alone leaves thin, muddy brown patches instead.
+        vec3 paint=texelFetch(palette,ivec2(int(vStatic&255u),0),0).rgb;
+        vec3 floorPaint=indexed(nextImage,palette,vec2(vWorld.x,-vWorld.y),false,true).rgb;
+        vec3 mixed=mix(floorPaint*clamp(vLight,0.0,1.0),paint,.5);
+        outColor=vec4(texelFetch(paletteLUT,ivec3(round(clamp(mixed,0.0,1.0)*31.0)),0).rgb,1.0);
+#if !defined(REFLECT)&&!defined(CUTOUT)&&!defined(COVERAGE)
+        gl_FragDepth=gl_FragCoord.z;
+#endif
+        return;
+    }
     // Wounds keep the sprite's coverage and silhouette normals, but their
     // blood has its own palette color even over dark clothing. A thin outer
     // stain blends into the artwork; the torn rim replaces it.
@@ -434,5 +448,8 @@ void main() {
     }
 #endif
     if(overlayOpacity) color.a*=clamp(vSun.y,0.0,1.0);
+    // Doom Retro's tinttab50 floor splats and tinttab33 blood sprites.
+    // Explicit marker keeps the original blood style and other sprites intact.
+    if(sprite&&vSun.x< -2.5)color.a*=clamp(vSun.y,0.0,1.0);
     outColor=color;
 }

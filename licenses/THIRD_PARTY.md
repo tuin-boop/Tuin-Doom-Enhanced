@@ -7,6 +7,7 @@ comes from elsewhere, and its license.
 
 | Part | Where | License |
 | --- | --- | --- |
+| Doom Retro blood and corpse-gib routines and artwork, Brad Harding | `platform/scene3d/doomretro_blood.inc`, `linuxdoom-1.10/p_inter.c`, `assets/doomretro-blood/`; see [port notes](../DOOM-RETRO-BLOOD.md) | [GPL 3 or later](DOOM-RETRO-GPL-3.0.md) |
 | DOOM source code, id Software | `linuxdoom-1.10/`, the base of the engine | GPL 2 or later, used here under GPL 3 |
 | [SDL](https://libsdl.org/) 3.4.18 | downloaded by `CMakeLists.txt`, linked into the program | zlib, with the notices in [`third_party/SDL3-NOTICES.txt`](third_party/SDL3-NOTICES.txt) |
 | [Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3), Nuke.YKT | downloaded by `CMakeLists.txt`, linked into the program | GNU LGPL 2.1 or later |

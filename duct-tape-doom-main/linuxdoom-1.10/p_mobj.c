@@ -55,6 +55,32 @@ void G_PlayerReborn (int player);
 void P_SpawnMapThing (mapthing_t*	mthing);
 
 
+/* Session actor identities must not depend on heap addresses. The zone-backed
+   dictionary and counter are restored with rewind, including removed actors. */
+#include "p_run_replay.h"
+#include <stdint.h>
+typedef struct replay_actor_id_s {struct replay_actor_id_s *next;void *actor;unsigned id;} replay_actor_id_t;
+static replay_actor_id_t *replayActorIds[1024];
+static unsigned replayActorSerial,replayActorNext;
+void RunReplay_ResetActorIds(void){memset(replayActorIds,0,sizeof replayActorIds);replayActorNext=0;replayActorSerial=r_levelserial;}
+static void syncReplayActorIds(void){
+ if(replayActorSerial!=r_levelserial){memset(replayActorIds,0,sizeof replayActorIds);replayActorNext=0;replayActorSerial=r_levelserial;}
+}
+unsigned RunReplay_ActorSlot(void *actor,unsigned capacity){
+ unsigned bucket=(unsigned)((uintptr_t)actor>>4)%1024;
+ if(!RunReplay_Simulating())return (unsigned)(((uintptr_t)actor>>4)%capacity);
+ syncReplayActorIds();
+ replay_actor_id_t *entry=replayActorIds[bucket];
+ while(entry&&entry->actor!=actor)entry=entry->next;
+ if(!entry){entry=Z_Malloc(sizeof(*entry),PU_LEVEL,NULL);entry->actor=actor;entry->id=replayActorNext++;entry->next=replayActorIds[bucket];replayActorIds[bucket]=entry;}
+ return entry->id%capacity;
+}
+void RunReplay_ForgetActor(void *actor){
+ syncReplayActorIds();unsigned bucket=(unsigned)((uintptr_t)actor>>4)%1024;
+ replay_actor_id_t **link=&replayActorIds[bucket];
+ while(*link){replay_actor_id_t *entry=*link;if(entry->actor==actor){*link=entry->next;Z_Free(entry);return;}link=&entry->next;}
+}
+
 //
 // P_SetMobjState
 // Returns true if the mobj is still present.
@@ -653,6 +679,7 @@ void P_RemoveMobj (mobj_t* mobj)
     P_TacticsRemove(mobj);
     P_AggressiveRemove(mobj);
     P_FluidRemove(mobj);
+    RunReplay_ForgetActor(mobj);
     if ((mobj->flags & MF_SPECIAL)
 	&& !(mobj->flags & MF_DROPPED)
 	&& (mobj->type != MT_INV)
@@ -1107,3 +1134,11 @@ P_SpawnPlayerMissile
     P_CheckMissileSpawn (th);
 }
 
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_MobjRewindState(void) {
+ REWIND_STATE(attackrange);
+ REWIND_STATE(replayActorIds);REWIND_STATE(replayActorSerial);REWIND_STATE(replayActorNext);
+ REWIND_STATE(itemrespawnque);REWIND_STATE(itemrespawntime);REWIND_STATE(iquehead);REWIND_STATE(iquetail);
+}

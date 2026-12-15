@@ -930,3 +930,8 @@ S_getChannel
 
 
 
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+void S_StopEffects(void) {
+ for(int c=0;c<numChannels;++c)if(channels[c].sfxinfo)S_StopChannel(c);
+}

@@ -1,3 +1,4 @@
+#include "p_run_replay.h"
 #include "p_arena.h"
 // Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
@@ -46,6 +47,7 @@ rcsid[] = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp $";
 // State.
 #include "doomstat.h"
 #include "r_state.h"
+#include "p_rewind.h"
 
 // Data.
 #include "sounds.h"
@@ -1103,7 +1105,7 @@ void A_Tracer (mobj_t* actor)
     mobj_t*	dest;
     mobj_t*	th;
 		
-    if (gametic & 3)
+    if (P_RewindGameTic() & 3)
 	return;
     
     // spawn a puff of smoke behind the rocket		
@@ -1291,6 +1293,7 @@ void A_VileChase (mobj_t* actor)
 		    corpsehit->height <<= 2;
 		    corpsehit->flags = info->flags;
 		    corpsehit->health = info->spawnhealth;
+                    corpsehit->reactiontime = info->reactiontime;
 		    corpsehit->target = NULL;
 
 		    return;
@@ -1890,6 +1893,7 @@ A_CloseShotgun2
 mobj_t*		braintargets[32];
 int		numbraintargets;
 int		braintargeton;
+static int brainEasy;
 
 void A_BrainAwake (mobj_t* mo)
 {
@@ -1984,10 +1988,10 @@ void A_BrainSpit (mobj_t*	mo)
     mobj_t*	targ;
     mobj_t*	newmobj;
     
-    static int	easy = 0;
+
 	
-    easy ^= 1;
-    if (gameskill <= sk_easy && (!easy))
+    brainEasy ^= 1;
+    if (gameskill <= sk_easy && (!brainEasy))
 	return;
 		
     // shoot a cube at current target
@@ -2086,4 +2090,16 @@ void A_PlayerScream (mobj_t* mo)
     }
     
     S_StartSound (mo, sound);
+}
+
+/* Session-local rewind state; existing disk save formats stay unchanged. */
+#include "p_rewind.h"
+void P_EnemyRewindState(void) {
+ REWIND_STATE(braintargets);REWIND_STATE(numbraintargets);REWIND_STATE(braintargeton);REWIND_STATE(brainEasy);
+ REWIND_STATE(aggressiveActors);REWIND_STATE(aggressiveShots);REWIND_STATE(aggressiveSerial);
+ REWIND_STATE(tactics);REWIND_STATE(tacticsSerial);REWIND_STATE(tacticsBudget);
+ REWIND_STATE(pursuit);REWIND_STATE(pursuitSerial);REWIND_STATE(pursuitBudgetTic);
+ REWIND_STATE(pursuitNodes);REWIND_STATE(pursuitSearchActor);REWIND_STATE(pursuitOriginX);REWIND_STATE(pursuitOriginY);
+ REWIND_STATE(pursuitBest);REWIND_STATE(pursuitBestDistance);REWIND_STATE(pursuitExpanded);REWIND_STATE(pursuitLastWork);
+ REWIND_STATE(pursuitPending);REWIND_STATE(pursuitDirection);
 }

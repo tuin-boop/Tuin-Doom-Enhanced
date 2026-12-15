@@ -73,7 +73,7 @@ float MapWorld::removal(Vec p)const{
 uint64_t MapWorld::supportStamp(Vec p,float radius)const{
  radius+=MapSource::step*2;
  auto lo=key(p-Vec{radius,radius,0}),hi=key(p+Vec{radius,radius,0});
- uint64_t stamp=1469598103934665603ULL;
+ uint64_t stamp=1469598103934665603ULL^rewindEpoch;
  for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x){
   auto it=columns.find({x,y});stamp=(stamp^(it==columns.end()?0:it->second))*1099511628211ULL;
  }
@@ -81,7 +81,7 @@ uint64_t MapWorld::supportStamp(Vec p,float radius)const{
 }
 uint64_t MapWorld::skinStamp(Vec lo,Vec hi,bool* mayRemove)const{
  bool changed=false,air=false;
- uint64_t stamp=1469598103934665603ULL;
+ uint64_t stamp=1469598103934665603ULL^rewindEpoch;
  int x0=int(std::floor(lo.x/4)),y0=int(std::floor(lo.y/4)),z0=int(std::floor(lo.z/4));
  int x1=int(std::floor(hi.x/4))+1,y1=int(std::floor(hi.y/4))+1,z1=int(std::floor(hi.z/4))+1;
  TileKey previous{INT32_MAX,0,0};const Volume* volume=nullptr;
@@ -364,4 +364,27 @@ bool MapWorld::load(std::istream& in){
  }
  return true;
 }
+MapWorld::RewindState MapWorld::rewindState()const {
+ RewindState result;result.cuts=cuts;
+ for(const auto &p:planes)result.heights.push_back({float(p.first),p.second[0],p.second[1]});
+ return result;
+}
+void MapWorld::rewindRestore(const RewindState &state) {
+ bool changed=cuts.size()!=state.cuts.size()||(!cuts.empty()&&std::memcmp(cuts.data(),state.cuts.data(),cuts.size()*sizeof(MapCut)));
+ for(const auto &p:state.heights) {
+  auto it=planes.find(int(p[0]));
+  if(it==planes.end()||it->second[0]!=p[1]||it->second[1]!=p[2])changed=true;
+ }
+ if(!changed)return;
+ cuts=state.cuts;
+ for(const auto &p:state.heights){source.heights(int(p[0]),p[1],p[2]);planes[int(p[0])]={p[1],p[2]};}
+ cache.clear();columns.clear();++rewindEpoch;++nextRevision;
+ // Materialize only damaged tiles. XY topology and lighting bakes stay resident.
+ for(const auto &cut:cuts) {
+  Vec c=center(cut);float reach=cut.radius*std::max(1.f,cut.stretch)*1.06f+MapSource::step*2;
+  auto lo=key(c-Vec{reach,reach,reach}),hi=key(c+Vec{reach,reach,reach});
+  for(int z=lo[2];z<=hi[2];++z)for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x)tile({x,y,z});
+ }
+}
+
 }

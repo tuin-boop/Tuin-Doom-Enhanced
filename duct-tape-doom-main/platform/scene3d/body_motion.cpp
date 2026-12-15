@@ -40,7 +40,7 @@ static int deathTics(int state) {
 }
 void bodyHit(mobj_t *target,fixed_t fx,fixed_t fy,fixed_t fz,fixed_t fdx,fixed_t fdy,int damage) {
     (void)damage;
-    if((!settings.deathMotion&&!settings.hitFlinch&&!settings.deathDirector)||!target||!monster(*target))return;
+    if((!settings.deathMotion&&!settings.hitFlinch&&!settings.deathDirector&&!(settings.blood&&settings.bloodSpray))||!target||!monster(*target))return;
     float dx=units(fdx),dy=units(fdy),length=std::hypot(dx,dy);
     if(length<1e-4f)return;
     dx/=length;dy/=length;
@@ -71,7 +71,7 @@ static void pushOf(const mobj_t &thing,const Body &before,float hitDx,float hitD
 void bodyDamaged(mobj_t *target,mobj_t *inflictor,mobj_t *source,int damage) {
     monsterScanHit(target,source,damage);
     (void)damage;
-    if((!settings.deathMotion&&!settings.hitFlinch&&!settings.deathDirector)||!target||!monster(*target))return;
+    if((!settings.deathMotion&&!settings.hitFlinch&&!settings.deathDirector&&!(settings.blood&&settings.bloodSpray))||!target||!monster(*target))return;
     Hit &hit=hits[target];
     if(hit.tic!=leveltime)hit={leveltime,0,0,0,0,0,nullptr,0,0,false};
     if(!hit.attack)hit.attack=inflictor?inflictor:source;
@@ -320,3 +320,12 @@ void bodyQuads(std::vector<Vertex> &out,const BodyPose &pose,const Vertex &base,
     flush(rows,lastBottom);
 }
 } // namespace doom3d
+
+#include "../rewind_state.h"
+namespace doom3d {
+void rewindBodies() {
+ doomrewind::object(watched,watched.size()*96);doomrewind::object(hits,hits.size()*128);
+ size_t size=0;for(auto &p:impulses)size+=p.second.size()*sizeof(Impulse)+96;
+ doomrewind::object(impulses,size);
+}
+}
