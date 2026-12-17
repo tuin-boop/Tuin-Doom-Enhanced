@@ -10,6 +10,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [F1 shortcut hotfix](docs/changes/RELEASE-2026-12-17-F1-HOTFIX.md) prevents PDA/photo input from swallowing the tutorial key.
+
 The [December 17 release](docs/changes/RELEASE-2026-12-17-BOSS-GUIDE-REWIND.md) adds optional [boss encounters](BOSS-HEALTH.md) with **base HP + 40% carried-ammo damage**, attack phases and separate Baron bars; experimental [split sliding doors](SIDEWAYS-DOORS.md); the redesigned **F1 field guide** with 216 adjustable settings; and smoother background rewind recording. Boss scaling, attack phases and sliding doors start off.
 
 ## Getting started

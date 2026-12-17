@@ -74,7 +74,7 @@ void guideRefresh(){
  guide.focus=guide.controls.empty()?101:0;
 }
 void guideOpen(){
- if(guide.open)return;guideLoadFont();guide.tabs=optionTabs(settings);guide.options=false;guide.page=guide.category=guide.optionPage=guide.sideScroll=0;guideRefresh();guide.focus=101;
+ if(guide.open)return;P_RewindKey(0);guideLoadFont();guide.tabs=optionTabs(settings);guide.options=false;guide.page=guide.category=guide.optionPage=guide.sideScroll=0;guideRefresh();guide.focus=101;
  guide.open=true;guide.wasPaused=paused;if(!netgame)paused=true;guide.previousCursor=SDL_GetCursor();
  if(!guide.cursor){static auto pixels=guideDecode(guideHandRuns,guideHandWidth*guideHandHeight);
   SDL_Surface *surface=SDL_CreateSurfaceFrom(guideHandWidth,guideHandHeight,SDL_PIXELFORMAT_ARGB8888,pixels.data(),guideHandWidth*4);

@@ -620,8 +620,8 @@ void I_Render3DSettingsMenu(void) {
 int I_Render3DSettingsOpen(void) { return guide.open||panel.open||lan_menu; }
 
 void I_Render3DSettingsKey(int scancode,int shift) {
-    if(scancode==SDL_SCANCODE_F1&&!panel.binding&&!panel.colorWheel&&!lan_menu){
-        if(guide.open)guideClose();else if(panel.open)showGuideFromSettings();else guideOpen();
+    if(scancode==SDL_SCANCODE_F1){
+        if(guide.open)guideClose();else if(panel.open){panel.binding=false;panel.colorWheel=false;showGuideFromSettings();}else guideOpen();
         return;
     }
     if(guide.open){guideKey(scancode,shift);return;}
@@ -880,6 +880,19 @@ void I_Render3DLoadingDraw(unsigned *pixels,const char *title,const char *stage,
 }
 
 void I_Render3DSettings(void) { I_Render3DSettingsMenu(); }
+
+#ifdef DOOM_TEST_DRIVER
+extern "C" int I_TestGuideModalInput(int color){
+    if(!panel.open)return 0;
+    if(color){openPaintWheel();return panel.colorWheel;}
+    panel.draft.cornerPeek=1;
+    for(size_t t=0;t<panel.tabs.size();++t)if(std::string(panel.tabs[t].title)=="Controls"){
+        selectTab((int)t);for(size_t n=0;n<panel.lines.size();++n)
+            if(panel.lines[n].option&&panel.lines[n].option->kind==OptionKind::Key){panel.selected=(int)n;changeOption(1);return panel.binding;}
+    }
+    return 0;
+}
+#endif
 
 // Exercises the actual guide controls and the persisted option table.
 extern "C" int I_TestStartupGuide(void){

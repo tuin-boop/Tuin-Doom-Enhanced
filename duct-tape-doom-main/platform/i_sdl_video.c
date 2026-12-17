@@ -48,6 +48,20 @@ static SDL_Texture *texture;
 static uint32_t palette[256], pixels[SCREENWIDTH * SCREENHEIGHT];
 static int buttons, keys[SDL_SCANCODE_COUNT];
 static boolean captured;
+#ifdef DOOM_TEST_DRIVER
+static boolean guideTestKeyboardActive;
+static int guideTestKeyboardEvent(const SDL_Event *event){
+    return guideTestKeyboardActive&&(event->type==SDL_EVENT_KEY_DOWN||event->type==SDL_EVENT_KEY_UP)&&
+        event->key.which==0x47554944u&&event->key.windowID==SDL_GetWindowID(window);
+}
+void I_TestGuideKeyInput(int scan,int down,int repeat){
+    SDL_Event event={0};event.type=down?SDL_EVENT_KEY_DOWN:SDL_EVENT_KEY_UP;
+    event.key.windowID=SDL_GetWindowID(window);event.key.which=0x47554944u;
+    event.key.scancode=(SDL_Scancode)scan;event.key.key=SDL_GetKeyFromScancode((SDL_Scancode)scan,0,true);
+    event.key.down=down!=0;event.key.repeat=repeat!=0;
+    guideTestKeyboardActive=true;SDL_PushEvent(&event);I_StartTic();guideTestKeyboardActive=false;
+}
+#endif
 extern boolean menuactive;
 extern boolean paused;
 static SDL_Gamepad *gamepad;
@@ -521,9 +535,23 @@ void I_StartTic(void)
 #ifdef DOOM_TEST_DRIVER
         /* Keyboard, mouse and focus events must not overwrite D_PostEvent
          * fixtures or move/fire while the user works in another window. */
-        continue;
+        if(!guideTestKeyboardEvent(&event))continue;
 #endif
 #ifdef DOOM_RENDER3D
+        // Global help owns F1 before modal PDA/photo handlers can consume it.
+        if(accel&&(event.type==SDL_EVENT_KEY_DOWN||event.type==SDL_EVENT_KEY_UP)&&
+           (event.key.scancode==SDL_SCANCODE_F1||event.key.key==SDLK_F1)){
+            if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){
+                controllerLastInput=0;G_SetControllerActive(false);
+                if(I_PdaOpen())I_PdaKey(SDL_SCANCODE_ESCAPE);
+                if(r_photoactive)I_PhotoKey(SDL_SCANCODE_ESCAPE);
+                I_Render3DWheelKey(-1);
+                for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]){post(ev_keyup,keys[i],0,0);keys[i]=0;}
+                buttons=0;post(ev_mouse,0,0,0);dx=0;
+                I_Render3DSettingsKey(SDL_SCANCODE_F1,0);
+            }
+            continue;
+        }
         if(accel&&(I_PdaOpen()||(event.type==SDL_EVENT_KEY_DOWN&&event.key.scancode==SDL_SCANCODE_P&&!event.key.repeat))){
             int was=I_PdaOpen();
             if(!was)I_PdaToggle();
@@ -551,8 +579,8 @@ void I_StartTic(void)
         if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
         {
 #ifdef DOOM_TEST_DRIVER
-            /* Test input comes from D_PostEvent, independent of desktop keys. */
-            continue;
+            /* Only explicitly marked SDL test keys can reach this branch. */
+            if(!guideTestKeyboardEvent(&event))continue;
 #endif
             controllerLastInput=0;G_SetControllerActive(false);
             SDL_Scancode scan = event.key.scancode;
@@ -583,17 +611,6 @@ void I_StartTic(void)
 #endif
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)
                 continue;
-#ifdef DOOM_RENDER3D
-            if(accel&&scan==SDL_SCANCODE_F1){
-                if(event.type==SDL_EVENT_KEY_DOWN){
-                    I_Render3DWheelKey(-1);
-                    for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]){post(ev_keyup,keys[i],0,0);keys[i]=0;}
-                    buttons=0;post(ev_mouse,0,0,0);
-                    I_Render3DSettingsKey(scan,0);
-                }
-                continue;
-            }
-#endif
             if (event.type == SDL_EVENT_KEY_DOWN &&
                 scan == SDL_SCANCODE_Q && (event.key.mod & SDL_KMOD_GUI))
                 I_Quit();

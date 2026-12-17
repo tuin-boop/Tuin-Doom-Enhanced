@@ -1828,6 +1828,37 @@ void I_TestFrame(void)
         if(++frames==4){extern int I_TestRomeroNotes(void);if(!I_TestRomeroNotes())I_Error("Romero commentary integration regression");puts("PASS Romero integration: 27 original maps, replacement map rejection, persistent deduplication, portrait/typewriter rendering and toggle");I_Render3DScreenshotTo("romero-notes.png");}
         if(frames>8)I_Quit();return;
     }
+    if(getenv("DOOM_TEST_GUIDE_HOTKEY")){
+        extern void I_TestGuideKeyInput(int,int,int);extern int r_photoactive;extern int I_PhotoKey(int);
+        if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;
+        if(gamestate==GS_LEVEL&&(!players[0].mo||(R_RewindReady&&!R_RewindReady())))return;
+        int wasPaused=paused;
+        if(I_Render3DSettingsOpen())I_Error("F1 fixture starts with a panel open");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);if(!I_Render3DSettingsOpen())I_Error("SDL F1 did not open guide");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,1,1);if(!I_Render3DSettingsOpen())I_Error("Held F1 toggled guide repeatedly");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);if(!I_Render3DSettingsOpen())I_Error("F1 release closed guide");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);if(I_Render3DSettingsOpen()||paused!=wasPaused)I_Error("SDL F1 did not close guide safely");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);
+        if(gamestate==GS_LEVEL){
+            I_PdaToggle();if(!I_PdaOpen())I_Error("PDA fixture did not open");
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);if(!I_Render3DSettingsOpen()||I_PdaOpen())I_Error("PDA swallowed SDL F1");
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);
+            I_PhotoKey(SDL_SCANCODE_F8);if(!r_photoactive)I_Error("Photo fixture did not open");
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);if(!I_Render3DSettingsOpen()||r_photoactive)I_Error("Photo mode swallowed SDL F1");
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);
+        }
+        for(int modal=0;modal<3;++modal){
+            extern int I_TestGuideModalInput(int);
+            I_TestGuideKeyInput(SDL_SCANCODE_F4,1,0);if(!I_Render3DSettingsOpen())I_Error("SDL F4 fixture did not open");
+            I_TestGuideKeyInput(SDL_SCANCODE_F4,0,0);
+            if(modal&&!I_TestGuideModalInput(modal==2))I_Error("F4 modal fixture did not open");
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);if(!I_Render3DSettingsOpen())I_Error("F1 from F4 did not show guide");
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);
+            if(I_Render3DSettingsOpen())I_Error("F1 from F4 modal %d toggled the wrong panel",modal);
+            I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);
+        }
+        puts("PASS SDL guide hotkey: real keyboard routing, repeat/release, pause, PDA/photo and F4 transition");I_Quit();return;
+    }
     if(getenv("DOOM_TEST_STARTUP_GUIDE")){
         static int frames;
         if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;

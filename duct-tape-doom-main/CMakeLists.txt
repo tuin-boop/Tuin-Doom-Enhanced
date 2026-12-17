@@ -633,6 +633,18 @@ if(DOOM_BUILD_SDL)
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/guide-data" TIMEOUT 60
                 ENVIRONMENT "DOOM_TEST_STARTUP_GUIDE=1;DOOM_TEST_MENU=1"
                 PASS_REGULAR_EXPRESSION "PASS startup guide:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/guide-input-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/guide-input-data/input.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\npda 1\n")
+            foreach(guide_context IN ITEMS game menu)
+                add_test(NAME gpu-guide-sdl-${guide_context} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -graphics input.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+                set_tests_properties(gpu-guide-sdl-${guide_context} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/guide-input-data" TIMEOUT 60
+                    ENVIRONMENT "DOOM_TEST_GUIDE_HOTKEY=1" PASS_REGULAR_EXPRESSION "PASS SDL guide hotkey:")
+                if(guide_context STREQUAL "menu")
+                    set_tests_properties(gpu-guide-sdl-${guide_context} PROPERTIES ENVIRONMENT "DOOM_TEST_GUIDE_HOTKEY=1;DOOM_TEST_MENU=1")
+                endif()
+            endforeach()
             # Match the bundled launcher: -fluidmonsters is a boolean switch;
             # only -fluidweapons consumes a PK3 filename.
             set(DOOM_REPLAY_PACKS "${CMAKE_CURRENT_SOURCE_DIR}/../launcher/mods")
