@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "i_lan.h"
 #include "m_arcade.h"
 #include "p_arena.h"
@@ -915,6 +916,7 @@ P_DamageMobj
     if (target->health <= 0)
 	return;
 
+    P_BossHealthHit(target,source,damage);
     P_AggressiveContact(target,inflictor,source);
 
     if ( target->flags & MF_SKULLFLY )

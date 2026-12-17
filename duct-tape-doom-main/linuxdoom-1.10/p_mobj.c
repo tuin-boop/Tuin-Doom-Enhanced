@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "i_lan.h"
 #include "p_arena.h"
 // Emacs style mode select   -*- C++ -*- 
@@ -105,7 +106,7 @@ P_SetMobjState
 
 	st = &states[state];
 	mobj->state = st;
-	mobj->tics = P_AggressiveStateTics(mobj,state,st->tics);
+	mobj->tics = P_BossStateTics(mobj,state,P_AggressiveStateTics(mobj,state,st->tics));
 	mobj->sprite = st->sprite;
 	mobj->frame = st->frame;
 
@@ -538,6 +539,7 @@ P_NightmareRespawn (mobj_t* mobj)
 //
 void P_MobjThinker (mobj_t* mobj)
 {
+    if(P_BossHidden(mobj))return;
     if(P_RomeroTick(mobj))return;
     if(SV_Active()){SV_Refresh(mobj);SV_Missile(mobj);}else P_GlobalDigRefreshHeights(mobj);
     if(mobj->type==MT_ROCKET&&mobj->threshold==ROMERO_STUCK)return;

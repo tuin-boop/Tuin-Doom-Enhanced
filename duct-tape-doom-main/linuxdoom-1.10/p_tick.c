@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "p_arena.h"
 // Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
@@ -267,6 +268,7 @@ void P_Ticker (void)
 			
     P_ArenaTick();
     SV_Tick();
+    P_BossPhaseTick();
     P_RunThinkers ();
     P_UpdateSpecials ();
     P_RespawnSpecials ();

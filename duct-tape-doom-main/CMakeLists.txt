@@ -73,6 +73,7 @@ set(DOOM_SOURCES
     linuxdoom-1.10/p_fluid.c
     linuxdoom-1.10/p_notices.c
     linuxdoom-1.10/p_inter.c
+    linuxdoom-1.10/p_bosshealth.c
     linuxdoom-1.10/p_lights.c
     linuxdoom-1.10/p_map.c
     linuxdoom-1.10/p_maputl.c
@@ -112,7 +113,8 @@ add_library(doom_engine STATIC linuxdoom-1.10/m_fixed.c linuxdoom-1.10/m_swap.c
     linuxdoom-1.10/w_wad.c linuxdoom-1.10/z_zone.c)
 target_include_directories(doom_engine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linuxdoom-1.10")
 target_link_libraries(doom_engine PUBLIC doom_options)
-add_library(doom_core STATIC ${DOOM_SOURCES} platform/run_replay.cpp platform/rewind.cpp platform/solid_runtime.cpp ../volume.cpp ../scene.cpp ../map_source.cpp ../map_world.cpp)
+find_package(Threads REQUIRED)
+add_library(doom_core STATIC ${DOOM_SOURCES} platform/run_replay.cpp platform/rewind.cpp platform/rewind_priority.cpp platform/solid_runtime.cpp platform/side_doors.cpp ../volume.cpp ../scene.cpp ../map_source.cpp ../map_world.cpp)
 set_target_properties(doom_core PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_library(doom_zip STATIC third_party/miniz/miniz.c third_party/miniz/miniz_zip.c
     third_party/miniz/miniz_tinfl.c third_party/miniz/miniz_tdef.c)
@@ -125,7 +127,7 @@ target_link_libraries(doom_mod_archive PUBLIC doom_zip)
 target_sources(doom_core PRIVATE linuxdoom-1.10/w_pk3.c)
 target_link_libraries(doom_core PUBLIC doom_zip)
 target_include_directories(doom_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/linuxdoom-1.10")
-target_link_libraries(doom_core PUBLIC doom_options doom_engine)
+target_link_libraries(doom_core PUBLIC doom_options doom_engine Threads::Threads)
 if(NOT WIN32)
     target_link_libraries(doom_core PUBLIC m)
 endif()
@@ -359,9 +361,9 @@ if(DOOM_BUILD_SDL)
             return()
         endif()
         target_sources(${target} PRIVATE ${DOOM_SCENE3D_SOURCES} ${DOOM_GPU3D_SOURCES} platform/settings_panel.cpp
-            platform/settings_menu.cpp platform/video_player.cpp)
+            platform/settings_menu.cpp platform/guide_font.cpp platform/video_player.cpp)
         if(WIN32)
-            target_link_libraries(${target} PRIVATE mfplat mfreadwrite mfuuid ole32 propsys)
+            target_link_libraries(${target} PRIVATE mfplat mfreadwrite mfuuid ole32 propsys gdi32)
         endif()
         set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
         target_compile_definitions(${target} PRIVATE DOOM_RENDER3D)
@@ -509,6 +511,53 @@ if(DOOM_BUILD_SDL)
             set_tests_properties(gpu-rocket-fire-rear PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rocket-fire-rear" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_ROCKET_FIRE_VIEW=1;DOOM_TEST_ROCKET_FIRE_REAR=1" PASS_REGULAR_EXPRESSION "PASS rocket fire billboard:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-data")
+            add_test(NAME gpu-sliding-doors COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-sliding-doors PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_SLIDING_DOORS=1" PASS_REGULAR_EXPRESSION "PASS sliding doors native:")
+            foreach(door_sector IN ITEMS 83 85)
+                file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-${door_sector}")
+                add_test(NAME gpu-sliding-door-${door_sector} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -solidmaps -nosound -window -rendercheck door.png -rendertic 10000000)
+                set_tests_properties(gpu-sliding-door-${door_sector} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-${door_sector}" TIMEOUT 90
+                    ENVIRONMENT "DOOM_TEST_SLIDING_DOORS=1;DOOM_TEST_SLIDING_SECTOR=${door_sector}"
+                    PASS_REGULAR_EXPRESSION "PASS sliding doors native:")
+            endforeach()
+            foreach(boss_episode RANGE 1 4)
+                file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/boss-health-${boss_episode}")
+                add_test(NAME gpu-boss-health-${boss_episode} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -nosound -window -rendercheck boss-health.png -rendertic 10000000)
+                set_tests_properties(gpu-boss-health-${boss_episode} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/boss-health-${boss_episode}" TIMEOUT 90
+                    ENVIRONMENT "DOOM_TEST_BOSS_HEALTH=1;DOOM_TEST_EPISODE=${boss_episode};DOOM_TEST_MAP=8"
+                    PASS_REGULAR_EXPRESSION "PASS boss health E")
+            endforeach()
+            foreach(phase_episode RANGE 1 4)
+                file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/boss-phase-${phase_episode}")
+                add_test(NAME gpu-boss-phase-${phase_episode} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -nosound -window -rendercheck boss-phase.png -rendertic 10000000)
+                set_tests_properties(gpu-boss-phase-${phase_episode} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/boss-phase-${phase_episode}" TIMEOUT 90
+                    ENVIRONMENT "DOOM_TEST_BOSS_PHASE=1;DOOM_TEST_EPISODE=${phase_episode};DOOM_TEST_MAP=8"
+                    PASS_REGULAR_EXPRESSION "PASS boss second phase:")
+            endforeach()
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/boss-phase-replay")
+            add_test(NAME gpu-boss-phase-replay COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -solidmaps -nosound -window)
+            set_tests_properties(gpu-boss-phase-replay PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/boss-phase-replay" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_RUN_REPLAY=1;DOOM_TEST_PHASE_REPLAY=1" PASS_REGULAR_EXPRESSION "PASS clean run:")
+            foreach(guardian_episode IN ITEMS 3 4)
+                file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/spider-guardians-${guardian_episode}")
+                add_test(NAME gpu-spider-guardians-${guardian_episode} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -nosound -window -rendercheck spider-guardians.png -rendertic 10000000)
+                set_tests_properties(gpu-spider-guardians-${guardian_episode} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/spider-guardians-${guardian_episode}" TIMEOUT 90
+                    ENVIRONMENT "DOOM_TEST_SPIDER_GUARDIANS=1;DOOM_TEST_EPISODE=${guardian_episode};DOOM_TEST_MAP=8"
+                    PASS_REGULAR_EXPRESSION "PASS Spider guardians:")
+            endforeach()
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tuin-brand-data")
             add_test(NAME gpu-tuin-engine-brand COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -nosound -window -rendercheck tuin-engine-main-menu.png -rendertic 10000000)

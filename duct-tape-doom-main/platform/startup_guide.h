@@ -5,19 +5,24 @@
 
 struct GuideState {
     bool open=false,wasPaused=false,startupChecked=false;
-    int page=0,focus=4;
+    int page=0,focus=4,category=0,optionPage=0,sideScroll=0,detailScroll=0;
+    bool options=false,details=false,binding=false;
+    int warning=0;
+    Option *pending=nullptr;
+    std::vector<OptionTab> tabs;
+    std::vector<Option*> controls;
     SDL_Cursor *cursor=nullptr,*previousCursor=nullptr;
 } guide;
 struct GuidePage {const char *title;const char *paragraphs[3];};
 static const GuidePage guidePages[]={
     {"WELCOME",{
-        "Welcome to Tuin Engine. Classic Doom worlds with new ways to fight, explore, create and replay.",
-        "This guide covers the main features. Use the wheel or arrow keys for pages; click Next or Continue at any time.",
-        "Turn rewind, bullet time and Romero notes on or off below. Show on startup is saved; reopen via F4 > Game."}},
+        "Welcome to Tuin Engine. Press F1 anytime to open or close this guide, even with Show on startup switched off.",
+        "Explore the extra features here. Wheel or PgUp/PgDn changes pages; Tab selects controls. Click Continue to play.",
+        "Use the switches on each page, or All options for the full settings collection. Changes save immediately. Reopen via F4 > Game."}},
     {"MENUS AND SHORTCUTS",{
         "F4 opens settings; Tab changes category, arrows select, and the wheel scrolls. Escape applies; F10 discards edits.",
         "F5 opens cheats and test tools. F7 takes a screenshot, F8 opens photo mode, and F11 toggles fullscreen.",
-        "F4 > Game includes map selection and this guide. Most features have their own switch and help text."}},
+        "F1 opens this guide directly. F4 > Game also includes map selection and this guide. Changes save immediately."}},
     {"REWIND WITH Z",{
         "Hold Z to rewind up to 20 seconds within this level. Release Z and continue from that earlier moment.",
         "Player, monsters, pickups, projectiles, doors, destruction and visual effects go back together.",
@@ -42,10 +47,26 @@ static const GuidePage guidePages[]={
         "P opens the Field PDA for discovered monsters, weapons, items and powerups. Entries stay known across levels.",
         "The PDA is also beside the weapon wheel. Optional green discovery cards appear only for new discoveries.",
         "F4 > Display > View controls PDA and popups. Combat notices celebrate secrets, pickups, chains and perfect clears."}},
+    {"EXPERIMENTAL SLIDING DOORS",{
+        "F4 > Destruction > Destruction and doors has Split sliding doors. It is off by default; enable it to try it.",
+        "The whole panel splits at the centre, including its upper section. Textured edges, walking and shots match the gap.",
+        "Unusual doors stay vertical. Local accelerated play only. Sliding panels cannot be excavated in this trial."}},
     {"BLOOD AND CORPSE GIBS",{
         "F4 > Combat > Blood style selects Tuin Engine or Doom Retro blood. Retro uses its original splat art and corpse trails.",
         "Explosions gib nearby corpses lets rockets and barrels gib dead monsters and fallen marines in single-player.",
         "Retro blood and corpse gibbing start off. Blood, spray, wounds and body motion have separate F4 switches."}},
+    {"BOSS ENCOUNTERS",{
+        "F4 > Gameplay > Combat and arenas has Boss HP: base + 40% carried ammo. It starts off. Bars are separate.",
+        "The first hit locks base HP plus 40% of damage from your carried ammo and owned weapons. Uncollected map ammo does not count.",
+        "Bruiser Brothers keep both base pools, split one ammo bonus and get two bars. E2M8: The Cyberdemon. E3M8/E4M8: The Spider Mastermind."}},
+    {"BOSS ATTACK PHASES",{
+        "F4 > Gameplay > Combat and arenas: Boss attack phases. Optional and off by default; only the four Doom boss maps.",
+        "At half HP, Barons fire triple balls. The Cyberdemon gets 50% faster, moos, then fires triple rockets for five seconds.",
+        "The Spider fires spread plasma and uses its sight sound before a BFG. You have 1.5 seconds to hide. Bars appear on first hit."}},
+    {"THE SPIDER GUARDIANS",{
+        "With boss attack phases enabled, the Spider vanishes once at 25% HP in E3M8 or E4M8. It cannot be hit while hidden.",
+        "Three special Cacodemons appear: 30% bigger, three times faster, four times the HP, and triple fireball volleys.",
+        "Defeat all three and the Spider returns 50% faster to its saved spot, with the same HP. If you stand there, it waits safely."}},
     {"TIMED BERSERK",{
         "F4 > Gameplay > Combat and arenas offers Timed Berserk. It starts off; classic Berserk remains available.",
         "With it enabled, a Berserk pickup grants 30 seconds of 500-damage fist hits and 50 percent faster punches.",
@@ -117,128 +138,4 @@ static const GuidePage guidePages[]={
 };
 constexpr int guidePageCount=sizeof(guidePages)/sizeof(guidePages[0]);
 
-template<size_t N> std::vector<unsigned> guideDecode(const uint32_t (&runs)[N],int count){
-    std::vector<unsigned> pixels;pixels.reserve(count);
-    for(size_t i=0;i+1<N;i+=2)pixels.insert(pixels.end(),runs[i],runs[i+1]);
-    return pixels;
-}
-void guideOpen(){
-    if(guide.open)return;
-    guide.open=true;guide.page=0;guide.focus=4;guide.wasPaused=paused;
-    if(!netgame)paused=true;
-    guide.previousCursor=SDL_GetCursor();
-    if(!guide.cursor){
-        static auto pixels=guideDecode(guideHandRuns,guideHandWidth*guideHandHeight);
-        SDL_Surface *surface=SDL_CreateSurfaceFrom(guideHandWidth,guideHandHeight,SDL_PIXELFORMAT_ARGB8888,pixels.data(),guideHandWidth*4);
-        if(surface){guide.cursor=SDL_CreateColorCursor(surface,20,4);SDL_DestroySurface(surface);}
-    }
-    if(guide.cursor)SDL_SetCursor(guide.cursor);
-    SDL_ShowCursor();
-}
-void guideClose(){
-    if(!guide.open)return;
-    paused=guide.wasPaused;guide.open=false;
-    SDL_SetCursor(guide.previousCursor?guide.previousCursor:SDL_GetDefaultCursor());
-    guide.previousCursor=nullptr;
-}
-void showGuideFromSettings(){closePanel();guideOpen();}
-void guidePage(int direction){
-    guide.page=std::clamp(guide.page+direction,0,guidePageCount-1);
-    S_StartSound(NULL,Game_MenuSound(GAME_MENU_MOVE));
-}
-void guideActivate(int control){
-    guide.focus=control;
-    if(control==0){settings.rewind=!settings.rewind;settingsChanged();}
-    else if(control==1){settings.bulletTime=!settings.bulletTime;settingsChanged();}
-    else if(control==2){settings.startupGuide=!settings.startupGuide;settingsChanged();}
-    else if(control==3){guidePage(-1);return;}
-    else if(control==4){if(guide.page+1==guidePageCount)guideClose();else guidePage(1);return;}
-    else if(control==5)guideClose();
-    else if(control==6){settings.romeroCommentary=!settings.romeroCommentary;settingsChanged();}
-    S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));
-}
-void guideKey(int key,int shift){
-    switch(key){
-    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_F4:guideClose();break;
-    case SDL_SCANCODE_LEFT:case SDL_SCANCODE_PAGEUP:guidePage(-1);break;
-    case SDL_SCANCODE_RIGHT:case SDL_SCANCODE_PAGEDOWN:guidePage(1);break;
-    case SDL_SCANCODE_HOME:guide.page=0;break;
-    case SDL_SCANCODE_END:guide.page=guidePageCount-1;break;
-    case SDL_SCANCODE_TAB:guide.focus=(guide.focus+(shift?6:1))%7;break;
-    case SDL_SCANCODE_UP:guide.focus=(guide.focus+6)%7;break;
-    case SDL_SCANCODE_DOWN:guide.focus=(guide.focus+1)%7;break;
-    case SDL_SCANCODE_RETURN:case SDL_SCANCODE_KP_ENTER:case SDL_SCANCODE_SPACE:guideActivate(guide.focus);break;
-    default:break;
-    }
-}
-void guideMouse(int x,int y,int button){
-    if(button==4||button==5){guidePage(button==4?-1:1);return;}
-    int control=-1;
-    if(x>=240&&x<624&&y>=256&&y<280)control=0;
-    else if(x>=240&&x<624&&y>=288&&y<312)control=1;
-    else if(x>=16&&x<430&&y>=320&&y<344)control=2;
-    else if(x>=16&&x<216&&y>=288&&y<312)control=6;
-    else if(y>=368&&y<394){
-        if(x>=16&&x<128)control=3;
-        else if(x>=144&&x<256)control=4;
-        else if(x>=480&&x<624)control=5;
-    }
-    if(control<0)return;
-    guide.focus=control;
-    if(button==1)guideActivate(control);
-}
-void guideButton(int x,int y,int w,const std::string&label,int control,bool enabled=true){
-    fill(x,y,w,24,guide.focus==control&&enabled?selectionBar:0xff203137);
-    if(guide.focus==control&&enabled)fill(x,y,w,1,heading);
-    drawTextAt(label,x+8,y/cellHeight,enabled?bright:dim);
-}
-void guideDraw(unsigned *pixels){
-    image=pixels;loadFont();fill(0,0,width,height,0xff0a1316);
-    fill(0,0,width,32,0xff18292c);
-    drawText("TUIN ENGINE // FIELD GUIDE",2,0,heading);
-    drawTextRight(std::to_string(guide.page+1)+" / "+std::to_string(guidePageCount),78,0,description);
-    fill(228,48,1,264,separator);
-    fill(16,48,200,256,0xff0c191d);
-    static auto art=guideDecode(guidePortraitRuns,guidePortraitWidth*guidePortraitHeight);
-    for(int y=0;y<224;++y)for(int x=0;x<224;++x){
-        unsigned c=art[(y*guidePortraitHeight/224)*guidePortraitWidth+x*guidePortraitWidth/224],a=c>>24;
-        if(!a)continue;
-        unsigned &out=image[(64+y)*width+4+x];
-        if(a==255)out=c;
-        else {unsigned result=0xff000000u;for(int shift=0;shift<24;shift+=8)result|=((((c>>shift)&255)*a+((out>>shift)&255)*(255-a))/255)<<shift;out=result;}
-    }
-    guideButton(16,288,200,std::string("ROMERO NOTES: ")+(settings.romeroCommentary?"ON":"OFF"),6);
-    const auto &page=guidePages[guide.page];drawTextAt(page.title,240,3,heading);
-    int row=5;
-    for(auto paragraph:page.paragraphs){
-        auto lines=wrap(paragraph,376,3);
-        for(auto &line:lines)drawTextAt(line,240,row++,text);
-        ++row;
-    }
-    guideButton(240,256,384,std::string("Z REWIND: ")+(settings.rewind?"ON":"OFF"),0);
-    guideButton(240,288,384,std::string("F BULLET TIME: ")+(settings.bulletTime?"ON":"OFF"),1);
-    if(guide.focus==2)fill(16,320,414,24,0xff203137);
-    fill(24,324,12,12,settings.startupGuide?onColor:dim);
-    if(settings.startupGuide)drawTextAt("X",26,20,0xff0a1316);
-    drawTextAt(std::string("SHOW THIS GUIDE ON STARTUP: ")+(settings.startupGuide?"ON":"OFF"),48,20,bright);
-    drawText("CLICK TO CHOOSE / WHEEL OR ARROWS: PAGES / TAB: FOCUS",2,22,description);
-    guideButton(16,368,112,"PREVIOUS",3,guide.page>0);
-    guideButton(144,368,112,guide.page+1==guidePageCount?"FINISH":"NEXT",4);
-    guideButton(480,368,144,"CONTINUE",5);
-}
-void guideStartup(){
-    if(guide.startupChecked||!settings.accelerated)return;
-    if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;
-    guide.startupChecked=true;
-    if(!settings.startupGuide||netgame||demoplayback||demorecording)return;
-    if(M_CheckParm((char*)"-rendercheck")&&!M_CheckParm((char*)"-renderguide"))return;
-#ifdef DOOM_TEST_DRIVER
-    if(!getenv("DOOM_TEST_STARTUP_GUIDE")&&!M_CheckParm((char*)"-renderguide"))return;
-#endif
-    guideOpen();
-}
-void guideShutdown(){
-    guideClose();
-    if(guide.cursor)SDL_DestroyCursor(guide.cursor);
-    guide.cursor=guide.previousCursor=nullptr;
-}
+#include "startup_guide_menu.h"

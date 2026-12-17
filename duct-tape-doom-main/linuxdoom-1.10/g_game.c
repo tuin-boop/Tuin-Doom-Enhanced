@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "p_arena.h"
 #include "m_arcade.h"
 #include "p_notices.h"
@@ -1409,7 +1410,7 @@ void G_DoLoadGame (void)
     // done
     {int offset=(int)(save_p+1-savebuffer)+NOTICE_SAVE_BYTES+8+numsectors;
      if(length>=offset)P_GlobalDigLoad(savebuffer+offset,length-offset);}
-    {int arenaBytes=P_ArenaLoad(savebuffer,length-retiredPortalBytes);SV_Load(savebuffer,length-arenaBytes-retiredPortalBytes);}
+    {int arenaBytes=P_ArenaLoad(savebuffer,length-retiredPortalBytes);int bossBytes=P_BossHealthLoad(savebuffer,length-arenaBytes-retiredPortalBytes);SV_Load(savebuffer,length-arenaBytes-bossBytes-retiredPortalBytes);}
     if(exitSpecials){
         for(int n=0;n<numlines;n++)if(exitSpecials[n])lines[n].special=exitSpecials[n];
         free(exitSpecials);
@@ -1444,7 +1445,7 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
 {
     char name2[VERSIONSIZE];
     int i;
-    size_t capacity = P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize();
+    size_t capacity = P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize()+P_BossHealthSave(NULL);
     save_p = savebuffer = calloc(1, capacity);
     if (!savebuffer) I_Error("Could not allocate savegame buffer");
 
@@ -1475,6 +1476,7 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
     save_p += P_SaveDoorDamage(save_p);
     save_p += P_GlobalDigSave(save_p);
     save_p += SV_Save(save_p);
+    save_p += P_BossHealthSave(save_p);
     save_p += P_ArenaSave(save_p);
     int length = (int)(save_p - savebuffer);
     if ((size_t)length > capacity)

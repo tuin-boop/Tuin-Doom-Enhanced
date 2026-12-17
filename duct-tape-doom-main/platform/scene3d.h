@@ -63,6 +63,7 @@ bool voxelDetected();
 struct Settings {
     int skyLayers=1;
     int outdoorWallFinish=0;
+    int slidingDoors=0; // Experimental split doors; opt in, local accelerated solid maps.
     int monsterLightBlocks=1,flashRooms=1,gpuBakes=0,doorwayLight=1,soundOutput=0,roomTails=1,farRooms=3;
     int nearMissSounds=1;
     int fullscreen=0;
@@ -182,6 +183,7 @@ struct Settings {
     int runReplaySmooth=1;
     float bulletTimeSpeed=30;
     int timedBerserk=0;
+    int bossAmmo=0,bossHealthBars=1,bossSecondPhases=0;
     int doorBlowout=0;
     int keyDoorShield=1,switchDoorShield=1;
     int wallDamage=250;

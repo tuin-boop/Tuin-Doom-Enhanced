@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "p_run_replay.h"
 #include "p_berserk.h"
 #include "p_corpse_gibs.h"
@@ -205,7 +206,10 @@ void applySettings() {
     p_bullettime=settings.bulletTime;
     p_bullettime_speed=settings.bulletTimeSpeed;
     if(!RunReplay_Playing())p_timedberserk=settings.timedBerserk;
+    if(!RunReplay_Playing())p_bossammo=settings.bossAmmo?5:0;
+    if(!RunReplay_Playing())p_bossphase=settings.bossSecondPhases;
     if(!RunReplay_Playing())p_barrelcorpsegibs=settings.barrelCorpseGibs?3:0;
+    if(!RunReplay_Playing())p_sidewaysdoors=settings.accelerated&&settings.slidingDoors&&SV_MapMode();
     R_CorpseGib=settings.accelerated?retroCorpseGibbed:nullptr;
     R_BloodGib=settings.accelerated&&settings.bloodStyle==1?+[](mobj_t *m){retroBloodGib(*m);}:nullptr;
     if(!p_bullettime&&!RunReplay_Playing())P_BulletTimeSet(0);
@@ -732,6 +736,25 @@ std::vector<unsigned> hudPixels(const unsigned *pixels) {
         int barY=std::min(SCREENHEIGHT-1,3+label[1]+2);
         for(int x=0;x<36;++x)overlay[barY*SCREENWIDTH+int(center)-18+x]=x<fill?0xff000000u|color:0x80301515u;
     }
+    if(settings.bossHealthBars&&worldPending&&gamestate==GS_LEVEL&&!menuactive&&!pdaActive&&!automapactive&&!r_photoactive&&!director_watch&&!(director_demo&&demoplayback)){
+        int current,maximum;const char *name;
+        if(P_BossHealthView(&current,&maximum,&name)){
+            int y=settings.fps?30:4;
+            auto label=drawDoomHudText(overlay,name,SCREENWIDTH/2,y,0xe9bb75);
+            int barY=y+label[1]+2,width=120,left=(SCREENWIDTH-width)/2;
+            for(int row=0;row<2;++row){
+                if(!P_BossHealthBar(row,&current,&maximum))break;
+                int fill=int(std::clamp(double(current)/maximum,0.0,1.0)*width+.5),rowY=barY+row*7;
+                for(int yy=0;yy<5;++yy)for(int x=-1;x<=width;++x){
+                    unsigned color=yy==0||yy==4||x<0||x==width?0xff654b32u:x<fill?(yy==1?0xffed6950u:0xffae281fu):0xc0231010u;
+                    if(rowY+yy<SCREENHEIGHT)overlay[(rowY+yy)*SCREENWIDTH+left+x]=color;
+                }
+            }
+        }
+    }
+    if(worldPending&&gamestate==GS_LEVEL&&!menuactive&&!pdaActive&&!automapactive&&!r_photoactive&&!director_watch&&!(director_demo&&demoplayback)){
+        if(const char *warning=P_BossPhaseWarning())drawDoomHudText(overlay,warning,SCREENWIDTH/2,settings.fps?48:22,0xff7844);
+    }
     if(P_RewindActive()&&worldPending&&!menuactive&&!pdaActive) {
         char remaining[40];snprintf(remaining,sizeof(remaining),"%.1F SECONDS LEFT",P_RewindSeconds());
         drawNotice(overlay,"REWIND",remaining,0x78d8ff,1.f,80,0,true);
@@ -1231,3 +1254,15 @@ extern "C" void I_TestPS2Style(int enabled) {
     if(settings.filter!=filter||settings.retro!=retro||settings.palette!=palette)I_Error("PS2 style changed other preferences");
     printf("PASS PS2 style config, defaults, dependency and independent toggle %d\n",enabled);
 }
+
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestSlidingDoors(int on){settings.slidingDoors=on;applySettings();}
+#endif
+
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestBossOptions(int hp,int bars){settings.bossAmmo=hp;settings.bossHealthBars=bars;applySettings();}
+#endif
+
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestBossPhases(int on){settings.bossSecondPhases=on;applySettings();}
+#endif

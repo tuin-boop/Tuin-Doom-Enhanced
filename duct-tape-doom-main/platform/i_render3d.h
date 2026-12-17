@@ -26,6 +26,9 @@ void I_Render3DFullscreenChanged(int enabled);
 void I_Render3DSettingsMenu(void);
 void I_Render3DStartupGuide(void);
 void I_Render3DGuideShutdown(void);
+/* Original portrait pixels and its logical menu rectangle. Composite after
+   scaling the menu, so the portrait never passes through its small canvas. */
+int I_Render3DGuidePortrait(const unsigned **pixels, int *width, int *height, int rect[4]);
 int I_Render3DSettingsOpen(void);
 void I_Render3DSettingsKey(int scancode, int shift);
 void I_Render3DSettingsClick(int x, int y, int button);

@@ -8,6 +8,10 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ![Tuin Engine pixel logo](assets/branding/tuin-engine-logo.png)
 
+## Latest update
+
+The [December 17 release](docs/changes/RELEASE-2026-12-17-BOSS-GUIDE-REWIND.md) adds optional [boss encounters](BOSS-HEALTH.md) with **base HP + 40% carried-ammo damage**, attack phases and separate Baron bars; experimental [split sliding doors](SIDEWAYS-DOORS.md); the redesigned **F1 field guide** with 216 adjustable settings; and smoother background rewind recording. Boss scaling, attack phases and sliding doors start off.
+
 ## Getting started
 
 1. Download `Tuin-Engine.exe` from Releases.
@@ -15,10 +19,12 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 3. Add any compatible map WADs, then click **PLAY DOOM**.
 4. Press **F4** for settings and bundled-mod toggles; **F5** opens the cheat/test menu.
 
-The startup field guide introduces the controls and features over 26 pages,
-with mouse buttons, mouse-wheel page navigation and keyboard support. Choose
-**Rewind** and **Bullet time** on or off directly in the guide, and uncheck
-**Show this guide on startup** if you prefer. Reopen it from **F4 > Game > Startup guide**.
+The startup field guide introduces the controls and features over 30 pages,
+with a Lucida Console menu, mouse navigation and keyboard support. Related switches
+appear on each chapter; **All options** exposes the complete F4 settings catalogue,
+including choices, sliders and full descriptions. Changes save immediately. Uncheck
+**Show this guide on startup** if you prefer. Press **F1** to open or close it anytime,
+even with startup disabled, or use **F4 > Game > Startup guide**.
 Bullet time also has a switch under **F4 > Gameplay > Time controls**; disabling
 it keeps hold-F flashlight control available.
 
@@ -195,3 +201,7 @@ This is targeted native support for the supplied mod versions, **not a general Z
 - The supplied Toasty portrait/audio are separate media assets; the engine's GPL does not relicense those assets.
 
 See [LICENSE](LICENSE), [licenses/NOTICE.txt](licenses/NOTICE.txt), and [licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md). Original per-component licensing and attribution requirements remain applicable.
+
+Experimental local trial: F4 > Destruction > Destruction and doors > **Split sliding doors (experimental)**. Off by default. [Details and limits](SIDEWAYS-DOORS.md).
+
+Optional [ammo-scaled boss encounters and Doom-font boss bars](BOSS-HEALTH.md) are available in F4 > Gameplay > Combat and arenas.

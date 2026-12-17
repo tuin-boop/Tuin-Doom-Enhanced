@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "m_arcade.h"
 /* Native adaptation of the supplied FluidMonsters FluidWalk mixin.
  * Transient substeps stay outside mobj_t so existing saves remain readable.
@@ -52,8 +53,8 @@ void P_FluidReset(void){
     for(int i=0;i<1024;++i){walk_t *entry=walks[i];while(entry){walk_t *next=entry->next;Z_Free(entry);entry=next;}walks[i]=NULL;}
     stepping=NULL;divisor=1;
 }
-fixed_t P_FluidMoveSpeed(mobj_t *actor){return (fixed_t)((int64_t)actor->info->speed*FRACUNIT/(stepping==actor?divisor:1));}
-fixed_t P_FluidFloatSpeed(mobj_t *actor){return FLOATSPEED/(stepping==actor?divisor:1);}
+fixed_t P_FluidMoveSpeed(mobj_t *actor){return (fixed_t)((int64_t)actor->info->speed*FRACUNIT*(P_BossSpecialCaco(actor)?3:1)/(stepping==actor?divisor:1));}
+fixed_t P_FluidFloatSpeed(mobj_t *actor){return FLOATSPEED*(P_BossSpecialCaco(actor)?3:1)/(stepping==actor?divisor:1);}
 int P_FluidChase(mobj_t *actor,actionf_p1 action){
     if(!P_FluidEnabled()||!supported(actor)||(actor->flags&MF_SKULLFLY))return 0;
     if(action!=(actionf_p1)A_Chase&&action!=(actionf_p1)A_VileChase&&action!=(actionf_p1)A_Hoof&&action!=(actionf_p1)A_Metal&&action!=(actionf_p1)A_BabyMetal)return 0;

@@ -1,3 +1,5 @@
+#include "p_bosshealth.h"
+void A_FaceTarget(mobj_t *actor);
 #include "p_run_replay.h"
 #include "p_arena.h"
 // Emacs style mode select   -*- C++ -*- 
@@ -708,6 +710,7 @@ void A_Chase (mobj_t*	actor)
 {
     int		delta;
 
+    if(P_BossPhaseBusy(actor)){A_FaceTarget(actor);return;}
     if (actor->reactiontime)
 	actor->reactiontime--;
 				
@@ -880,6 +883,7 @@ void A_SPosAttack (mobj_t* actor)
     if (!actor->target)
 	return;
 
+    if(P_BossSpiderAttack(actor))return;
     S_StartSound (actor, sfx_shotgn);
     P_AggressiveShotBegin(actor);
     A_FaceTarget (actor);
@@ -1042,7 +1046,7 @@ void A_HeadAttack (mobj_t* actor)
     }
     
     // launch a missile
-    P_SpawnMissile (actor, actor->target, MT_HEADSHOT);
+    if(!P_BossCacoAttack(actor))P_SpawnMissile (actor, actor->target, MT_HEADSHOT);
 }
 
 void A_CyberAttack (mobj_t* actor)
@@ -1050,6 +1054,7 @@ void A_CyberAttack (mobj_t* actor)
     if (!actor->target)
 	return;
 		
+    if(P_BossPhaseBusy(actor))return;
     A_FaceTarget (actor);
     P_SpawnMissile (actor, actor->target, MT_ROCKET);
 }
@@ -1071,7 +1076,7 @@ void A_BruisAttack (mobj_t* actor)
     }
     
     // launch a missile
-    P_SpawnMissile (actor, actor->target, MT_BRUISERSHOT);
+    if(!P_BossBaronAttack(actor))P_SpawnMissile (actor, actor->target, MT_BRUISERSHOT);
 }
 
 

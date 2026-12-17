@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 #include "internal.h"
 #include "../mod_archive.h"
 #include "../voxel_model.h"
@@ -115,9 +116,10 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   bool full=frame&FF_FULLBRIGHT;if(!full)mode|=MODE_RELIT;
   bool eyes=settings.glowingEyes&&settings.voxelEyes&&(thing.flags&MF_COUNTKILL)&&thing.health>0;
   if(eyes)mode|=MODE_GLOWING_EYES;
-  float dx=camera.eye[0]-x,dy=camera.eye[1]-y;
-  const float localEye[3]={cs*dx+sn*dy+m.pivot[0],sn*dx-cs*dy+m.pivot[1],m.pivot[2]-(camera.eye[2]-z)};
-  if(!M_CheckParm((char*)"-cpuvoxels")){
+  float scale=P_BossActorScale(&thing);
+  float dx=(camera.eye[0]-x)/scale,dy=(camera.eye[1]-y)/scale;
+  const float localEye[3]={cs*dx+sn*dy+m.pivot[0],sn*dx-cs*dy+m.pivot[1],m.pivot[2]-(camera.eye[2]-z)/scale};
+  if(scale==1&&!M_CheckParm((char*)"-cpuvoxels")){
    VoxelInstance instance={entry.key,imageKey,{x,y,z,0},{m.pivot[0],m.pivot[1],m.pivot[2],light},{cs,sn,0,0},
     {full?0:baked[0],full?0:baked[1],full?0:baked[2],0},{localEye[0],localEye[1],localEye[2],0},{mode,statics,tint,0}};
    (&out==&mirrorBatches?voxelMirrorDraws:voxelDraws).push_back(instance);return true;
@@ -126,7 +128,7 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   for(const auto &f:m.faces){if((localEye[f.axis]-f.p[f.axis])*f.sign<=0)continue;int u=(f.axis+1)%3,v=(f.axis+2)%3;Vertex q[4];
    for(int n=0;n<4;++n){auto p=f.p;p[u]+=(n==1||n==2)?f.w:0;p[v]+=n>=2?f.h:0;
     float lx=p[0]-m.pivot[0],ly=-(p[1]-m.pivot[1]);
-    q[n]={x+cs*lx-sn*ly,y+sn*lx+cs*ly,z+m.pivot[2]-p[2],float(f.tx+((n==1||n==2)?f.w:0)),float(f.ty+(n>=2?f.h:0)),light,mode};
+    q[n]={x+scale*(cs*lx-sn*ly),y+scale*(sn*lx+cs*ly),z+scale*(m.pivot[2]-p[2]),float(f.tx+((n==1||n==2)?f.w:0)),float(f.ty+(n>=2?f.h:0)),light,mode};
     q[n].red=full?0:baked[0];q[n].green=full?0:baked[1];q[n].blue=full?0:baked[2];q[n].statics=statics;q[n].lampTint=tint;
    }
    if(f.sign>0)quad(vertices,q[0],q[1],q[2],q[3]);else quad(vertices,q[3],q[2],q[1],q[0]);

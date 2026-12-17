@@ -1,3 +1,4 @@
+#include "p_bosshealth.h"
 /* The visible world each frame: leaf visibility, walls, flats and things
    batched per texture. */
 #include "internal.h"
@@ -50,6 +51,7 @@ static void addWall(const line_t &line,int side,Point a,Point b,float bottom,flo
     }
     lampGlow(out,first,sides[line.sidenum[side]].sector,wallImage(tex));
 }
+#include "sliding_doors.inc"
 // The mirrored pass draws the world a second time, so it runs only while a
 // reflective floor can be on screen. Doom's own visibility answers that: the
 // BSP front to back from the eye, one-sided walls and closed doors covering
@@ -362,7 +364,7 @@ static void flatGeometry(const std::vector<float> &skyTop) {
                 continue;
             }
             int lump=firstflat+flattranslation[flat]; lumpImage(lump,true);
-            float z=sectorHeight(sector,ceiling),light=lighting(support>=0?&sectors[support]:sector);
+            float z=ceiling?ceilZ(sector):floorZ(sector),light=lighting(support>=0?&sectors[support]:sector);
             if(ceiling&&support>=0){float floor=floorZ(sector);P_GlobalDigBreachRoomBounds(int(sector-sectors),&floor,&z);}
             // MODE_MIRROR_FLOOR: this floor samples the mirrored pass.
             unsigned mirror=reflectionActive&&!ceiling&&sectorMist[sector-sectors].reflective&&std::abs(z-reflectionPlane)<0.5f?MODE_MIRROR_FLOOR:0;
@@ -410,7 +412,7 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
                 float bf=floorZ(back),bc=ceilZ(back);
                 bool sharedSky=front->ceilingpic==skyflatnum&&back->ceilingpic==skyflatnum;
                 if(bc<ceil&&!sharedSky) {
-                    float anchor=(line.flags&ML_DONTPEGTOP)?ceil:bc+(s.toptexture?units(textureheight[s.toptexture]):0);
+                    float anchor=(line.flags&ML_DONTPEGTOP)?ceil:((SD_Enabled()&&SD_Description(int(back-sectors)))?bf:bc)+(s.toptexture?units(textureheight[s.toptexture]):0);
                     addWall(line,side,a,b,std::max(bc,floor),ceil,s.toptexture,anchor+row,light,facing,1);
                 }
                 if(bf>floor) {
@@ -506,6 +508,8 @@ struct MirrorView { float eye[2],right[2]; };
 // and facing the mirrored camera. The player's own sprite gets only that one.
 static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,const Flash *beam,std::vector<Caster> &casters,
                      const MirrorView *mirror,const ThingLighting &lit) {
+    if(P_BossHidden(thing))return;
+    float bossScale=P_BossActorScale(thing);
     bool self=thing==players[displayplayer].mo&&!director_view_active;
     if(thing->type==MT_BLOOD&&settings.bloodStyle==1&&settings.blood&&settings.bloodSpray)return;
     if((self&&!mirror)||thing->sprite<0||thing->sprite>=numsprites) return;
@@ -537,6 +541,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         pose.squash*=death.bend;pose.flatten=death.settle;
         posed=posed||death.settle>0;
     }
+    if(bossScale!=1)posed=false;
     if(posed)z+=pose.lift;
     bool ragdoll=false;
     float strongest=0;ShadowLight shadowLight{};
@@ -592,14 +597,14 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         int bloodTint=thing->type==MT_BLOOD?(thing->flags&MF_TRANSLATION)>>MF_TRANSSHIFT:0;
         Image &sourceImage=bloodTint?bloodSpriteImage(lump,bloodTint,spriteKey):lumpImage(lump,false);
         Image &image=thing->player?playerColourImage(sourceImage,spriteKey,(thing->flags&MF_TRANSLATION)>>MF_TRANSSHIFT,spriteKey):sourceImage;
-        float left=-(float)image.left,right=left+image.width,top=z+image.top,bottom=top-image.height;
+        float left=-float(image.left)*bossScale,right=left+image.width*bossScale,top=z+image.top*bossScale,bottom=top-image.height*bossScale;
         if((thing->flags&MF_COUNTKILL)&&thing->health>0){
             float floor=floorZ(&sectors[i]),ceiling=ceilZ(&sectors[i]);
             float shift=std::max(0.f,floor-bottom);
-            if(sectors[i].ceilingpic!=skyflatnum&&ceiling-floor>=image.height)shift=std::min(shift,ceiling-top);
+            if(sectors[i].ceilingpic!=skyflatnum&&ceiling-floor>=image.height*bossScale)shift=std::min(shift,ceiling-top);
             top+=shift;bottom+=shift;
         }
-        float fittedFeet=top-image.top;
+        float fittedFeet=top-image.top*bossScale;
         if(death.fall.active&&!death.fall.rig) {
             // A fall's drawing set down on the floor, lifted, pressed flat.
             float keep=1-death.fall.flatten;
@@ -716,6 +721,7 @@ void geometry(const Uniforms &camera,float fraction) {
     if(!buildSolidScene(fraction)){
         flatGeometry(skyTop);timing(3);
         wallGeometry(camera,skyTop,planGlassCaptures(camera));
+        slidingDoorGeometry(camera);
         outdoorFinishGeometry(camera,skyTop);
         buildDigMesh();
         buildSolidMapMesh();
@@ -779,3 +785,24 @@ void geometry(const Uniforms &camera,float fraction) {
     }
 }
 } // namespace doom3d
+
+#ifdef DOOM_TEST_DRIVER
+extern "C" int I_TestSlidingDoorSurfaces(int index) {
+    using namespace doom3d;
+    const auto *d=SD_Description(index);if(!d)return 0;
+    const auto &room=sectors[index];int roof=0,tracks=0;float edgeLow=INFINITY,edgeHigh=-INFINITY;std::set<int> materials;
+    for(int n=0;n<room.linecount;++n){const auto &line=*room.lines[n];int side=line.frontsector==&room?0:1;
+        if(line.sidenum[side]>=0){int tex=sides[line.sidenum[side]].midtexture;if(tex>0)materials.insert(texturetranslation[tex]);}}
+    int ceiling=-1-(firstflat+flattranslation[room.ceilingpic]);
+    for(const auto &batch:batches)for(size_t n=0;n+2<batch.second.size();n+=3){
+        const auto &a=batch.second[n],&b=batch.second[n+1],&c=batch.second[n+2];
+        float x=(a.x+b.x+c.x)/3-d->x,y=(a.y+b.y+c.y)/3-d->y,z=(a.z+b.z+c.z)/3;
+        float u=x*d->ux+y*d->uy,v=-x*d->uy+y*d->ux;
+        if(std::abs(u)>=d->halfWidth-.1f||std::abs(v)>=d->halfDepth-.1f)continue;
+        if(batch.first==ceiling){if(std::abs(z-d->top)>.01f)return 0;++roof;}
+        if(materials.count(batch.first)&&z>floorZ(&room)+1&&z<d->top-1){++tracks;edgeLow=std::min({edgeLow,a.z,b.z,c.z});edgeHigh=std::max({edgeHigh,a.z,b.z,c.z});}
+    }
+    printf("Sliding door surfaces: %d fixed roof triangles, %d track edge triangles\n",roof,tracks);
+    return roof>0&&tracks>=4&&std::abs(edgeLow-floorZ(&room))<.01f&&std::abs(edgeHigh-d->top)<.01f;
+}
+#endif

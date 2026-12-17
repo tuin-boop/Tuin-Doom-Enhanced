@@ -20,6 +20,9 @@ namespace gpu3d {
 // coordinates place the 640x400 image at a whole-pixel scale in the middle;
 // beyond it the clamped border texels dim the view.
 static std::vector<Vertex> settingsQuad;
+static std::vector<Vertex> guidePortraitQuad;
+static GpuTextureRef guidePortraitTexture;
+static bool guidePortraitSmooth=false;
 static std::vector<Vertex> videoQuad,videoBackdropQuad;
 static GpuTextureRef videoTexture,videoBackdrop;
 static GpuTextureRef videoBezel;
@@ -104,6 +107,11 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
         SDL_BindGPUFragmentSamplers(pass,0,&panel,1);
         drawVertices(pass,settingsQuad);
     }
+    if(!guidePortraitQuad.empty()&&guidePortraitTexture){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding portrait={gpu(guidePortraitTexture),guidePortraitSmooth?linearClamp:nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&portrait,1);drawVertices(pass,guidePortraitQuad);
+    }
     SDL_EndGPURenderPass(pass);
 }
 static void capture(SDL_GPUCommandBuffer *command,const FrameView &view,int w,int h) {
@@ -146,6 +154,18 @@ static void layoutSettingsPanel(Uint32 drawableWidth,Uint32 drawableHeight,std::
     image.assign((size_t)DOOM_SETTINGS_WIDTH*DOOM_SETTINGS_HEIGHT,0);
     I_Render3DSettingsDraw(image.data());
     settingsQuad=panelQuad(drawableWidth,drawableHeight,settingsOrigin,settingsScale);
+    const unsigned *art=nullptr;int aw=0,ah=0,rect[4];
+    if(I_Render3DGuidePortrait(&art,&aw,&ah,rect)){
+        if(!guidePortraitTexture){
+            std::vector<unsigned> rgba((size_t)aw*ah);
+            for(size_t i=0;i<rgba.size();++i){unsigned c=art[i];rgba[i]=(c&0xff00ff00u)|(c&255)<<16|(c>>16&255);}
+            guidePortraitTexture=gpuCreateTexture(GpuFormat::RGBA8,aw,ah,rgba.data(),aw*4);
+        }
+        float x=settingsOrigin[0]+rect[0]*settingsScale,y=settingsOrigin[1]+rect[1]*settingsScale;
+        float pw=rect[2]*settingsScale,ph=rect[3]*settingsScale;
+        guidePortraitSmooth=(int)pw%aw!=0||(int)ph%ah!=0;
+        screenQuad(guidePortraitQuad,2*x/drawableWidth-1,1-2*y/drawableHeight,2*pw/drawableWidth,2*ph/drawableHeight,0,0,1,1);
+    }
     if(!logged){fprintf(stderr,"F4 settings: panel draw ready.\n");fflush(stderr);logged=true;}
 }
 // Mirrors and probes draw the whole map from elsewhere; a depth prepass of
@@ -485,6 +505,7 @@ static void submitProfiled(SDL_GPUCommandBuffer *render,uint64_t frameStart) {
 }
 void releaseReflection() {
     picturePreviewTexture.reset();picturePreviewQuad.clear();
+    guidePortraitTexture.reset();guidePortraitQuad.clear();
     videoTexture.reset();videoBackdrop.reset();videoBezel.reset();videoSerial=0;videoWidth=videoHeight=0;
     release(scanColor);release(scanDepth);
     for(MirrorTarget *t:{&liquidMirror,&glassMirror}) {release(t->color);release(t->depth);t->width=t->height=0;}
@@ -719,13 +740,13 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         transient.push_back(&toastyQuad);
     }
     for(const auto &draw:weapons)transient.push_back(&draw.vertices);
-    std::vector<unsigned> settingsImage;settingsQuad.clear();
+    std::vector<unsigned> settingsImage;settingsQuad.clear();guidePortraitQuad.clear();
     const bool settingsOpen=I_Render3DSettingsOpen();
     static uint64_t settingsGpuTraceAt=0;
     const uint64_t settingsGpuTraceNow=SDL_GetTicksNS();
     const bool traceSettingsGpu=settingsOpen&&(!settingsGpuTraceAt||settingsGpuTraceNow-settingsGpuTraceAt>=5000000000ULL);
     if(traceSettingsGpu)settingsGpuTraceAt=settingsGpuTraceNow;
-    if(settingsOpen) {layoutSettingsPanel(drawableWidth,drawableHeight,settingsImage);transient.push_back(&settingsQuad);}
+    if(settingsOpen) {layoutSettingsPanel(drawableWidth,drawableHeight,settingsImage);transient.push_back(&settingsQuad);if(!guidePortraitQuad.empty())transient.push_back(&guidePortraitQuad);}
     // Profiling: the scene goes in a command buffer of its own, timed by a
     // fence. The swapchain's may wait for the compositor, which in a window
     // keeps the display's rate even without vsync.

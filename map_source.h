@@ -9,6 +9,7 @@ struct MapRegion {
  float floor=0,ceiling=0;
  bool breakFloor=true,breakCeiling=true;
  bool movingFloor=false,movingCeiling=false;
+ Vec slideCenter{},slideAxis{};float slideHalfWidth=0,slideTop=0,slideOpen=0;
  std::vector<MapEdge> edges;
 };
 // Immutable XY topology plus current sector heights. Tiles use absolute grid
@@ -20,6 +21,9 @@ public:
  static constexpr float step=4;
  void reset(std::vector<MapRegion> regions);
  bool heights(int sector,float floor,float ceiling);
+ void slidingDoors(bool on){sideways=on;}
+ bool slidingDoor(int sector)const;
+ bool slidingNear(Vec p,float radius,float height)const;
  float sample(Vec point)const;
  float depth(Vec point)const;
  Volume tile(int x,int y,int z,bool mesh=true)const;
@@ -34,6 +38,9 @@ private:
   Vec lo,hi;
  };
  std::vector<Region> regions;
+ bool sideways=false;
+ float ceiling(const MapRegion&)const;
+ float gapDistance(const MapRegion&,float x,float y)const;
  struct ColumnRegion {size_t region;std::array<float,(tileCells+1)*(tileCells+1)> distances;};
  // XY topology never moves with lifts. Cache distances independently of Z.
  mutable std::map<std::array<int,2>,std::vector<ColumnRegion>> horizontalTiles;

@@ -25,6 +25,7 @@ extern "C" {
 #include "doomdef.h"
 #include "doomstat.h"
 #include "p_tiny.h"
+#include "p_side_doors.h"
 #include "r_state.h"
 #include "r_sky.h"
 #include "doomdata.h"
@@ -712,7 +713,7 @@ bool bakesPending();
 struct ProfileTimer { double &total; uint64_t start=profileStart(); ~ProfileTimer() {profileAdd(total,start);} };
 inline uint8_t *flatCell(FlatLayer layer,size_t cell) {return &flatLightCells[4*((size_t)layer*mapWidth*mapHeight+cell)];}
 inline float floorZ(const sector_t *sector) {return sectorHeight(sector,false);}
-inline float ceilZ(const sector_t *sector) {return sectorHeight(sector,true);}
+inline float ceilZ(const sector_t *sector) {float z=sectorHeight(sector,true);return p_sidewaysdoors?SD_RenderCeiling(int(sector-sectors),z):z;}
 // Calls texel(cell index, x, y, z) for each texel of a wall strip, at a
 // point just in front of the side, in its own sector.
 template<class Texel> void forStripTexels(const BakeStrip &strip,Texel texel) {

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "guide_font.h"
 extern "C" {
 #include "doomtype.h"
 #include "doomdef.h"
@@ -579,6 +580,13 @@ void drawChangedMark(int row,bool enabled) {
 
 void I_Render3DStartupGuide(void){guideStartup();}
 void I_Render3DGuideShutdown(void){guideShutdown();}
+int I_Render3DGuidePortrait(const unsigned **pixels,int *artWidth,int *artHeight,int rect[4]){
+    if(!guide.open||guide.options)return 0;
+    static const auto art=guideDecode(guidePortraitRuns,guidePortraitWidth*guidePortraitHeight);
+    *pixels=art.data();*artWidth=guidePortraitWidth;*artHeight=guidePortraitHeight;
+    rect[0]=24;rect[1]=216;rect[2]=rect[3]=128;
+    return 1;
+}
 
 void I_Render3DSettingsMenu(void) {
     if(panel.open)return;
@@ -612,6 +620,10 @@ void I_Render3DSettingsMenu(void) {
 int I_Render3DSettingsOpen(void) { return guide.open||panel.open||lan_menu; }
 
 void I_Render3DSettingsKey(int scancode,int shift) {
+    if(scancode==SDL_SCANCODE_F1&&!panel.binding&&!panel.colorWheel&&!lan_menu){
+        if(guide.open)guideClose();else if(panel.open)showGuideFromSettings();else guideOpen();
+        return;
+    }
     if(guide.open){guideKey(scancode,shift);return;}
     if(lan_menu){
         int key=0;
@@ -872,48 +884,82 @@ void I_Render3DSettings(void) { I_Render3DSettingsMenu(); }
 // Exercises the actual guide controls and the persisted option table.
 extern "C" int I_TestStartupGuide(void){
     if(!guide.open||(gamestate==GS_LEVEL&&!paused))return 0;
-    Settings saved=settings;
-    settings.bulletTimeSpeed=55;settingsChanged();
-    if(p_bullettime_speed!=55)return 0;
-    if(guide.cursor&&SDL_GetCursor()!=guide.cursor)return 0;
+    Settings saved=settings;guide.options=false;guideRefresh();
+    auto fail=[](const char *why){fprintf(stderr,"Guide check: %s\n",why);return 0;};
+#ifdef _WIN32
+    if(!guideLucida)return fail("Lucida Console did not load");
+#endif
+    if(guide.cursor&&SDL_GetCursor()!=guide.cursor)return fail("cursor");
     auto art=guideDecode(guidePortraitRuns,guidePortraitWidth*guidePortraitHeight);
-    if(art.size()!=size_t(guidePortraitWidth*guidePortraitHeight))return 0;
-    for(auto &page:guidePages)for(auto paragraph:page.paragraphs){
-        auto lines=wrap(paragraph,376,3);
-        if(lines.empty()||lines.back().find("...")!=std::string::npos)return 0;
+    if(art.size()!=size_t(guidePortraitWidth*guidePortraitHeight))return fail("portrait");
+    const unsigned *portrait=nullptr;int portraitW=0,portraitH=0,portraitRect[4];
+    if(!I_Render3DGuidePortrait(&portrait,&portraitW,&portraitH,portraitRect)||portraitW!=256||portraitH!=256||memcmp(portrait,art.data(),art.size()*sizeof(unsigned))||portraitRect[2]!=128||portraitRect[3]!=128)return fail("original full-resolution portrait");
+    for(int page=0;page<guidePageCount;++page){
+        int y=90;for(auto paragraph:guidePages[page].paragraphs){auto lines=guideWrap(paragraph,420);for(auto &line:lines){if(guideTextWidth(line)>420)return fail("text width");y+=12;}y+=4;}
+        if(y>224){fprintf(stderr,"Guide overflow %d ends at %d\n",page,y);return fail("chapter text overlaps controls");}
+        guide.page=page;guideRefresh();
+        std::string keys=guideRelated[page];size_t expected=keys.empty()?0:1+std::count(keys.begin(),keys.end(),'|');
+        if(guide.controls.size()!=expected)return fail("missing related option");
     }
-    I_Render3DSettingsClick(280,268,1);
-    if(settings.rewind||p_rewind)return 0;
-    I_Render3DSettingsClick(280,300,1);
-    if(settings.bulletTime||p_bullettime)return 0;
-    I_Render3DSettingsClick(80,328,1);
-    if(settings.startupGuide)return 0;
-    I_Render3DSettingsClick(80,300,1);
-    if(settings.romeroCommentary)return 0;
-    Settings parsed;int arg=M_CheckParm((char*)"-graphics");const char*path=arg&&arg+1<myargc?myargv[arg+1]:"graphics.cfg";FILE*f=fopen(path,"r");if(!f)return 0;
-    char key[64];double value;
-    while(fscanf(f,"%63s %lf",key,&value)==2)readOption(parsed,key,value);
-    fclose(f);finishReading(parsed);
-    if(parsed.rewind||parsed.bulletTime||parsed.startupGuide||parsed.romeroCommentary||parsed.bulletTimeSpeed!=55)return 0;
-    I_Render3DSettingsClick(180,380,1);if(guide.page!=1)return 0;
-    I_Render3DSettingsClick(300,120,5);if(guide.page!=2)return 0;
-    I_Render3DSettingsClick(60,380,1);if(guide.page!=1)return 0;
-    I_Render3DSettingsKey(SDL_SCANCODE_END,0);if(guide.page!=guidePageCount-1)return 0;
-    I_Render3DSettingsKey(SDL_SCANCODE_HOME,0);if(guide.page!=0)return 0;
-    I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
-    I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);
-    if(guide.page!=1)return 0;
-    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);
-    if(guide.open||paused)return 0;
-    // Reload saved preferences, then exercise the same path used at startup.
-    settings=parsed;guide.startupChecked=false;guideStartup();if(guide.open)return 0;
-    settings=saved;settingsChanged();
-    I_Render3DSettingsMenu();bool found=false;
+    settings.rewind=settings.bulletTime=settings.romeroCommentary=settings.startupGuide=1;
+    guide.page=0;guideRefresh();settingsChanged();
+    I_Render3DSettingsClick(580,238,1);if(settings.rewind||p_rewind)return fail("rewind live switch");
+    I_Render3DSettingsClick(580,266,1);if(settings.bulletTime||p_bullettime)return fail("bullet time live switch");
+    I_Render3DSettingsClick(580,294,1);if(settings.romeroCommentary)return fail("commentary switch");
+    I_Render3DSettingsClick(80,361,1);if(settings.startupGuide)return fail("startup footer");
+    guide.page=3;guideRefresh();guide.focus=1;float disabledSpeed=settings.bulletTimeSpeed;
+    I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);if(settings.bulletTimeSpeed!=disabledSpeed)return fail("disabled slider changed");settings.bulletTime=1;
+    int oldSpeed=(int)settings.bulletTimeSpeed;guide.focus=1;I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);
+    if(settings.bulletTimeSpeed<=oldSpeed||p_bullettime_speed!=settings.bulletTimeSpeed)return fail("slider live change");
+    guide.page=9;guideRefresh();guide.focus=1;int oldBlood=settings.bloodStyle;
+    I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);if(settings.bloodStyle==oldBlood)return fail("choice change");
+    guide.page=24;guideRefresh();settings.outdoorWallFinish=0;
+    I_Render3DSettingsClick(580,322,1);if(!guide.warning||settings.outdoorWallFinish)return fail("missing experimental confirmation");
+    I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);if(guide.warning||settings.outdoorWallFinish)return fail("confirmation must default to cancel");
+    I_Render3DSettingsClick(580,322,1);I_Render3DSettingsClick(390,251,1);
+    if(guide.warning||!settings.outdoorWallFinish)return fail("mouse confirmation");
+    I_Render3DSettingsClick(580,322,1);if(settings.outdoorWallFinish)return fail("disable experiment");
+    // Every registered setting is reachable once in the complete catalogue.
+    I_Render3DSettingsClick(500,28,1);if(!guide.options)return fail("all options tab");
+    if(I_Render3DGuidePortrait(&portrait,&portraitW,&portraitH,portraitRect))return fail("portrait leaked into option list");
+    int actual=0,expected=0;for(auto &tab:guide.tabs)for(auto &section:tab.sections)expected+=(int)section.options.size();
+    for(int tab=0;tab<(int)guide.tabs.size();++tab){guide.category=tab;auto pages=guideOptionPages();
+        for(int page=0;page<(int)pages.size();++page){guide.optionPage=page;guideRefresh();actual+=(int)guide.controls.size();
+            if(guide.controls.empty()||guide.controls.size()>5)return fail("catalogue pagination");
+            for(auto *o:guide.controls)if(!o->tip||!*o->tip)return fail("missing description");
+        }}
+    if(actual!=expected)return fail("catalogue omitted or duplicated settings");
+    settings.cornerPeek=1;Option *peek=guideFind("peek_left");if(!peek)return fail("missing key binding");
+    int oldPeek=settings.peekLeft;guideChange(*peek,1);if(!guide.binding)return fail("binding entry");
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);if(guide.binding||settings.peekLeft!=oldPeek)return fail("binding cancel");
+    guideChange(*peek,1);I_Render3DSettingsKey(SDL_SCANCODE_V,0);if(guide.binding||settings.peekLeft!=SDL_SCANCODE_V)return fail("binding apply");
+    // Description scrolling and mouse navigation use the same rendered coordinates.
+    guide.category=0;guide.optionPage=0;guideRefresh();guide.focus=0;
+    I_Render3DSettingsKey(SDL_SCANCODE_H,0);if(!guide.details)return fail("description keyboard");
+    I_Render3DSettingsClick(400,200,5);if(guide.detailScroll!=1)return fail("description scroll");
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);if(guide.details)return fail("description close");
+    I_Render3DSettingsClick(30,80+18,1);if(guide.category!=1)return fail("category mouse selection");
+    I_Render3DSettingsClick(500,28,1);if(guide.options)return fail("return to guide");
+    guide.page=0;guideRefresh();I_Render3DSettingsClick(320,385,1);if(guide.page!=1)return fail("next");
+    I_Render3DSettingsClick(300,120,5);if(guide.page!=2)return fail("wheel page");
+    I_Render3DSettingsClick(220,385,1);if(guide.page!=1)return fail("previous");
+    I_Render3DSettingsKey(SDL_SCANCODE_END,0);if(guide.page!=guidePageCount-1)return fail("last page");
+    I_Render3DSettingsKey(SDL_SCANCODE_HOME,0);if(guide.page!=0)return fail("first page");
+    guide.focus=0;I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);if(guide.focus!=1)return fail("tab focus");
+    Settings parsed;int arg=M_CheckParm((char*)"-graphics");const char *path=arg&&arg+1<myargc?myargv[arg+1]:"graphics.cfg";FILE *f=fopen(path,"r");if(!f)return fail("config file");
+    char key[64];double value;while(fscanf(f,"%63s %lf",key,&value)==2)readOption(parsed,key,value);fclose(f);finishReading(parsed);
+    if(parsed.rewind||parsed.romeroCommentary||parsed.startupGuide||parsed.bulletTimeSpeed!=settings.bulletTimeSpeed||parsed.bloodStyle!=settings.bloodStyle||parsed.outdoorWallFinish)return fail("persisted values");
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);if(guide.open||paused)return fail("close pause restoration");
+    settings=parsed;guide.startupChecked=false;guideStartup();if(guide.open)return fail("startup preference ignored");
+    I_Render3DSettingsKey(SDL_SCANCODE_F1,0);if(!guide.open||!paused)return fail("F1 opens with startup off");
+    I_Render3DSettingsKey(SDL_SCANCODE_F1,0);if(guide.open||paused)return fail("F1 closes and restores pause");
+    settings=saved;settingsChanged();I_Render3DSettingsMenu();bool found=false;
     for(auto &tab:panel.tabs)for(auto &section:tab.sections)for(auto &o:section.options)if(o.action==showGuideFromSettings)found=true;
-    if(!found)return 0;
-    showGuideFromSettings();if(!guide.open||panel.open||!paused)return 0;
-    I_Render3DSettingsClick(550,380,1);if(guide.open||paused)return 0;
-    if(guide.cursor&&SDL_GetCursor()==guide.cursor)return 0;
+    if(!found)return fail("F4 reopening entry");I_Render3DSettingsKey(SDL_SCANCODE_F1,0);if(!guide.open||panel.open||!paused)return fail("F4 reopening");
+    guide.page=16;guideRefresh();guideActivate(106);if(guide.open||!panel.open||std::string(panel.tabs[panel.tab].title)!="Video")return fail("video tools route");
+    showGuideFromSettings();I_Render3DSettingsClick(550,385,1);if(guide.open||paused)return fail("continue");
+    if(guide.cursor&&SDL_GetCursor()==guide.cursor)return fail("cursor restoration");
+    fprintf(stderr,"Guide catalogue: %d options, %d illustrated chapters; Lucida %s.\n",actual,guidePageCount,guideLucida?"yes":"fallback");
     return 1;
 }
 

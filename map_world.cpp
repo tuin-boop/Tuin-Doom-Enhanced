@@ -187,6 +187,7 @@ bool MapWorld::blast(Vec c,float r,int sector,int plane,float anchor,Vec capOrig
  if(nextRevision==beforeRevision){cuts.pop_back();return false;}
  return true;
 }
+void MapWorld::slidingDoors(bool enabled){source.slidingDoors(enabled);cache.clear();columns.clear();++rewindEpoch;++nextRevision;}
 bool MapWorld::heights(int sector,float floor,float ceiling){
  auto found=planes.find(sector);
  if(found!=planes.end()&&found->second[0]==floor&&found->second[1]==ceiling)return false;
@@ -203,7 +204,7 @@ bool MapWorld::heights(int sector,float floor,float ceiling){
   auto current=it++;auto& entry=*current;auto k=entry.first;
   if((k[0]+1)*extent<lo.x-MapSource::step*2||k[0]*extent>hi.x+MapSource::step*2||
      (k[1]+1)*extent<lo.y-MapSource::step*2||k[1]*extent>hi.y+MapSource::step*2)continue;
-  bool affected=false;
+  bool affected=source.slidingDoor(sector); // Sideways motion changes the entire panel column.
   for(int plane=0;plane<2;++plane){
    float now=plane?ceiling:floor,old=previous[plane];
    if(now!=old&&k[2]*extent<=std::max(now,old)+8&&(k[2]+1)*extent>=std::min(now,old)-8)affected=true;

@@ -12,6 +12,7 @@
    pipelining/presentation instead of the profiler's per-frame GPU fence.
    Combat reports median/p95/p99/max intervals and the number over budget;
    the first second is warmup, and fired cells verify that combat ran.
+   -profile-save path profiles four views at a copied save position.
    -door-save path loads a copied native save without moving the player and
    uses the facing door at 2, 12 and 22 seconds. door.csv records normal-render
    intervals and moving/settled geometry over 30 seconds after warmup.
@@ -92,6 +93,7 @@ static uint64_t combat_start;
 static double combat_times[120000],combat_intervals[120000];static int combat_count;
 static uint64_t combat_previous;
 static const char *door_save;
+static int saved_view,saved_realtime;static fixed_t saved_z;static angle_t saved_angle;
 static int monster_test, monster_sim;
 static void out(const char *format, ...);
 static void monster_snapshot(int second) {
@@ -288,6 +290,7 @@ static void place(const spot_t *spot, int yaw)
     mo->z = mo->floorz; mo->momx = mo->momy = mo->momz = 0;
     if (at_yaw >= 0) yaw = at_yaw;
     mo->angle = (angle_t)yaw * ANG90;
+    if(saved_view){mo->z=saved_z;mo->angle+=saved_angle;}
     player->viewheight = VIEWHEIGHT; player->deltaviewheight = 0;
     player->viewz = mo->z + VIEWHEIGHT;
     if (player->viewz > mo->ceilingz - 4 * FRACUNIT) player->viewz = mo->ceilingz - 4 * FRACUNIT;
@@ -620,6 +623,7 @@ void I_TestFrame(void)
         if (gameaction != ga_nothing || gamestate != GS_LEVEL || r_levelserial == level_serial || !players[consoleplayer].mo)
             return;
         paused = true; /* G_InitNew unpauses. */
+        if(saved_view){at_set=1;at_x=players[0].mo->x/FRACUNIT;at_y=players[0].mo->y/FRACUNIT;saved_z=players[0].mo->z;saved_angle=players[0].mo->angle;}
         settle_frames = 0;
         state = SETTLING;
         return;
@@ -711,7 +715,7 @@ void I_TestFrame(void)
                 if(!changed)I_Error("Switch test found no switch textures");
                 out("Changed %d switch textures after the initial lighting bake.\n",changed);
             }
-            if(door_save) {
+            if(door_save&&!saved_view) {
                 if(monster_test){monster_snapshot(0);I_Render3DScreenshot();}
                 fclose(csv);char path[512];snprintf(path,sizeof(path),"%s/door.csv",out_dir);csv=fopen(path,"w");
                 if(!csv)I_Error("Cannot write door timings");
@@ -719,7 +723,7 @@ void I_TestFrame(void)
                 door_heights=calloc((size_t)numsectors*2,sizeof(fixed_t));
                 if(!door_heights)I_Error("Cannot allocate door test heights");
                 for(int i=0;i<numsectors;++i){door_heights[i*2]=sectors[i].floorheight;door_heights[i*2+1]=sectors[i].ceilingheight;}
-                out("Saved door: E%dM%d, x=%d y=%d angle=%u. Use at 2,12,22 seconds; measure 30 seconds.\n",gameepisode,gamemap,players[consoleplayer].mo->x/FRACUNIT,players[consoleplayer].mo->y/FRACUNIT,players[consoleplayer].mo->angle);
+                out(saved_realtime?"Saved live view: E%dM%d, x=%d y=%d angle=%u. No automated controls; measure 30 seconds.\n":"Saved door: E%dM%d, x=%d y=%d angle=%u. Use at 2,12,22 seconds; measure 30 seconds.\n",gameepisode,gamemap,players[consoleplayer].mo->x/FRACUNIT,players[consoleplayer].mo->y/FRACUNIT,players[consoleplayer].mo->angle);
                 players[consoleplayer].cheats|=CF_GODMODE;
                 paused=false;combat_start=SDL_GetTicksNS();combat_previous=0;state=DOOR;I_Render3DProfile(0,0);return;
             }
@@ -842,10 +846,10 @@ void I_TestFrame(void)
         }
         if(elapsed>1&&combat_previous)fprintf(csv,"%.6f,%.6f,%d\n",elapsed,(now-combat_previous)/1e6,gametic<=door_moving_tic+1);
         combat_previous=now;
-        if(door_action<3&&elapsed>=2+door_action*10){P_UseLines(&players[consoleplayer]);++door_action;}
+        if(!saved_realtime&&door_action<3&&elapsed>=2+door_action*10){P_UseLines(&players[consoleplayer]);++door_action;}
         if(elapsed>=31) {
             out("Saved door test: %d uses, %d sector-height changes.\n",door_action,door_changes);
-            if(door_changes<10)I_Error("Saved door test did not move a door");
+            if(!saved_realtime&&door_changes<10)I_Error("Saved door test did not move a door");
             fclose(report);fclose(csv);free(door_heights);state=FINISHED;I_Quit();
         }
         return;
@@ -871,6 +875,8 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc && count < 240; ++i)
     {
         if (!strcmp(argv[i], "-maps") && i + 1 < argc) map_filter = argv[++i];
+        else if (!strcmp(argv[i], "-live-save") && i + 1 < argc) {door_save=argv[++i];saved_realtime=1;}
+        else if (!strcmp(argv[i], "-profile-save") && i + 1 < argc) {door_save=argv[++i];saved_view=1;}
         else if (!strcmp(argv[i], "-door-save") && i + 1 < argc) door_save=argv[++i];
         else if (!strcmp(argv[i], "-monster-sim")) monster_sim=1;
         else if (!strcmp(argv[i], "-monster-save") && i + 1 < argc) {door_save=argv[++i];monster_test=1;}

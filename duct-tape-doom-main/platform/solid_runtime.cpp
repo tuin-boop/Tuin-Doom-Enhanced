@@ -12,6 +12,7 @@ extern "C" {
 #include "m_argv.h"
 #include "w_wad.h"
 #include "p_solid.h"
+#include "p_side_doors.h"
 #include "r_main.h"
 #include "p_digwall.h"
 void P_ExplodeMissile(mobj_t *m);
@@ -47,6 +48,7 @@ static bool sectorMoves(int s,int plane){
 // Ordinary map adapter: original sector/line IDs are retained for subsequent
 // material, mover and trigger integration. Internal self-referencing lines
 // are not boundaries of a solid.
+static bool mappedSideways=false;
 static lab::MapSource readMapSource(){
  std::vector<lab::MapRegion> regions;
  for(int s=0;s<numsectors;++s){
@@ -59,6 +61,7 @@ static lab::MapSource readMapSource(){
    region.edges.push_back({{unit(line->v1->x),unit(line->v1->y),0},
     {unit(line->v2->x),unit(line->v2->y),0},int(line-lines)});
   }
+  if(const auto *door=SD_Description(s)){region.slideCenter={door->x,door->y,0};region.slideAxis={door->ux,door->uy,0};region.slideHalfWidth=door->halfWidth;region.slideTop=door->top;region.slideOpen=door->openHeight;}
   regions.push_back(std::move(region));
  }
  lab::MapSource result;result.reset(std::move(regions));return result;
@@ -96,10 +99,11 @@ int SV_Active(){
  if(SV_MapMode()){
   if(!numsectors||!sectors)return 0;
   if(serial!=r_levelserial){
-   mapWorld.reset(readMapSource());mapHeights.clear();directImpact=nullptr;actorMissile=nullptr;
+   mapWorld.reset(readMapSource());mappedSideways=SD_Enabled()!=0;mapWorld.slidingDoors(mappedSideways);mapHeights.clear();directImpact=nullptr;actorMissile=nullptr;
    for(int i=0;i<numsectors;++i)mapHeights.push_back({sectors[i].floorheight,sectors[i].ceilingheight});
    serial=r_levelserial;
   }
+  if(mappedSideways!=(SD_Enabled()!=0)){mappedSideways=SD_Enabled()!=0;mapWorld.slidingDoors(mappedSideways);}
   return 1;
  }
  if(!M_CheckParm((char*)"-solidlab")||W_CheckNumForName((char*)"SOLIDLAB")<0||numsectors!=1||gameepisode!=1||gamemap!=1)return 0;
@@ -110,7 +114,7 @@ float SV_DoorRenderZ(float fraction){return paused?scene.doorZ:previousDoorZ+(sc
 const lab::Scene *SV_Scene(){return !SV_MapMode()&&SV_Active()?&scene:nullptr;}
 const lab::MapWorld *SV_MapWorld(){return SV_MapMode()&&SV_Active()?&mapWorld:nullptr;}
 int SV_MapPosition(mobj_t *m,fixed_t x,fixed_t y){
- return SV_MapMode()&&SV_Active()&&mapWorld.affected({unit(x),unit(y),unit(m->z)},unit(m->radius),unit(m->height));
+ return SV_MapMode()&&SV_Active()&&(mapWorld.slidingNear({unit(x),unit(y),unit(m->z)},unit(m->radius),unit(m->height))||mapWorld.affected({unit(x),unit(y),unit(m->z)},unit(m->radius),unit(m->height)));
 }
 void SV_SectorChanged(sector_t *s){
  if(!SV_MapMode()||!SV_Active())return;
@@ -468,7 +472,7 @@ void SV_Load(const unsigned char *data,int length){
  if(SV_MapMode()){
   // The native save has already restored the sector heights. Rebuild the
   // source from those heights before applying anchored damage records.
-  mapWorld.reset(readMapSource());mapHeights.clear();
+  mapWorld.reset(readMapSource());mappedSideways=SD_Enabled()!=0;mapWorld.slidingDoors(mappedSideways);mapHeights.clear();
   for(int i=0;i<numsectors;++i)mapHeights.push_back({sectors[i].floorheight,sectors[i].ceilingheight});
   if(!mapWorld.load(stream))printf("Solid map damage record was rejected; no geometry edits restored.\n");
   else if(sv_chain_collapses){

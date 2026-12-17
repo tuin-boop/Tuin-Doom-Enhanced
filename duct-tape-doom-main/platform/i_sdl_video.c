@@ -564,7 +564,7 @@ void I_StartTic(void)
             if (accel && I_Render3DSettingsOpen() && scan != SDL_SCANCODE_F7)
             {
                 if (event.type == SDL_EVENT_KEY_DOWN)
-                    I_Render3DSettingsKey(scan, (event.key.mod & SDL_KMOD_SHIFT) != 0);
+                    if(scan!=SDL_SCANCODE_F1||!event.key.repeat)I_Render3DSettingsKey(scan, (event.key.mod & SDL_KMOD_SHIFT) != 0);
                 continue;
             }
 #endif
@@ -583,6 +583,17 @@ void I_StartTic(void)
 #endif
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)
                 continue;
+#ifdef DOOM_RENDER3D
+            if(accel&&scan==SDL_SCANCODE_F1){
+                if(event.type==SDL_EVENT_KEY_DOWN){
+                    I_Render3DWheelKey(-1);
+                    for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]){post(ev_keyup,keys[i],0,0);keys[i]=0;}
+                    buttons=0;post(ev_mouse,0,0,0);
+                    I_Render3DSettingsKey(scan,0);
+                }
+                continue;
+            }
+#endif
             if (event.type == SDL_EVENT_KEY_DOWN &&
                 scan == SDL_SCANCODE_Q && (event.key.mod & SDL_KMOD_GUI))
                 I_Quit();

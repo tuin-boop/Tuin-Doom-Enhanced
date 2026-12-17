@@ -21,6 +21,11 @@ static void arena_test_sound(int safe){if(safe)arena_safe_calls++;else arena_uns
 #include "sounds.h"
 #include "p_local.h"
 #include "p_tick.h"
+#include "p_side_doors.h"
+#include "p_bosshealth.h"
+#include "w_wad.h"
+#include "m_swap.h"
+#include "doomdata.h"
 #include "p_rewind.h"
 #include "p_run_replay.h"
 #include "p_berserk.h"
@@ -1204,6 +1209,7 @@ static void test_clean_run(void) {
     stage=1;
     /* Keep this deterministic core regression independent of render cadence. */
 #ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_PHASE_REPLAY")){extern void I_TestBossPhases(int);I_TestBossPhases(1);}
     if(getenv("DOOM_TEST_RETRO_REPLAY")){extern void I_TestRetroBloodOption(int,int);I_TestRetroBloodOption(1,1);}
     if(getenv("DOOM_TEST_BERSERK_REPLAY")){extern void I_TestTimedBerserkOption(int);I_TestTimedBerserkOption(1);P_GivePower(&players[0],pw_strength);}
 #endif
@@ -1237,9 +1243,11 @@ static void test_clean_run(void) {
     attackrange=MELEERANGE;int oldBulletPreference=p_bullettime;p_bullettime=0;
     if(getenv("DOOM_TEST_RETRO_REPLAY"))p_barrelcorpsegibs=0;
     if(getenv("DOOM_TEST_BERSERK_REPLAY"))p_timedberserk=0;
+    if(getenv("DOOM_TEST_PHASE_REPLAY"))p_bossphase=0;
     RunReplay_PlayFile(path);RunReplay_Service();G_DoLoadGame();
     if(getenv("DOOM_TEST_RETRO_REPLAY")&&!p_barrelcorpsegibs)I_Error("Replay did not restore barrel corpse gib option");
     if(getenv("DOOM_TEST_BERSERK_REPLAY")&&!p_timedberserk)I_Error("Replay did not restore timed Berserk option");
+    if(getenv("DOOM_TEST_PHASE_REPLAY")&&!p_bossphase)I_Error("Replay did not restore boss second-phase option");
     if(attackrange!=0)I_Error("Playback inherited the previous melee range");
     int playbackTicks=0;
     for(int i=0;i<(int)expected+2;++i){
@@ -1453,10 +1461,324 @@ static void test_timed_berserk(void){
     if(stage==2)I_Quit();
 }
 #endif
+#ifdef DOOM_RENDER3D
+static mobj_t *boss_pickup(int sprite,int dropped){
+    mobj_t *player=players[0].mo;
+    for(int type=0;type<NUMMOBJTYPES;++type)if((mobjinfo[type].flags&MF_SPECIAL)&&states[mobjinfo[type].spawnstate].sprite==sprite){
+        mobj_t *item=P_SpawnMobj(player->x+4096*FRACUNIT,player->y,player->z,type);
+        if(dropped)item->flags|=MF_DROPPED;return item;
+    }
+    I_Error("Missing boss ammo pickup fixture %d",sprite);return NULL;
+}
+#endif
+#ifdef DOOM_RENDER3D
+static int phase_shots(mobj_t *owner,int type){int count=0;
+ for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker){mobj_t *m=(mobj_t*)t;if(m->type==type&&m->target==owner)++count;}return count;}
+static void test_boss_phase(void){
+ extern void I_TestBossPhases(int),I_TestBossOptions(int,int),A_BruisAttack(mobj_t*),A_SPosAttack(mobj_t*),A_BFGSpray(mobj_t*);
+ static int stage=0,type=0;static mobj_t *boss;
+ if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+ player_t *p=&players[0];
+ if(!stage){
+  if(p_bossphase)I_Error("Boss phases not off by default");
+  I_TestBossOptions(0,1);I_TestBossPhases(1);p->cheats|=CF_GODMODE;
+  type=gameepisode==1?MT_BRUISER:gameepisode==2?MT_CYBORG:MT_SPIDER;
+  boss=P_SpawnMobj(p->mo->x+(type==MT_BRUISER?256:0)*FRACUNIT,p->mo->y,p->mo->z,type);boss->target=p->mo;
+  mobj_t *brother=NULL;if(type==MT_BRUISER){brother=P_SpawnMobj(boss->x+128*FRACUNIT,boss->y,boss->z,type);brother->target=p->mo;}
+  if(P_BossSecondPhase(boss))I_Error("Boss phase appeared before player first hit");
+  P_DamageMobj(boss,p->mo,p->mo,1);int top=mobjinfo[type].spawnhealth;
+  boss->health=top/2+1;if(P_BossSecondPhase(boss)||P_BossEnraged(boss))I_Error("Boss phase above half HP");
+  boss->health=top/2;if(!P_BossSecondPhase(boss))I_Error("Boss phase did not start at half HP");
+  if(type==MT_CYBORG){
+   if(!P_BossEnraged(boss)||P_BossStateTics(boss,S_CYBER_RUN1,3)!=2||P_BossStateTics(boss,S_CYBER_ATK2,12)!=8||P_BossStateTics(boss,S_CYBER_DIE1,10)!=10)I_Error("Cyber half-HP speed/state guards");
+   p_bossphase=0;if(P_BossEnraged(boss)||P_BossStateTics(boss,S_CYBER_RUN1,3)!=3)I_Error("Cyber speed toggle ignored");p_bossphase=1;
+  }else if(P_BossEnraged(boss))I_Error("Boss accelerated before its return phase");
+  int map=gamemap;gamemap=7;if(P_BossSecondPhase(boss))I_Error("Boss phase leaked into another map");gamemap=map;
+  p_bossphase=0;if(P_BossSecondPhase(boss))I_Error("Boss phase off ignored");p_bossphase=1;
+  netgame=true;if(P_BossSecondPhase(boss))I_Error("Boss phase changed netgame");netgame=false;
+  demoplayback=true;if(P_BossSecondPhase(boss))I_Error("Boss phase changed demo");demoplayback=false;
+  {extern int arcade_active;arcade_active=1;if(P_BossSecondPhase(boss))I_Error("Boss phase changed Arcade");arcade_active=0;}
+  if(type==MT_BRUISER){
+   int before=phase_shots(boss,MT_BRUISERSHOT);A_BruisAttack(boss);
+   if(phase_shots(boss,MT_BRUISERSHOT)-before!=3)I_Error("Half-HP Baron did not fire triple balls");
+   if(P_BossSecondPhase(brother))I_Error("Healthy Baron inherited brother's phase");
+   before=phase_shots(brother,MT_BRUISERSHOT);A_BruisAttack(brother);
+   if(phase_shots(brother,MT_BRUISERSHOT)-before!=1)I_Error("Healthy brother attack changed");
+   puts("PASS boss second phase: independent half-HP Baron thresholds, native triple balls, map/off/mode guards");I_Render3DScreenshotTo("boss-phase.png");stage=3;return;
+  }
+  if(type==MT_SPIDER){int n=phase_shots(boss,MT_PLASMA);A_SPosAttack(boss);if(phase_shots(boss,MT_PLASMA)-n!=3)I_Error("Spider did not switch to spread plasma");}
+  int wait=0;while(!P_BossPhaseWarning()&&wait++<200)P_BossPhaseTick();
+  if(!P_BossPhaseWarning()||!P_BossPhaseBusy(boss))I_Error("Boss did not warn before special attack");
+  if(strcmp(P_BossPhaseWarning(),type==MT_CYBORG?"ROCKET BARRAGE":"BFG CHARGING"))I_Error("Wrong boss warning");
+  unsigned char saved[120],restored[120];if(P_BossHealthSave(saved)!=120)I_Error("Boss phase save layout");
+  for(int n=0;n<10;++n)P_BossPhaseTick();
+  if(P_BossHealthLoad(saved,120)!=120)I_Error("Boss phase save rejected");P_BossHealthSave(restored);
+  if(memcmp(saved,restored,120))I_Error("Boss phase warning/timers/RNG did not restore");
+  p_rewind=1;P_RewindClear();P_RewindCapture();for(int n=0;n<5;++n)P_BossPhaseTick();++leveltime;P_RewindCapture();
+  P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();P_BossHealthSave(restored);
+  if(memcmp(saved,restored,120))I_Error("Boss phase rewind lost warning/timers/RNG");
+  G_SaveGame(4,"Boss phase warning");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+  G_LoadGame("doomsav4.dsg");G_DoLoadGame();stage=1;return;
+ }
+ if(stage==1){
+  boss=NULL;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&((mobj_t*)t)->type==type){boss=(mobj_t*)t;break;}
+  if(!boss||!P_BossPhaseWarning()||!P_BossPhaseBusy(boss))I_Error("Loaded boss warning not preserved");
+  int before=phase_shots(boss,type==MT_CYBORG?MT_ROCKET:MT_BFG),wait=0;
+  while(P_BossPhaseWarning()&&wait++<60){if(type==MT_SPIDER){int n=phase_shots(boss,MT_PLASMA);A_SPosAttack(boss);if(phase_shots(boss,MT_PLASMA)!=n)I_Error("Spider fired plasma during BFG warning");}P_BossPhaseTick();}
+  if(wait>=60)I_Error("Boss warning did not finish");
+  if(type==MT_CYBORG){
+   if(phase_shots(boss,MT_ROCKET)!=before)I_Error("Rocket fired before warning finished");
+   for(int n=0;n<5*TICRATE;++n)P_BossPhaseTick();
+   if(phase_shots(boss,MT_ROCKET)-before!=54||P_BossPhaseBusy(boss))I_Error("Cyber barrage must fire 18 triple volleys in five seconds");
+   int n=phase_shots(boss,MT_ROCKET);for(int i=0;i<5*TICRATE;++i)P_BossPhaseTick();
+   if(phase_shots(boss,MT_ROCKET)!=n||P_BossPhaseWarning())I_Error("Cyber barrage lacks recovery gap");
+  }else{
+   if(phase_shots(boss,MT_BFG)-before!=1)I_Error("Spider did not fire exactly one warned BFG");
+   for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&((mobj_t*)t)->type==MT_BFG&&((mobj_t*)t)->target==boss){A_BFGSpray((mobj_t*)t);break;}
+   int n=phase_shots(boss,MT_BFG);for(int i=0;i<5*TICRATE;++i)P_BossPhaseTick();
+   if(phase_shots(boss,MT_BFG)!=n||P_BossPhaseWarning())I_Error("Spider BFG lacks recovery gap");
+  }
+  remove("doomsav4.dsg");
+  puts("PASS boss second phase: half HP, warning before shots, exact barrage/BFG, plasma switch, native save/load, rewind and cooldown");
+  I_Render3DScreenshotTo("boss-phase.png");stage=3;return;
+ }
+ I_Quit();
+}
+#endif
+#ifdef DOOM_RENDER3D
+static void test_spider_guardians(void){
+ extern void I_TestBossPhases(int),I_TestBossOptions(int,int),A_HeadAttack(mobj_t*);
+ static int stage;static fixed_t x,y,z,px,py,pz;static angle_t angle;static int flags;
+ if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+ if(stage==2){I_Quit();return;}
+ player_t *p=&players[0];mobj_t *boss=NULL;
+ if(!stage){
+  I_TestBossOptions(0,1);I_TestBossPhases(1);p->cheats|=CF_GODMODE;
+  char map[9];snprintf(map,sizeof map,"E%dM8",gameepisode);int lump=W_GetNumForName(map)+ML_THINGS;
+  const mapthing_t *things=W_CacheLumpNum(lump,PU_CACHE);int found=0;
+  for(int n=0;n<W_LumpLength(lump)/(int)sizeof(mapthing_t);++n)if(SHORT(things[n].type)==mobjinfo[MT_SPIDER].doomednum){x=SHORT(things[n].x)*FRACUNIT;y=SHORT(things[n].y)*FRACUNIT;angle=(angle_t)((int64_t)SHORT(things[n].angle)*4294967296LL/360);found=1;break;}
+  if(!found)I_Error("Spider guardian fixture missing map boss start");
+  sector_t *sector=R_PointInSubsector(x,y)->sector;z=sector->floorheight;
+  boss=P_SpawnMobj(x,y,z,MT_SPIDER);boss->angle=angle;boss->target=p->mo;flags=boss->flags;
+  int placed=0;
+  for(int radius=256;radius<=768&&!placed;radius+=128)for(int n=0;n<16&&!placed;++n){angle_t a=(angle_t)((uint64_t)n*4294967296ULL/16);int fine=a>>ANGLETOFINESHIFT;
+   fixed_t tx=x+FixedMul(radius*FRACUNIT,finecosine[fine]),ty=y+FixedMul(radius*FRACUNIT,finesine[fine]);
+   sector_t *at=R_PointInSubsector(tx,ty)->sector;fixed_t oldz=p->mo->z;p->mo->z=at->floorheight;
+   if(!P_CheckPosition(p->mo,tx,ty)||tmceilingz-tmfloorz<p->mo->height){p->mo->z=oldz;continue;}
+   P_UnsetThingPosition(p->mo);p->mo->x=tx;p->mo->y=ty;p->mo->z=tmfloorz;p->mo->floorz=tmfloorz;p->mo->ceilingz=tmceilingz;P_SetThingPosition(p->mo);
+   if(P_CheckSight(boss,p->mo))placed=1;
+  }
+  if(!placed)I_Error("No guardian arena player position");
+  px=p->mo->x;py=p->mo->y;pz=p->mo->z;
+  P_DamageMobj(boss,p->mo,p->mo,1);boss->health=mobjinfo[MT_SPIDER].spawnhealth/4+1;P_BossPhaseTick();
+  if(P_BossHidden(boss))I_Error("Spider vanished above quarter HP");
+  boss->health=mobjinfo[MT_SPIDER].spawnhealth/4;flags=boss->flags;angle=boss->angle;P_BossPhaseTick();
+  for(int n=0;n<2*TICRATE;++n)P_BossPhaseTick();
+  if(!P_BossHidden(boss)||(boss->flags&(MF_SOLID|MF_SHOOTABLE)))I_Error("Quarter-HP Spider not hidden and untouchable");
+  int health=boss->health;P_DamageMobj(boss,p->mo,p->mo,100);if(boss->health!=health)I_Error("Hidden Spider still takes damage");
+  int count=0;
+  for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_BossSpecialCaco((mobj_t*)t)){
+   mobj_t *m=(mobj_t*)t;++count;
+   if(m->health!=mobjinfo[MT_HEAD].spawnhealth*4||m->radius!=(fixed_t)((int64_t)mobjinfo[MT_HEAD].radius*13/10)||m->height!=(fixed_t)((int64_t)mobjinfo[MT_HEAD].height*13/10)||fabsf(P_BossActorScale(m)-1.3f)>.001f)I_Error("Guardian health or 30 percent size wrong");
+   if(P_FluidMoveSpeed(m)!=mobjinfo[MT_HEAD].speed*FRACUNIT*3||P_FluidFloatSpeed(m)!=FLOATSPEED*3)I_Error("Guardian is not three times faster");
+   int before=phase_shots(m,MT_HEADSHOT);m->target=p->mo;A_HeadAttack(m);
+   if(phase_shots(m,MT_HEADSHOT)-before!=3)I_Error("Guardian did not fire triple balls");
+  }
+  if(count!=3)I_Error("Expected exactly three guardians, found %d",count);
+  G_SaveGame(4,"Spider guardian intermission");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+  G_LoadGame("doomsav4.dsg");G_DoLoadGame();stage=1;return;
+ }
+ for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&((mobj_t*)t)->type==MT_SPIDER){boss=(mobj_t*)t;break;}
+ if(!boss||!P_BossHidden(boss))I_Error("Save/load did not keep Spider hidden");
+ int count=0;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_BossSpecialCaco((mobj_t*)t)&&((mobj_t*)t)->health>0)++count;
+ if(count!=3)I_Error("Save/load lost guardian identities");
+ if(getenv("DOOM_CAPTURE_GUARDIANS")){p->mo->angle=R_PointToAngle2(p->mo->x,p->mo->y,x,y);p->viewz=p->mo->z+p->viewheight;puts("PASS live guardian rendering after native load");I_Render3DScreenshotTo("guardians-live.png");stage=2;return;}
+
+ p_rewind=1;P_RewindClear();P_RewindCapture();
+ for(thinker_t *t=thinkercap.next,*next;t!=&thinkercap;t=next){next=t->next;if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_BossSpecialCaco((mobj_t*)t))P_DamageMobj((mobj_t*)t,p->mo,p->mo,10000);}
+ ++leveltime;P_RewindCapture();P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+ count=0;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_BossSpecialCaco((mobj_t*)t)&&((mobj_t*)t)->health>0)++count;
+ if(count!=3||!P_BossHidden(boss))I_Error("Guardian rewind failed");p=&players[0];
+ p_bossphase=0;P_BossPhaseTick();if(P_BossHidden(boss))I_Error("Disabling phases did not restore Spider");
+ ++leveltime;P_RewindCapture();p_bossphase=1;P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+ count=0;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_BossSpecialCaco((mobj_t*)t)&&((mobj_t*)t)->health>0)++count;
+ if(count!=3||!P_BossHidden(boss))I_Error("Rewind did not restore cancelled guardian intermission");p=&players[0];
+
+ P_UnsetThingPosition(p->mo);p->mo->x=x;p->mo->y=y;p->mo->z=z;P_SetThingPosition(p->mo);
+ for(thinker_t *t=thinkercap.next,*next;t!=&thinkercap;t=next){next=t->next;if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_BossSpecialCaco((mobj_t*)t))P_DamageMobj((mobj_t*)t,p->mo,p->mo,10000);}
+ P_BossPhaseTick();if(!P_BossHidden(boss))I_Error("Spider telefragged player on occupied return point");
+ P_UnsetThingPosition(p->mo);p->mo->x=px;p->mo->y=py;p->mo->z=pz;P_SetThingPosition(p->mo);P_BossPhaseTick();
+ if(P_BossHidden(boss)||boss->x!=x||boss->y!=y||boss->z!=z||boss->angle!=angle||boss->flags!=flags||boss->health!=mobjinfo[MT_SPIDER].spawnhealth/4)I_Error("Spider return: hidden %d xyz %d/%d/%d expected %d/%d/%d angle %u/%u flags %x/%x HP %d",P_BossHidden(boss),boss->x,boss->y,boss->z,x,y,z,boss->angle,angle,boss->flags,flags,boss->health);
+ if(!P_BossEnraged(boss)||P_BossStateTics(boss,S_SPID_RUN1,3)!=2||P_BossStateTics(boss,S_SPID_ATK1,20)!=13||P_BossStateTics(boss,S_SPID_DIE1,20)!=20)I_Error("Returned Spider speed/state guards");
+ if(P_BossStateTics(boss,S_SPID_ATK2,4)+P_BossStateTics(boss,S_SPID_ATK3,4)+P_BossStateTics(boss,S_SPID_ATK4,1)!=6)I_Error("Spider firing cycle not 50 percent faster");
+ unsigned char rageSave[120];P_BossHealthSave(rageSave);P_BossHealthLoad(rageSave,120);if(!P_BossEnraged(boss))I_Error("Save lost returned Spider speed");
+ p_bossphase=0;if(P_BossEnraged(boss))I_Error("Spider speed ignored option off");p_bossphase=1;
+ P_BossPhaseTick();if(P_BossHidden(boss))I_Error("Spider guardian phase repeated");remove("doomsav4.dsg");
+ puts("PASS Spider guardians: quarter threshold, exactly three, 4x HP, 1.3x size, 3x speed, triple balls, hidden protection, native save/load, rewind, safe exact return, once only");
+ I_Render3DScreenshotTo("spider-guardians.png");stage=2;
+}
+#endif
 void I_TestFrame(void)
 {
     int test_tic=gametic-test_start;
 #ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_SPIDER_GUARDIANS")){test_spider_guardians();return;}
+    if(getenv("DOOM_TEST_BOSS_PHASE")){test_boss_phase();return;}
+    if(getenv("DOOM_TEST_BOSS_HEALTH")){
+        extern void I_TestBossOptions(int,int);
+        static int phase=0,expected=0;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        player_t *p=&players[0];int type=gameepisode==1?MT_BRUISER:gameepisode==2?MT_CYBORG:MT_SPIDER;
+        int current,maximum;const char *name;
+        if(!phase){
+            if(p_bossammo)I_Error("Ammo boss health not off by default");
+            I_TestBossOptions(1,1);p->cheats|=CF_GODMODE;
+            player_t sample=*p;memset(sample.ammo,0,sizeof(sample.ammo));memset(sample.weaponowned,0,sizeof(sample.weaponowned));
+            sample.weaponowned[wp_pistol]=sample.weaponowned[wp_chaingun]=true;sample.ammo[am_clip]=100;
+            if(P_BossAmmoBudget(&sample,type)!=400)I_Error("Boss bullets double counted shared ammo");
+            sample.ammo[am_clip]=0;sample.weaponowned[wp_shotgun]=sample.weaponowned[wp_supershotgun]=true;sample.ammo[am_shell]=3;
+            if(P_BossAmmoBudget(&sample,type)!=108)I_Error("Boss shell budget wrong");
+            memset(sample.ammo,0,sizeof(sample.ammo));sample.weaponowned[wp_bfg]=true;sample.ammo[am_cell]=39;
+            if(P_BossAmmoBudget(&sample,type))I_Error("Unusable BFG cells counted");
+            sample.weaponowned[wp_plasma]=true;sample.ammo[am_cell]=41;
+            if(P_BossAmmoBudget(&sample,type)!=1269)I_Error("Boss BFG/plasma budget wrong");
+            memset(p->ammo,0,sizeof(p->ammo));memset(p->weaponowned,0,sizeof(p->weaponowned));
+            p->weaponowned[wp_pistol]=p->weaponowned[wp_shotgun]=p->weaponowned[wp_missile]=true;
+            p->ammo[am_clip]=100;p->ammo[am_shell]=20;p->ammo[am_misl]=10;p->ammo[am_cell]=40;
+            // Isolate map supplies, then place known pickups far outside this room.
+            for(thinker_t *t=thinkercap.next,*next;t!=&thinkercap;t=next){next=t->next;
+                if(t->function.acp1==(actionf_p1)P_MobjThinker&&(((mobj_t*)t)->flags&MF_SPECIAL))P_RemoveMobj((mobj_t*)t);}
+            mobj_t *clip=boss_pickup(SPR_CLIP,0);boss_pickup(SPR_CLIP,1);boss_pickup(SPR_AMMO,0);
+            boss_pickup(SPR_SHEL,0);boss_pickup(SPR_SBOX,0);boss_pickup(SPR_ROCK,0);boss_pickup(SPR_BROK,0);
+            boss_pickup(SPR_CELL,0);boss_pickup(SPR_CELP,0);boss_pickup(SPR_BPAK,0);
+            boss_pickup(SPR_SHOT,0);boss_pickup(SPR_MGUN,1);boss_pickup(SPR_PLAS,0);
+            mobj_t *decoy=boss_pickup(SPR_AMMO,0);decoy->flags&=~MF_SPECIAL;
+            expected=gameepisode==1?1832:1320;
+            if(P_BossEncounterBudget(p,type)!=expected)I_Error("Carried-only bonus wrong: %d != %d",P_BossEncounterBudget(p,type),expected);
+            skill_t oldskill=gameskill;gameskill=sk_baby;
+            if(P_BossEncounterBudget(p,type)!=expected)I_Error("Map ammo affected carried-only bonus");
+            gameskill=sk_nightmare;
+            if(P_BossEncounterBudget(p,type)!=expected)I_Error("Nightmare map ammo affected carried-only bonus");
+            gameskill=oldskill;
+            P_UnsetThingPosition(clip);clip->x=p->mo->x;clip->y=p->mo->y;clip->z=p->mo->z;P_SetThingPosition(clip);
+            P_TouchSpecialThing(clip,p->mo);
+            if(p->ammo[am_clip]!=110||P_BossEncounterBudget(p,type)!=expected+40)I_Error("Collected pickup counted twice");
+            p->ammo[am_clip]=100;boss_pickup(SPR_CLIP,0);
+            mobj_t *boss[2];int count=gameepisode==1?2:1,base=mobjinfo[type].spawnhealth;
+            for(int n=0;n<count;++n)boss[n]=P_SpawnMobj(p->mo->x+(128+n*160)*FRACUNIT,p->mo->y,p->mo->z,type);
+            P_BossHealthLoad(NULL,0);p_bossammo=0;P_DamageMobj(boss[0],p->mo,p->mo,5);
+            if(boss[0]->health!=base-5||!P_BossHealthView(&current,&maximum,&name)||maximum!=base*count)I_Error("Classic boss health or independent bar changed");
+            boss[0]->health=base;P_BossHealthLoad(NULL,0);p_bossammo=1;
+            P_BossHealthHit(boss[0],p->mo,10);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=(gameepisode==1?3893:2805))I_Error("Legacy clean-run boss calculation changed");
+            for(int n=0;n<count;++n)boss[n]->health=base;
+            P_BossHealthLoad(NULL,0);p_bossammo=2;P_BossHealthHit(boss[0],p->mo,10);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=(gameepisode==1?10820:9188))I_Error("Legacy 75 percent map-total clean run changed");
+            for(int n=0;n<count;++n)boss[n]->health=base;
+            P_BossHealthLoad(NULL,0);p_bossammo=3;P_BossHealthHit(boss[0],p->mo,10);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=(gameepisode==1?5770:4900))I_Error("Legacy 40 percent combined clean run changed");
+            for(int n=0;n<count;++n)boss[n]->health=base;
+            P_BossHealthLoad(NULL,0);p_bossammo=4;P_BossHealthHit(boss[0],p->mo,10);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=(gameepisode==1?4429:3693))I_Error("Legacy weighted-map clean run changed");
+            for(int n=0;n<count;++n)boss[n]->health=base;
+            P_BossHealthLoad(NULL,0);p_bossammo=5;expected+=base*count;
+            int oldmap=gamemap;gamemap=7;P_BossHealthHit(boss[0],p->mo,10);gamemap=oldmap;
+            netgame=true;P_BossHealthHit(boss[0],p->mo,10);netgame=false;
+            demoplayback=true;P_BossHealthHit(boss[0],p->mo,10);demoplayback=false;
+            demorecording=true;P_BossHealthHit(boss[0],p->mo,10);demorecording=false;
+            {extern int arcade_active;arcade_active=1;P_BossHealthHit(boss[0],p->mo,10);arcade_active=0;}
+            P_BossHealthHit(boss[0],NULL,10);P_BossHealthHit(boss[0],p->mo,0);
+            if(P_BossHealthView(&current,&maximum,&name)||boss[0]->health!=base)I_Error("Boss guard activated encounter");
+            p_rewind=1;P_RewindClear();P_RewindCapture();
+            P_DamageMobj(boss[0],p->mo,p->mo,10);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=expected||current!=expected-10)I_Error("First hit did not set base HP plus 40 percent carried ammo");
+            if(count==2&&abs(boss[0]->health+10-boss[1]->health)>1)I_Error("Bruiser Brothers pool not split equally");
+            if(count==2){int a,b,am,bm;if(!P_BossHealthBar(0,&a,&am)||!P_BossHealthBar(1,&b,&bm)||am+bm!=expected||a+b!=expected-10||am!=a+10||bm!=b)I_Error("Baron individual bars do not share the one weighted ammo total");}
+
+            ++leveltime;P_RewindCapture();P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
+            if(P_BossHealthView(&current,&maximum,&name)||boss[0]->health!=base)I_Error("Rewind did not undo first-hit boss calculation");
+            p=&players[0];p->ammo[am_clip]+=10;expected+=40;
+            P_DamageMobj(boss[0],p->mo,p->mo,10);
+            memset(p->ammo,0,sizeof(p->ammo));P_DamageMobj(boss[count-1],p->mo,p->mo,7);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=expected||current!=expected-17)I_Error("Boss HP recalculated after another hit");
+            G_SaveGame(4,"Boss health test");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+            P_BossHealthLoad(NULL,0);G_LoadGame("doomsav4.dsg");G_DoLoadGame();phase=1;return;
+        }
+        if(phase==1){
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=expected||current!=expected-17)I_Error("Boss health save/load lost encounter lock or bar maximum");
+            if(strcmp(name,gameepisode==1?"BRUISER BROTHERS":gameepisode==2?"THE CYBERDEMON":"THE SPIDER MASTERMIND"))I_Error("Wrong boss bar name");
+            mobj_t *boss=NULL;
+            for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&((mobj_t*)t)->type==type&&((mobj_t*)t)->health>0){boss=(mobj_t*)t;break;}
+            if(!boss)I_Error("Saved boss missing");P_DamageMobj(boss,p->mo,p->mo,5);
+            if(!P_BossHealthView(&current,&maximum,&name)||maximum!=expected||current!=expected-22)I_Error("Loaded boss recalculated with empty ammo");
+            {int a,b,am,bm;if(!P_BossHealthBar(0,&a,&am))I_Error("Loaded individual boss bar missing");
+             if(gameepisode==1){
+                if(!P_BossHealthBar(1,&b,&bm)||am+bm!=expected||a+b!=expected-22)I_Error("Save/load lost separate Baron maxima");
+                int health=boss->health;boss->health=0;
+                if(!P_BossHealthBar(0,&a,&am)||a!=0||!P_BossHealthBar(1,&b,&bm)||b<=0)I_Error("One dead Baron must leave an empty independent bar");
+                boss->health=health;
+                unsigned char legacy[20];int state[4]={gameepisode,gamemap,1,expected};memcpy(legacy,"BHP1",4);memcpy(legacy+4,state,16);
+                if(P_BossHealthLoad(legacy,20)!=20||!P_BossHealthBar(0,&a,&am)||!P_BossHealthBar(1,&b,&bm)||am+bm!=expected||a+b!=expected-22)I_Error("Legacy boss checkpoint bars failed");
+             }else if(am!=expected||a!=expected-22||P_BossHealthBar(1,&b,&bm))I_Error("Single boss has wrong bar count");}
+            remove("doomsav4.dsg");
+            printf("PASS boss health E%dM%d: 40 percent carried/map ammo, pickups and skill amounts, shared pool, names, first-hit lock, legacy replay, save/load, rewind\n",gameepisode,gamemap);
+            I_Render3DScreenshotTo("boss-health.png");phase=2;return;
+        }
+        I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_SLIDING_DOORS")){
+        extern void I_TestSlidingDoors(int);
+        static int phase=0,start=0,index=-1,frames=0;static const side_door_t *door;static line_t *trigger;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        mobj_t *m=players[0].mo;
+        if(!phase){
+            if(p_sidewaysdoors)I_Error("Sliding doors not off by default");
+            int count=0;
+            for(int n=0;n<numsectors;++n){const side_door_t *d=SD_Description(n);if(!d)continue;++count;
+                if(getenv("DOOM_TEST_SLIDING_SECTOR")&&n!=atoi(getenv("DOOM_TEST_SLIDING_SECTOR")))continue;
+                if(index>=0||d->halfWidth<40||d->top-sectors[n].floorheight/(float)FRACUNIT<64)continue;
+                for(int l=0;l<sectors[n].linecount;++l){line_t *t=sectors[n].lines[l];if(t->backsector==&sectors[n]&&t->special==1){index=n;door=d;trigger=t;break;}}
+            }
+            printf("SLIDING catalogue: %d supported doors, selected %d\n",count,index);
+            if(index<0)I_Error("No supported manual door in fixture");
+            I_TestSlidingDoors(1);SV_Active();
+            P_UnsetThingPosition(m);m->x=(fixed_t)((door->x+door->uy*(door->halfDepth+48))*FRACUNIT);m->y=(fixed_t)((door->y-door->ux*(door->halfDepth+48))*FRACUNIT);
+            m->z=sectors[index].floorheight;m->momx=m->momy=m->momz=0;P_SetThingPosition(m);m->floorz=m->z;m->ceilingz=m->z+128*FRACUNIT;
+            m->angle=R_PointToAngle2(m->x,m->y,(fixed_t)(door->x*FRACUNIT),(fixed_t)(door->y*FRACUNIT));players[0].cheats|=CF_GODMODE;
+            start=gametic;phase=1;return;
+        }
+        if(phase==1&&gametic-start>8){EV_VerticalDoor(trigger,m);phase=2;return;}
+        if(phase==2){float floor=sectors[index].floorheight/(float)FRACUNIT;
+            float fraction=(sectors[index].ceilingheight/(float)FRACUNIT-floor)/(door->openHeight-floor);
+            if(fraction<.6f)return;
+            {extern int I_TestSlidingDoorSurfaces(int);if(!I_TestSlidingDoorSurfaces(index))I_Error("Sliding roof or edge-track geometry incorrect");}
+            float vx=-door->uy,vy=door->ux,span=door->halfDepth+24,hit[6];int owner;
+            if(SV_Trace(door->x-vx*span,door->y-vy*span,floor+60,vx*span*2,vy*span*2,0,hit,&owner)<.99f)I_Error("Upper centre gap blocks hitscan");
+            float x=door->x+door->ux*door->halfWidth*.85f,y=door->y+door->uy*door->halfWidth*.85f;
+            if(SV_Trace(x-vx*span,y-vy*span,floor+32,vx*span*2,vy*span*2,0,hit,&owner)>.99f)I_Error("Sliding panel leaks hitscan");
+            for(int edge=0;edge<2;++edge){float rx=edge?x:door->x,ry=edge?y:door->y;
+                mobj_t *rocket=P_SpawnMobj((fixed_t)((rx-vx*span)*FRACUNIT),(fixed_t)((ry-vy*span)*FRACUNIT),(fixed_t)((floor+48)*FRACUNIT),MT_ROCKET);
+                rocket->target=m;rocket->momx=(fixed_t)(vx*span*2*FRACUNIT);rocket->momy=(fixed_t)(vy*span*2*FRACUNIT);SV_Missile(rocket);
+                if(((rocket->flags&MF_MISSILE)!=0)==(edge!=0))I_Error("Rocket collision does not match sliding panels");P_RemoveMobj(rocket);
+            }
+            fixed_t f,c;
+            if(SV_Position(m,(fixed_t)(x*FRACUNIT),(fixed_t)(y*FRACUNIT),&f,&c)!=0)I_Error("Player fits through solid panel");
+            if(!P_TryMove(m,(fixed_t)(door->x*FRACUNIT),(fixed_t)(door->y*FRACUNIT)))I_Error("Native player cannot enter centre gap");
+            m->momx=m->momy=m->momz=0;m->floorz=m->z;m->ceilingz=(fixed_t)(door->top*FRACUNIT);
+            ((vldoor_t*)sectors[index].specialdata)->direction=-1;phase=3;start=gametic;return;
+        }
+        if(phase==3){vldoor_t *d=(vldoor_t*)sectors[index].specialdata;
+            if(d&&d->direction==1){
+                // Move out of the doorway for a readable front-on render.
+                P_UnsetThingPosition(m);m->x=(fixed_t)((door->x+door->uy*(door->halfDepth+64))*FRACUNIT);m->y=(fixed_t)((door->y-door->ux*(door->halfDepth+64))*FRACUNIT);P_SetThingPosition(m);
+                I_TestSlidingDoors(0);if(SD_Enabled())I_Error("Cannot switch sideways doors off");I_TestSlidingDoors(1);
+                puts("PASS sliding doors native: default off, actual manual trigger, centre/edge shots, native movement, blocked close reverses, toggle");I_Render3DScreenshotTo("sliding-half.png");phase=4;return;}
+            if(gametic-start>160)I_Error("Closing sliding door did not reverse on player");
+        }
+        if(phase==4&&++frames>3){I_TestSlidingDoors(0);if(SD_Enabled())I_Error("Cannot switch sideways doors off");
+            puts("PASS sliding doors native: default off, actual manual trigger, centre/edge shots, native movement, blocked close reverses, toggle");I_Quit();}
+        return;
+    }
     if(getenv("DOOM_TEST_ENGINE_BRAND")){
         static int frames;
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
@@ -1510,8 +1832,9 @@ void I_TestFrame(void)
         static int frames;
         if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;
         if(gamestate==GS_LEVEL&&(!players[0].mo||(R_RewindReady&&!R_RewindReady())))return;
-        if(++frames==1&&!M_CheckParm("-rendercheck"))I_Render3DScreenshotTo("startup-guide.png");
-        if(frames==4){extern int I_TestStartupGuide(void);if(!I_TestStartupGuide())I_Error("Startup guide controls or persistence regression");puts("PASS startup guide: artwork, cursor, every page fits, mouse switches, page clicks and wheel, keyboard navigation, saved preferences, suppressed startup and F4 reopening");I_Quit();}return;
+        if(++frames==1){const char *preview=getenv("DOOM_CAPTURE_GUIDE");if(preview){extern void I_TestStartupGuidePreview(int);I_TestStartupGuidePreview(atoi(preview));}
+          if(!M_CheckParm("-rendercheck"))I_Render3DScreenshotTo("startup-guide.png");}
+        if(frames==4){extern int I_TestStartupGuide(void);if(!I_TestStartupGuide())I_Error("Startup guide controls or persistence regression");puts("PASS startup guide: Lucida Console, every chapter fits, complete settings catalogue, live switches/choices/sliders, disabled controls, key binding, experimental confirmation, descriptions, mouse/keyboard, saved preferences, startup and F4 tools");I_Quit();}return;
     }
 
     if(getenv("DOOM_TEST_EXISTING_RUN")){test_existing_run();return;}

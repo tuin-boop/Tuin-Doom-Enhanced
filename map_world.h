@@ -20,6 +20,8 @@ public:
  bool blast(Vec center,float radius,int sector=-1,int plane=0,float anchor=0,
   Vec capOrigin={},Vec capNormal={},float capDepth=1e9f,float maxDepth=4096,float stretch=1);
  bool heights(int sector,float floor,float ceiling);
+ void slidingDoors(bool enabled);
+ bool slidingNear(Vec p,float radius,float height)const{return source.slidingNear(p,radius,height);}
  std::vector<Vec> crumble(int maximum=4,size_t anchorIndex=size_t(-1),int totalLimit=32);
  float sample(Vec p)const;
  const WorldTile& tile(TileKey key);

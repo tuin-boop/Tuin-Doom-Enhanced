@@ -7,18 +7,36 @@ namespace lab {
 std::vector<MapRegion> MapSource::topology()const{
  std::vector<MapRegion> result;for(const auto& r:regions)result.push_back(r.map);return result;
 }
+float MapSource::ceiling(const MapRegion &r)const{
+ if(!sideways||r.slideHalfWidth<=0)return r.ceiling;
+ return r.ceiling-r.floor<=.01f?r.floor:r.slideTop;
+}
+float MapSource::gapDistance(const MapRegion &r,float x,float y)const{
+ if(!sideways||r.slideHalfWidth<=0)return -1e9f;
+ float fraction=std::clamp((r.ceiling-r.floor)/std::max(.01f,(r.slideOpen>r.floor?r.slideOpen:r.slideTop)-r.floor),0.f,1.f);
+ return std::abs((x-r.slideCenter.x)*r.slideAxis.x+(y-r.slideCenter.y)*r.slideAxis.y)-r.slideHalfWidth*fraction;
+}
+bool MapSource::slidingDoor(int s)const{if(!sideways)return false;for(const auto &r:regions)if(r.map.sector==s)return r.map.slideHalfWidth>0;return false;}
+bool MapSource::slidingNear(Vec p,float radius,float height)const{
+ if(!sideways)return false;
+ for(const auto &r:regions)if(r.map.slideHalfWidth>0&&p.x+radius+8>=r.lo.x&&p.x-radius-8<=r.hi.x&&p.y+radius+8>=r.lo.y&&p.y-radius-8<=r.hi.y&&p.z<r.map.slideTop+8&&p.z+height>r.map.floor-8)return true;
+ return false;
+}
 bool MapSource::bounds(int sector,Vec& lo,Vec& hi)const{
  for(const auto& r:regions)if(r.map.sector==sector){lo=r.lo;hi=r.hi;return true;}
  return false;
 }
 bool MapSource::solidOwner(Vec p,int& sector,int& plane,float& anchor)const{
+ for(const auto &r:regions)if(sideways&&r.map.slideHalfWidth>0&&horizontal(r,p.x,p.y)<=.001f&&p.z>r.map.floor&&p.z<r.map.slideTop&&gapDistance(r.map,p.x,p.y)>=-.02f){sector=r.map.sector;plane=1;anchor=r.map.ceiling;return true;}
  for(const auto& r:regions)if(horizontal(r,p.x,p.y)<=.001f){
-  if(p.z>=r.map.ceiling){sector=r.map.sector;plane=1;anchor=r.map.ceiling;return true;}
+  if(p.z>=ceiling(r.map)){sector=r.map.sector;plane=1;anchor=r.map.ceiling;return true;}
   if(p.z<=r.map.floor){sector=r.map.sector;plane=0;anchor=r.map.floor;return true;}
  }
  return false;
 }
 bool MapSource::damageAllowed(Vec p,int sector,int plane)const{
+ if(slidingDoor(sector))return false; // Moving panels are not excavated in this trial.
+ for(const auto &r:regions)if(sideways&&r.map.slideHalfWidth>0&&horizontal(r,p.x,p.y)<=.001f&&p.z>=r.map.floor&&p.z<=r.map.slideTop)return false;
  bool owned=sector<0;
  for(const auto& r:regions){
   if(r.map.sector!=sector&&r.map.breakFloor&&r.map.breakCeiling&&
@@ -77,21 +95,21 @@ float MapSource::horizontal(const Region& r,float x,float y){
 float MapSource::sample(Vec p)const{
  float value=step*2;
  for(const auto& r:regions){
-  if(r.map.ceiling<=r.map.floor)continue;
+  if(ceiling(r.map)<=r.map.floor)continue;
   // Only a narrow distance band is required by the mesher.
   if(p.x<r.lo.x-value||p.x>r.hi.x+value||
      p.y<r.lo.y-value||p.y>r.hi.y+value)continue;
-  float vertical=std::max(r.map.floor-p.z,p.z-r.map.ceiling);
+  float vertical=std::max(r.map.floor-p.z,p.z-ceiling(r.map));
   if(vertical>value)continue;
-  value=std::min(value,std::max(horizontal(r,p.x,p.y),vertical));
+  value=std::min(value,std::max({horizontal(r,p.x,p.y),gapDistance(r.map,p.x,p.y),vertical}));
  }
  // An exact shared sector boundary belongs to air, not a spurious wall.
  return std::abs(value)<.001f?-.001f:std::clamp(value,-step*2,step*2);
 }
 float MapSource::depth(Vec p)const{
  float value=1e9f;
- for(const auto& r:regions)if(r.map.ceiling>r.map.floor)
-  value=std::min(value,std::max(horizontal(r,p.x,p.y),std::max(r.map.floor-p.z,p.z-r.map.ceiling)));
+ for(const auto& r:regions)if(ceiling(r.map)>r.map.floor)
+  value=std::min(value,std::max({horizontal(r,p.x,p.y),gapDistance(r.map,p.x,p.y),r.map.floor-p.z,p.z-ceiling(r.map)}));
  return value;
 }
 Volume MapSource::tile(int x,int y,int z,bool mesh)const{
@@ -121,15 +139,15 @@ Volume MapSource::tile(int x,int y,int z,bool mesh)const{
  }
  std::vector<const ColumnRegion*> nearby;
  for(const auto& column:columns){const auto& r=regions[column.region].map;
-  if(r.ceiling>r.floor&&r.ceiling>=out.origin.z-step*2&&r.floor<=end.z+step*2)nearby.push_back(&column);
+  if(ceiling(r)>r.floor&&ceiling(r)>=out.origin.z-step*2&&r.floor<=end.z+step*2)nearby.push_back(&column);
  }
  for(int iy=0;iy<out.ny;++iy)for(int ix=0;ix<out.nx;++ix){
   for(int iz=0;iz<out.nz;++iz){
    float pz=out.point(ix,iy,iz).z,value=step*2;
    for(size_t i=0;i<nearby.size();++i){
     const auto& r=regions[nearby[i]->region].map;
-    if(r.ceiling<=r.floor)continue;
-    value=std::min(value,std::max(nearby[i]->distances[iy*out.nx+ix],std::max(r.floor-pz,pz-r.ceiling)));
+    if(ceiling(r)<=r.floor)continue;
+    value=std::min(value,std::max({nearby[i]->distances[iy*out.nx+ix],gapDistance(r,out.origin.x+ix*step,out.origin.y+iy*step),r.floor-pz,pz-ceiling(r)}));
    }
    value=std::abs(value)<.001f?-.001f:std::clamp(value,-step*2,step*2);
    out.base[out.index(ix,iy,iz)]=out.density[out.index(ix,iy,iz)]=value;
