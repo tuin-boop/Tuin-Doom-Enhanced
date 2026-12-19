@@ -62,6 +62,7 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "m_argv.h"
 #include "m_misc.h"
 #include "m_menu.h"
+#include "st_stuff.h"
 
 #include "i_system.h"
 #include "i_sound.h"
@@ -181,6 +182,10 @@ void D_ProcessEvents (void)
     for ( ; eventtail != eventhead ; eventtail = (eventtail + 1)&(MAXEVENTS-1) )
     {
 	ev = &events[eventtail];
+        if(ev->type==ev_cheatkey){
+            if(gamestate==GS_LEVEL&&!menuactive&&!paused){event_t key=*ev;key.type=ev_keydown;ST_Responder(&key);}
+            continue;
+        }
 	if (M_Responder (ev))
 	    continue;               // menu ate the event
 	G_Responder (ev);

@@ -10,6 +10,16 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [December 19 release](docs/changes/RELEASE-2026-12-19-DESTRUCTION-PORTALS.md) brings Destruction 2.0, teleporter destination previews, secret-wall breakup, F4 search, an in-game console, and the latest door and rewind performance fixes.
+
+[Destruction 2.0](DESTRUCTION-2.0.md) is a separate, off-by-default experiment with material interiors and resistance, cumulative door fatigue, frame support checks and bounded physical chunks. F4 and the startup guide offer the same toggle; Emergency Reset disables it.
+
+The startup guide now includes **Emergency Reset**, which resets mod options after confirmation with destruction, door breaches and door experiments switched off. The existing small Romero portrait appears with “Don’t you worry, I got ya covered.” HUD size, fullscreen, saved games and recordings are kept.
+
+An optional [secret-wall dissolve experiment](SECRET-WALL-DISSOLVE.md) breaks concealed walls apart from the centre into textured, tumbling fragments. It starts off and requires confirmation in F4 or the startup guide.
+
+Nearby [teleporter previews](TELEPORTER-PREVIEWS.md) show the destination and arrival direction through a shimmering window. Toggle them in **F4 > Textures > Surface detail**. Only one visible entrance within 320 map units renders, at 15 updates per second.
+
 The [F1 shortcut hotfix](docs/changes/RELEASE-2026-12-17-F1-HOTFIX.md) prevents PDA/photo input from swallowing the tutorial key.
 
 The [December 17 release](docs/changes/RELEASE-2026-12-17-BOSS-GUIDE-REWIND.md) adds optional [boss encounters](BOSS-HEALTH.md) with **base HP + 40% carried-ammo damage**, attack phases and separate Baron bars; experimental [split sliding doors](SIDEWAYS-DOORS.md); the redesigned **F1 field guide** with 216 adjustable settings; and smoother background rewind recording. Boss scaling, attack phases and sliding doors start off.
@@ -54,6 +64,8 @@ you kept. Includes aim height, bullet time and level transitions. See
 The Windows launcher includes the engine and the supplied FluidWeapons, FluidWeapons SFX add-on, and FluidMonsters packages. You do not need to add those three manually. **Commercial game IWADs are not included.** A Vulkan-capable graphics driver and Windows x64 with .NET Framework 4.5+ are required.
 
 ## Latest update
+
+[Destruction 2.0](DESTRUCTION-2.0.md) is a separate, off-by-default experiment with material interiors and resistance, cumulative door fatigue, frame support checks and bounded physical chunks. F4 and the startup guide offer the same toggle; Emergency Reset disables it.
 
 The December 15 release introduces the **Tuin Engine** name and pixel-art logo, **full rewind**, **clean run replays**, configurable **bullet time**, optional **Doom Retro blood**, **explosions that gib corpses**, optional **timed Berserk**, and sourced **Romero commentary**. It updates the bundled Fluid Weapons port to **1.0.3pre1-GZ**, adds **LT/LB weapon gestures**, improves F4 navigation and the startup guide, optimises blood rendering/rewind, and fixes rounded rocket exhaust colour and alignment. [Release notes](docs/changes/RELEASE-2026-12-15-TUIN-ENGINE.md).
 

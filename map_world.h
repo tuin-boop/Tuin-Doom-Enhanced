@@ -32,8 +32,17 @@ public:
  bool affected(Vec feet,float radius,float height)const;
  bool save(std::ostream&)const;
  bool load(std::istream&);
+ // Worker owns this isolated, local snapshot. Commit moves finished tiles;
+ // queries keep seeing the old field until the complete batch is installed.
+ MapWorld blastSnapshot(const std::vector<MapCut>&)const;
+ bool commitBlasts(MapWorld&& prepared,uint64_t expectedEdit);
+ uint64_t editVersion()const{return editGeneration;}
  const std::map<TileKey,WorldTile>& tiles()const{return cache;}
  size_t cutCount()const{return cuts.size();}
+ const std::vector<MapCut>& damageCuts()const{return cuts;}
+ // Render-only snapshot: hold one moving surface at a fixed height so its
+ // damaged mesh can translate rigidly instead of being resampled each tick.
+ MapWorld anchoredView(int sector,int plane,float height)const;
  bool staticCut(size_t i)const{return i<cuts.size()&&cuts[i].sector<0;}
  bool cutNear(size_t i,Vec p,float radius)const{return i<cuts.size()&&length(center(cuts[i])-p)<radius;}
  unsigned revision()const{return nextRevision;}
@@ -50,8 +59,12 @@ private:
  unsigned nextRevision=0;
  uint64_t clock=0;
  uint64_t rewindEpoch=0;
+ uint64_t editGeneration=0;
+ uint64_t structureGeneration=0;
+ size_t snapshotBaseCuts=size_t(-1);
  Vec center(const MapCut&)const;
  float cutValue(Vec p,const MapCut&)const;
+ float capDistance(Vec p,const MapCut&)const;
  void update(TileKey,WorldTile&,bool incremental=false,size_t firstCut=size_t(-1));
  static TileKey key(Vec);
  static bool intersects(TileKey,Vec,float);

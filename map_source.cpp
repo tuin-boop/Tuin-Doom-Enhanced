@@ -4,6 +4,10 @@
 #include <limits>
 
 namespace lab {
+MapSource MapSource::workerSnapshot()const{
+ // Mutable XY caches must never be shared with the live world's queries.
+ MapSource copy;copy.regions=regions;copy.sideways=sideways;return copy;
+}
 std::vector<MapRegion> MapSource::topology()const{
  std::vector<MapRegion> result;for(const auto& r:regions)result.push_back(r.map);return result;
 }

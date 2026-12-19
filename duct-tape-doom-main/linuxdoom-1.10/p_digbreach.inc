@@ -15,6 +15,7 @@ static void indexBreaches(void){
     if(mode!=previousMode){resetBreaches();previousMode=mode;}
     if(!breachHeads){breachHeads=malloc((size_t)numlines*2*sizeof(int));if(!breachHeads)I_Error("Breach index allocation failed");for(int i=0;i<numlines*2;++i)breachHeads[i]=-1;}
     for(;breachSeen<count;++breachSeen){cut_t *c=&cuts[breachSeen];
+        if(P_AnimatedWallProtected(c->line,c->side))continue;
         sector_t *slab=faceRoom(c->line,1-c->side);
         if(slab?!p_breachdoors:!p_throughwalls)continue;
         // Ceiling-backed doors and floor-backed lifts can both be breached. The opposite face must

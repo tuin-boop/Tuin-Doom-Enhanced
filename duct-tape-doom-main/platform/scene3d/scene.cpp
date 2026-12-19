@@ -2,6 +2,9 @@
 #include "p_run_replay.h"
 #include "p_berserk.h"
 #include "p_corpse_gibs.h"
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestGuideKeyInput(int,int,int);
+#endif
 extern "C" {
 #include "i_lan.h"
 }
@@ -18,6 +21,8 @@ extern "C" int menu_brand_hires;
 #include "../video_player.h"
 #include "../replay_look.h"
 #include "video_wall.h"
+#include "teleporter_preview.h"
+#include "secret_dissolve.h"
 #include "picture_wall.h"
 #include "graffiti.h"
 #include "../shaders/feature_flags.h"
@@ -36,7 +41,7 @@ extern "C" { int Arcade_PodiumRect(float*); extern int arcade_podium_hires; exte
 #include "../mod_soundbank.h"
 extern "C" int p_fluidfastpistol,p_boostchaingun;
 extern "C" int sv_chain_collapses,sv_hanging_fragments,sv_collapse_size;
-extern "C" int p_player_surface_damage,p_monster_surface_damage,p_breakablewalls,p_throughwalls,p_breachdoors,p_wall_damage,p_deeperdig;
+extern "C" int p_player_surface_damage,p_monster_surface_damage,p_breakablewalls,p_throughwalls,p_breachdoors,p_wall_damage,p_deeperdig,p_destruction2;
 extern "C" {
 #include "p_fluid.h"
 void I_SetFluidSoundAddon(int enabled);
@@ -223,6 +228,7 @@ void applySettings() {
     controlleraimassist=settings.controllerAimAssist!=0;
     fitGame(settings);
     p_breakablewalls=settings.breakableWalls&&!netgame;
+    p_destruction2=p_breakablewalls&&settings.destruction2&&M_CheckParm((char*)"-solidmaps")&&!demoplayback&&!demorecording;
     p_throughwalls=settings.throughWalls;
     p_breachdoors=settings.breakableWalls&&settings.breachDoors;
     p_deeperdig=settings.deeperDig;
@@ -343,7 +349,8 @@ void sceneShutdown() {
 static void startLevel() {
     graffitiClear();I_GraffitiPutAway();
     pictureWallClear();
-    videoWallReset();
+    videoWallReset();teleporterPreviewReset();
+    secretDissolvePrepare();
     loadingStage(LoadStage::Map);
     stopRelight();
     vertexSections.clear();batches.clear();shadowBatches.clear();mirrorBatches.clear();clearSurfaceLights();shotLightsShutdown();
@@ -631,6 +638,8 @@ FrameView prepareFrame(int w,int h) {
         uint64_t geometryStart=profileStart();
         stamp(1);
         if(level)loadingStage(LoadStage::Textures);
+        if(M_CheckParm((char*)"-rendersecretdissolve"))secretDissolveTestCamera(camera);
+        if(M_CheckParm((char*)"-renderteleporter"))teleporterPreviewTestCamera(camera);
         geometry(camera,fraction);
         stamp(2);
         profileAdd(profile.frame.geometryMs,geometryStart);
@@ -940,6 +949,12 @@ extern "C" void I_TestControllerGestureBinding(int binding){
 }
 extern "C" void I_TestRetroBloodOption(int style,int gibs){settings.blood=1;settings.bloodSpray=1;settings.bloodStyle=style;settings.barrelCorpseGibs=gibs;applySettings();}
 extern "C" void I_TestTimedBerserkOption(int value){settings.timedBerserk=value;applySettings();}
+extern "C" void I_TestDoorDestructionOptions(int blowout,int breach){
+    settings.breakableWalls=settings.destruction2=settings.throughWalls=1;
+    settings.wallDamage=500;settings.doorBlowout=blowout;settings.breachDoors=breach;applySettings();
+    if(p_destructibledoors!=blowout||p_breachdoors!=breach)I_Error((char*)"2.0 overrides independent door options");
+}
+extern "C" void I_TestDoorBreachOption(int value){settings.breachDoors=value;applySettings();}
 extern "C" void I_TestBundledModSettings() {
     int weapons=settings.fluidWeapons,sounds=settings.fluidSounds,monsters=settings.fluidMonsters;
     int digSetting=settings.breakableWalls;
@@ -1090,6 +1105,17 @@ extern "C" void I_TestCornerPeek(void){
     while(fscanf(file,"%127s %lf",key,&value)==2)readOption(restored,key,value);
     fclose(file);
     if(restored.peekLeft!=config.peekLeft||restored.peekRight!=config.peekRight||restored.cornerPeek!=config.cornerPeek)I_Error((char*)"Peek bindings did not persist");
+    settings.cornerPeek=1;settings.peekLeft=SDL_SCANCODE_X;settings.peekRight=SDL_SCANCODE_C;I_Render3DPeekReset();
+    int wasRewind=p_rewind;p_rewind=1;
+    I_TestGuideKeyInput(SDL_SCANCODE_X,1,0);
+    if(peekDirection!=-1||P_RewindActive())I_Error((char*)"SDL left lean conflicts with rewind");
+    I_TestGuideKeyInput(SDL_SCANCODE_X,0,0);
+    if(peekDirection)I_Error((char*)"SDL left lean did not release");
+    I_TestGuideKeyInput(SDL_SCANCODE_C,1,0);
+    if(peekDirection!=1)I_Error((char*)"SDL right lean failed");
+    I_TestGuideKeyInput(SDL_SCANCODE_C,0,0);p_rewind=wasRewind;
+    Settings legacy{};readOption(legacy,"peek_left",SDL_SCANCODE_Z);readOption(legacy,"peek_right",SDL_SCANCODE_X);finishReading(legacy);
+    if(legacy.peekLeft!=SDL_SCANCODE_V||legacy.peekRight!=SDL_SCANCODE_X||validPeekBinding(SDL_SCANCODE_Z))I_Error((char*)"Old Z lean binding migration failed");
     settings=saved;I_Render3DPeekReset();
 }
 #endif

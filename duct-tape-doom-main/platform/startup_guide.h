@@ -2,6 +2,7 @@
    640x400 panel coordinates for drawing, mouse hit testing and keyboard focus. */
 #include "../assets/guide/portrait.h"
 #include "../assets/guide/cursor.h"
+#include "../assets/guide/emergency-portrait.h"
 
 struct GuideState {
     bool open=false,wasPaused=false,startupChecked=false;
@@ -18,11 +19,11 @@ static const GuidePage guidePages[]={
     {"WELCOME",{
         "Welcome to Tuin Engine. Press F1 anytime to open or close this guide, even with Show on startup switched off.",
         "Explore the extra features here. Wheel or PgUp/PgDn changes pages; Tab selects controls. Click Continue to play.",
-        "Use the switches on each page, or All options for the full settings collection. Changes save immediately. Reopen via F4 > Game."}},
+        "Use the switches here or All options. Emergency Reset at the top restores default mod options after confirmation. Changes save immediately."}},
     {"MENUS AND SHORTCUTS",{
-        "F4 opens settings; Tab changes category, arrows select, and the wheel scrolls. Escape applies; F10 discards edits.",
+        "F4 opens settings. Click Search or press / to find relevant options across categories. Enter browses results; Escape clears search. F10 discards edits.",
         "F5 opens cheats and test tools. F7 takes a screenshot, F8 opens photo mode, and F11 toggles fullscreen.",
-        "F1 opens this guide directly. F4 > Game also includes map selection and this guide. Changes save immediately."}},
+        "Press ~ for the console; Tab lists commands such as god, giveall, noclip and notarget. Up/Down browses command history; Escape closes it."}},
     {"REWIND WITH Z",{
         "Hold Z to rewind up to 20 seconds within this level. Release Z and continue from that earlier moment.",
         "Player, monsters, pickups, projectiles, doors, destruction and visual effects go back together.",
@@ -100,17 +101,17 @@ static const GuidePage guidePages[]={
         "Jetpack: fly toward your aim; Space rises, C descends, Shift boosts. Controller A/B rise/descend; LS boosts.",
         "Switch the jetpack off to walk. Return to normal size needs clear space. This optional mode is single-player."}},
     {"DESTRUCTION AND DOORS",{
-        "F4 > Destruction controls breakable surfaces, craters, through-wall breaches and detached fragments.",
+        "F4 > Destruction controls breakable surfaces, craters and fragments. Animated or scrolling walls are always protected from holes; impact effects remain.",
         "Door options include sparks, shields for locked doors and optional blowouts after three direct rocket hits.",
         "Breachable doors and through-wall damage can bypass map progression. Read each option before enabling it."}},
     {"COMBAT AND MONSTER MOTION",{
         "F4 controls monster flinches, death falls, body motion, wounds and blood. FluidMonsters smooths ground walking.",
-        "Corner peeking has remappable keys in Controls. It leans the view around nearby cover in single-player.",
+        "Hold X to lean left or C to lean right; remap them in Controls. Z is reserved for rewind. Peeking works around nearby cover in single-player.",
         "Optional arena and monster-AI settings change combat. Cheats live in F5; scored Arcade restricts some assists."}},
     {"LIGHTING AND GLASS",{
         "F4 > Lighting controls sunlight, coloured lamps, glowing surfaces, doorway spill, shadows and flashlight effects.",
         "Shootable lamps and breakable glass react to combat. Water and reflective surfaces have their own settings.",
-        "CPU baking is the default. Optional GPU baking accelerates supported bakes; indoor maps still have local light."}},
+        "CPU baking is the default; optional GPU baking speeds supported bakes. Nearby teleporter destination views can be toggled in F4 > Textures > Surface detail."}},
     {"SKIES AND ATMOSPHERE",{
         "Detailed skies cover Doom and Doom II. F4 > Atmosphere offers fog, weather, embers, dust and other effects.",
         "Weather is optional. Reflections, ripples, splashes and liquid projectile effects can be adjusted separately.",
@@ -134,7 +135,19 @@ static const GuidePage guidePages[]={
     {"PERFORMANCE AND FILES",{
         "F4 > Display > View > Show FPS and frame time shows performance. Resolution, MSAA and reflections affect GPU cost.",
         "Performance settings reduce lighting work. The native and Retro blood styles keep their own visual behaviour.",
-        "Supply your own IWAD. Classic/Boom maps work; arbitrary GZDoom scripts are not supported. Reopen this guide anytime."}}
+        "Supply your own IWAD. Classic/Boom maps work; arbitrary GZDoom scripts are not supported. Reopen this guide anytime."}},
+    {"TELEPORTER PREVIEWS",{
+        "See the other side before stepping in: a nearby teleporter shows the actual exit and the direction you will face.",
+        "The shimmering window stays close to the pad, at most 80 map units above its floor, and fits below low ceilings.",
+        "Use the switch below to enable or disable previews. Only one nearby visible portal captures at 15 fps to limit GPU work."}}
+    ,{"SECRET WALL DISSOLVE",{
+        "Experimental, off by default. Concealed manual doors beside secret sectors can dissipate into glowing fragments.",
+        "The wall fractures around the centre into tumbling pieces that scatter and vanish. Door timing and the original collision gap stay unchanged.",
+        "Detection is conservative and may miss custom-map secrets. Enable below to try it; confirmation is required. Disable to restore normal artwork."}}
+    ,{"DESTRUCTION 2.0",{
+        "1.0 already breaks doors and has falling debris. 2.0 adds material-specific crater textures and resistance. Experimental, off by default; needs Breakable surfaces.",
+        "Door strength now depends on material and panel size. Chunks bounce against the damaged world and settle (64 pieces maximum, 12 seconds).",
+        "Explosion craters and moving-door damage build in the background, then appear with their collision after two ticks. Holes retain the wall colour. Breaches stay separate. Emergency Reset turns this off."}}
 };
 constexpr int guidePageCount=sizeof(guidePages)/sizeof(guidePages[0]);
 

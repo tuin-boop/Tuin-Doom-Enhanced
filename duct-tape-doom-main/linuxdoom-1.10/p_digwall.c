@@ -10,6 +10,15 @@
 #include "r_main.h"
 #include "m_argv.h"
 #include "p_digwall.h"
+#include "p_spec.h"
+int P_AnimatedWallProtected(int line,int side){
+    int next;if(line<0||line>=numlines||side<0||side>1||lines[line].sidenum[side]<0)return 0;
+    if(lines[line].special==48&&side==0)return 1;
+    side_t *s=&sides[lines[line].sidenum[side]];
+    return (s->midtexture>0&&P_PicAnimationNext(true,s->midtexture,&next))
+        ||(s->toptexture>0&&P_PicAnimationNext(true,s->toptexture,&next))
+        ||(s->bottomtexture>0&&P_PicAnimationNext(true,s->bottomtexture,&next));
+}
 #define MAX_CUTS 4096
 typedef struct { int line,side; float u,z,strength; } cut_t;
 static cut_t cuts[MAX_CUTS];
@@ -159,6 +168,7 @@ static void recoverCraterSupport(mobj_t *thing);
 /* Sampling at fixed lattice vertices gives both collision and rendering the
  * same continuous piecewise-planar surface. Stable noise breaks the edge. */
 static float latticeUncached(int line,int side,int u,int z,float shift){
+    if(P_AnimatedWallProtected(line,side))return 0;
     float d=0;
     indexCuts();
     for(int i=heads[line*2+side];i>=0;i=nextCut[i]){const cut_t *c=&cuts[i];
@@ -261,11 +271,13 @@ void P_GlobalDigWallPoint(int line,int side,float u,float z,float depth,float *x
 }
 #include "p_digbreach.inc"
 float P_GlobalDigDepth(int line,int side,float u,float z){
+    if(P_AnimatedWallProtected(line,side))return 0;
     float limit=P_GlobalDigBreachLimit(line,side,u,z);
     if(limit>0)return fminf(sampleDepth(line,side,u,z,1),limit);
     return sampleDepth(line,side,u,z,0);
 }
 int P_GlobalDigBounds(int line,int side,float *b){
+    if(P_AnimatedWallProtected(line,side))return 0;
     if(!P_GlobalDigEnabled()||line<0||line>=numlines)return 0;
     indexCuts();int found=heads[line*2+side]>=0;
     if(!found){b[0]=b[2]=1e9f;b[1]=b[3]=-1e9f;breachBounds(line,side,b,&found);return found;}
@@ -286,6 +298,7 @@ static int solid(int line,int side,double z){
     return !b||z<unit(b->floorheight)||z>unit(b->ceilingheight);
 }
 static void addWallCut(int line,int side,float u,float z){
+    if(P_AnimatedWallProtected(line,side))return;
     float strength=impactStrength*fminf(5,fmaxf(1,p_wall_damage/100.f));
     sector_t *back=side?lines[line].frontsector:lines[line].backsector;
     cutanchor_t anchor={-1,0,0};

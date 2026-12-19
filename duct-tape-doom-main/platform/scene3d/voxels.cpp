@@ -1,5 +1,6 @@
 #include "p_bosshealth.h"
 #include "internal.h"
+#include "teleporter_preview.h"
 #include "../mod_archive.h"
 #include "../voxel_model.h"
 #include <regex>
@@ -122,7 +123,7 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   if(scale==1&&!M_CheckParm((char*)"-cpuvoxels")){
    VoxelInstance instance={entry.key,imageKey,{x,y,z,0},{m.pivot[0],m.pivot[1],m.pivot[2],light},{cs,sn,0,0},
     {full?0:baked[0],full?0:baked[1],full?0:baked[2],0},{localEye[0],localEye[1],localEye[2],0},{mode,statics,tint,0}};
-   (&out==&mirrorBatches?voxelMirrorDraws:voxelDraws).push_back(instance);return true;
+   (&out==&teleporterPreview.sprites?teleporterPreview.voxels:&out==&mirrorBatches?voxelMirrorDraws:voxelDraws).push_back(instance);return true;
   }
   // Reject invisible back faces before transforming or uploading any vertices.
   for(const auto &f:m.faces){if((localEye[f.axis]-f.p[f.axis])*f.sign<=0)continue;int u=(f.axis+1)%3,v=(f.axis+2)%3;Vertex q[4];

@@ -50,6 +50,7 @@ rcsid[] = "$Id: st_stuff.c,v 1.6 1997/02/03 22:45:13 b1 Exp $";
 
 #include "am_map.h"
 #include "m_cheat.h"
+#include "m_arcade.h"
 
 #include "s_sound.h"
 
@@ -488,6 +489,8 @@ static unsigned char cheat_notarget_seq[] = {
 unsigned p_romero_serial;
 static unsigned char cheat_romero_seq[] = {SCRAMBLE('j'),SCRAMBLE('o'),SCRAMBLE('h'),SCRAMBLE('n'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('m'),SCRAMBLE('e'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('g'),SCRAMBLE('o'),SCRAMBLE('d'),0xff};
 static cheatseq_t cheat_romero={cheat_romero_seq,0};
+static unsigned char cheat_boomstick_seq[]={SCRAMBLE('j'),SCRAMBLE('o'),SCRAMBLE('h'),SCRAMBLE('n'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('m'),SCRAMBLE('e'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('b'),SCRAMBLE('o'),SCRAMBLE('o'),SCRAMBLE('m'),SCRAMBLE('s'),SCRAMBLE('t'),SCRAMBLE('i'),SCRAMBLE('c'),SCRAMBLE('k'),0xff};
+static cheatseq_t cheat_boomstick={cheat_boomstick_seq,0};
 static cheatseq_t cheat_notarget = { cheat_notarget_seq, 0 };
 cheatseq_t	cheat_mus = { cheat_mus_seq, 0 };
 cheatseq_t	cheat_god = { cheat_god_seq, 0 };
@@ -587,6 +590,16 @@ ST_Responder (event_t* ev)
       plyr->cheats ^= CF_ROMERO;
       ++p_romero_serial;
       plyr->message = (plyr->cheats & CF_ROMERO) ? "ROMERO ROCKETS ON" : "ROMERO ROCKETS OFF";
+    }
+    if(!netgame&&!demoplayback&&!demorecording&&!arcade_active&&P_DebugAllowed()&&cht_CheckCheat(&cheat_boomstick,ev->data1)){
+      if(plyr->health>0&&gamestate==GS_LEVEL){
+        if(P_SuperShotgunAvailable()){
+          P_GiveWeapon(plyr,wp_supershotgun,false);
+          if(plyr->ammo[am_shell]<20)plyr->ammo[am_shell]=20<plyr->maxammo[am_shell]?20:plyr->maxammo[am_shell];
+          plyr->pendingweapon=wp_supershotgun;
+          plyr->message="JOHN ROMERO'S BOOMSTICK!";
+        }else plyr->message="ADD DOOM2.WAD TO THE LAUNCHER FOR THE BOOMSTICK";
+      }
     }
     if (!netgame)
     {

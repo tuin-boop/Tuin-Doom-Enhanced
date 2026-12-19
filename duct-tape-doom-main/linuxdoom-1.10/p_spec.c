@@ -31,6 +31,7 @@ rcsid[] = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp $";
 
 #include "p_notices.h"
 #include <stdlib.h>
+#include <stdint.h>
 
 #include "doomdef.h"
 #include "doomstat.h"
@@ -43,6 +44,7 @@ rcsid[] = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp $";
 
 #include "r_local.h"
 #include "p_local.h"
+#include "p_solid.h"
 
 #include "g_game.h"
 
@@ -1002,7 +1004,16 @@ void P_PlayerInSpecialSector (player_t* player)
 
     // Falling, not all the way down yet?
     if (player->mo->z != sector->floorheight)
-	return;	
+    {
+        // Solid-map capsule support is refined numerically and can settle
+        // a tiny distance either side of the original flat. Count a secret
+        // on that grounded surface, never while airborne or on a ledge.
+        int64_t delta = (int64_t)player->mo->z - sector->floorheight;
+        if (sector->special != 9 || !SV_MapMode()
+            || player->mo->z != player->mo->floorz
+            || delta < -(FRACUNIT / 64) || delta > FRACUNIT / 64)
+            return;
+    }
 
     // Has hitten ground.
     switch (sector->special)

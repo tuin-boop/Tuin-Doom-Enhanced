@@ -39,6 +39,14 @@ Rewinding does not call the map loader or repeat lighting bakes. Solid geometry
 invalidates its derived caches only when restored damage or sector heights
 change. The native on-disk save structures remain unchanged.
 
+Destruction restoration is local: unchanged cuts retain their field, mesh and
+GPU-cache revisions. Moving sectors use their normal local invalidation; undo
+and redo rebuild only tiles reached by the differing cut-journal suffix. An
+undone crater fills back in for both rendering and collision. This avoids
+rebuilding every old crater when a door moves or a recent shot is undone.
+`-profilerewind` reports decompression, heap, state/solid restoration and visual
+attachment timings separately.
+
 ## Validation
 
 `DOOM_TEST_REWIND=1` in the gameplay smoke harness checks exact actor/player

@@ -7,6 +7,7 @@ extern "C" float I_PhotoFlash(void);
 #include "internal.h"
 #include "../video_player.h"
 #include "../scene3d/video_wall.h"
+#include "../scene3d/teleporter_preview.h"
 #include "../scene3d/picture_wall.h"
 #include "../scene3d/graffiti.h"
 #include "../scene3d/romero_portrait.h"
@@ -22,6 +23,7 @@ namespace gpu3d {
 static std::vector<Vertex> settingsQuad;
 static std::vector<Vertex> guidePortraitQuad;
 static GpuTextureRef guidePortraitTexture;
+static const unsigned *guidePortraitPixels=nullptr;
 static bool guidePortraitSmooth=false;
 static std::vector<Vertex> videoQuad,videoBackdropQuad;
 static GpuTextureRef videoTexture,videoBackdrop;
@@ -156,7 +158,8 @@ static void layoutSettingsPanel(Uint32 drawableWidth,Uint32 drawableHeight,std::
     settingsQuad=panelQuad(drawableWidth,drawableHeight,settingsOrigin,settingsScale);
     const unsigned *art=nullptr;int aw=0,ah=0,rect[4];
     if(I_Render3DGuidePortrait(&art,&aw,&ah,rect)){
-        if(!guidePortraitTexture){
+        if(!guidePortraitTexture||guidePortraitPixels!=art){
+            guidePortraitTexture.reset();guidePortraitPixels=art;
             std::vector<unsigned> rgba((size_t)aw*ah);
             for(size_t i=0;i<rgba.size();++i){unsigned c=art[i];rgba[i]=(c&0xff00ff00u)|(c&255)<<16|(c>>16&255);}
             guidePortraitTexture=gpuCreateTexture(GpuFormat::RGBA8,aw,ah,rgba.data(),aw*4);
@@ -176,7 +179,7 @@ static void mirrorPrepass(SDL_GPURenderPass *pass) {
 }
 // A mirror's render target at the reflection resolution, reallocated when the view changes size.
 struct MirrorTarget { SDL_GPUTexture *color=nullptr,*depth=nullptr; int width=0,height=0; };
-static MirrorTarget liquidMirror,glassMirror;
+static MirrorTarget liquidMirror,glassMirror,teleporterTarget;
 static bool glassReflected; // This frame drew a glass reflection.
 // Glass probes: per probe a row of six glassProbeSize faces (+x, -x, +y,
 // -y, +z, -z; glass.frag reads them the same way), for glassProbeSerial.
@@ -230,6 +233,33 @@ static void drawMirror(SDL_GPUCommandBuffer *render,const FrameView &view,const 
         drawVoxels(render,pass,voxelMirrorDraws,true);
     }
     SDL_EndGPURenderPass(pass);
+}
+// A destination capture uses the reflection renderer, with no mirror plane
+// and no recursive glass/portal passes. One fixed-size target, at most 15 Hz.
+static void drawTeleporterPreview(SDL_GPUCommandBuffer *command){
+    const auto &portal=teleporterPreview;
+    if(!portal.active||!portal.update)return;
+    if(!teleporterTarget.color){
+        teleporterTarget.color=createTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,320,400,SDL_GPU_TEXTUREUSAGE_COLOR_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        teleporterTarget.depth=createTexture(depthFormat,320,400,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+        if(!teleporterTarget.color||!teleporterTarget.depth)I_Error("Could not allocate teleporter preview");
+    }
+    SDL_GPUColorTargetInfo color={};color.texture=teleporterTarget.color;color.clear_color={0,0,0,1};
+    color.load_op=SDL_GPU_LOADOP_CLEAR;color.store_op=SDL_GPU_STOREOP_STORE;
+    SDL_GPUDepthStencilTargetInfo depth={};depth.texture=teleporterTarget.depth;depth.clear_depth=1;
+    depth.load_op=SDL_GPU_LOADOP_CLEAR;depth.store_op=SDL_GPU_STOREOP_DONT_CARE;
+    depth.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;depth.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
+    auto pass=SDL_BeginGPURenderPass(command,&color,1,&depth);setView(pass,0,0,320,400);
+    pushWorldUniforms(command,portal.camera);
+    float plane[4]={0,0,0,-4096};SDL_PushGPUVertexUniformData(command,1,plane,sizeof(plane));
+    mirrorPrepass(pass);
+    drawWorld(command,pass,reflectOpaquePipeline,reflectSkySurfacePipeline,reflectSkyPipeline,reflectWorldPipeline,nullptr,nullptr,nullptr,false);
+    SDL_BindGPUGraphicsPipeline(pass,reflectWorldPipeline);bindWorld(pass,nullptr);
+    for(const auto &batch:portal.sprites)if(!batch.second.empty()){bindSurface(command,pass,batch.first,3);drawVertices(pass,batch.second);}
+    drawVoxels(command,pass,portal.voxels,true);
+    SDL_EndGPURenderPass(pass);
+    if(M_CheckParm((char*)"-verifyteleporter"))fprintf(stderr,"Teleporter capture: line %d, destination %.1f %.1f %.1f, forward %.3f %.3f %.3f, 320x400, nonrecursive\n",portal.line,
+        portal.camera.eye[0],portal.camera.eye[1],portal.camera.eye[2],portal.camera.forward[0],portal.camera.forward[1],portal.camera.forward[2]);
 }
 // Liquid reflections: the camera mirrored at the liquid height, clipped to
 // above the surface. Its alpha holds how near each point is to the surface
@@ -362,6 +392,13 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,const
             SDL_GPUTextureSamplerBinding image={gpu(picture.texture),nearestClamp};
             SDL_BindGPUFragmentSamplers(pass,0,&image,1);drawVertices(pass,picture.vertices);
         }
+    }
+    if(teleporterPreview.active&&teleporterTarget.color){
+        SDL_BindGPUGraphicsPipeline(pass,pictureWallPipeline);
+        SDL_GPUTextureSamplerBinding portal={teleporterTarget.color,linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&portal,1);drawVertices(pass,teleporterPreview.surface);
+        // Flat particles use vertex colour and opacity, no sampled texture.
+        SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,teleporterPreview.rim);
     }
     SDL_BindGPUGraphicsPipeline(pass,crestPipeline);drawVertices(pass,crestVertices);
     // Window glass over everything behind it, shards included; it writes no depth.
@@ -505,10 +542,10 @@ static void submitProfiled(SDL_GPUCommandBuffer *render,uint64_t frameStart) {
 }
 void releaseReflection() {
     picturePreviewTexture.reset();picturePreviewQuad.clear();
-    guidePortraitTexture.reset();guidePortraitQuad.clear();
+    guidePortraitTexture.reset();guidePortraitPixels=nullptr;guidePortraitQuad.clear();
     videoTexture.reset();videoBackdrop.reset();videoBezel.reset();videoSerial=0;videoWidth=videoHeight=0;
     release(scanColor);release(scanDepth);
-    for(MirrorTarget *t:{&liquidMirror,&glassMirror}) {release(t->color);release(t->depth);t->width=t->height=0;}
+    for(MirrorTarget *t:{&liquidMirror,&glassMirror,&teleporterTarget}) {release(t->color);release(t->depth);t->width=t->height=0;}
     release(probeAtlas);release(probeDepth);probeAtlasSerial=~0u;
 }
 } // namespace gpu3d
@@ -573,6 +610,10 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     for(auto &v:hud)v.x=(v.x*view.uiWidth+2*view.uiX+view.uiWidth-width)/width;
     std::vector<Vertex> cross;if(!director_view_active&&!pdaActive)cross=crosshairVertices(view.worldW,view.worldH);
     std::vector<const std::vector<Vertex>*> transient={&hud,&cross};
+    if(teleporterPreview.active){
+        transient.push_back(&teleporterPreview.surface);transient.push_back(&teleporterPreview.rim);
+        for(const auto &batch:teleporterPreview.sprites)transient.push_back(&batch.second);
+    }
     videoPlayer::pump();
     pictureWallPump();
     // Keep source detail at the actual display size, including fullscreen.
@@ -757,6 +798,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     stage(2);
     drawMonsterScan(render);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: monster scan complete.\n");fflush(stderr);}
+    drawTeleporterPreview(render);
     drawReflection(render,view,camera);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: reflections complete.\n");fflush(stderr);}
     captureGlassProbes(render,camera);
@@ -774,6 +816,14 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     flushUploads();
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: uploads flushed.\n");fflush(stderr);}
     if(screenshotPending||renderCheckDue()) {screenshotPending=false;capture(command,view,(int)drawableWidth,(int)drawableHeight);}
+    else if(!swapchain&&M_CheckParm((char*)"-waitrendercheck")) {
+        // Offscreen stress checks have no swapchain to bound frames in flight.
+        // Keep this diagnostic path from accumulating unbounded upload buffers.
+        SDL_GPUFence *fence=SDL_SubmitGPUCommandBufferAndAcquireFence(command);
+        if(!fence)I_Error((char*)"GPU rendering failed: %s",SDL_GetError());
+        if(!SDL_WaitForGPUFences(device,true,&fence,1))I_Error((char*)"GPU render check failed: %s",SDL_GetError());
+        SDL_ReleaseGPUFence(device,fence);
+    }
     else if(!SDL_SubmitGPUCommandBuffer(command)) I_Error((char*)"GPU rendering failed: %s",SDL_GetError());
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: command submitted.\n");fflush(stderr);}
     char renderer[64];snprintf(renderer,sizeof(renderer),"%s 3D",SDL_GetGPUDeviceDriver(device));

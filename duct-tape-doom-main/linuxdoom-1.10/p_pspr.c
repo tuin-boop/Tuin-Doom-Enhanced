@@ -45,6 +45,15 @@ int p_boostchaingun=0;
 // State.
 #include "doomstat.h"
 #include "r_state.h"
+#include "w_wad.h"
+
+boolean P_SuperShotgunAvailable(void){
+    if(gamemode==commercial)return true;
+    if(demoplayback||demorecording)return false;
+    return sprites&&sprites[SPR_SHT2].numframes>=10&&W_CheckNumForName("SHT2A0")>=0&&W_CheckNumForName("SHT2J0")>=0
+        &&W_CheckNumForName("DSDSHTGN")>=0&&W_CheckNumForName("DSDBOPN")>=0
+        &&W_CheckNumForName("DSDBLOAD")>=0&&W_CheckNumForName("DSDBCLS")>=0;
+}
 
 // Data.
 #include "sounds.h"
@@ -214,7 +223,7 @@ boolean P_CheckAmmo (player_t* player)
 	}
 	else if (player->weaponowned[wp_supershotgun] 
 		 && player->ammo[am_shell]>2
-		 && (gamemode == commercial) )
+		 && P_SuperShotgunAvailable() )
 	{
 	    player->pendingweapon = wp_supershotgun;
 	}

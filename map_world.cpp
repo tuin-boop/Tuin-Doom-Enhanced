@@ -9,6 +9,7 @@ namespace lab {
 static constexpr float extent=MapSource::tileCells*MapSource::step;
 TileKey MapWorld::key(Vec p){return {int(std::floor(p.x/extent)),int(std::floor(p.y/extent)),int(std::floor(p.z/extent))};}
 void MapWorld::reset(MapSource next){
+ ++editGeneration;++structureGeneration;
  source=std::move(next);cuts.clear();planes.clear();cache.clear();columns.clear();
  for(const auto& r:source.topology())planes[r.sector]={r.floor,r.ceiling};
 }
@@ -41,6 +42,9 @@ float MapWorld::cutValue(Vec p,const MapCut& c)const{
  d=d-c.capNormal*(dot(d,c.capNormal)*(1-1/c.stretch));
  return std::max(lab::cutValue(d,{},c.radius,c.center.x*.037f+c.center.y*.053f+c.center.z*.071f),dot(p-origin,c.capNormal)-c.capDepth);
 }
+float MapWorld::capDistance(Vec p,const MapCut& c)const{
+ return dot(p-(c.capOrigin+(center(c)-c.center)),c.capNormal)-c.capDepth;
+}
 // Blend only existing excavations, never the original solid boundary.
 // A compact two-unit join removes the ridges between overlapping bowls.
 static float joinedCut(float previous,float next,float base){
@@ -51,8 +55,11 @@ static float joinedCut(float previous,float next,float base){
 }
 float MapWorld::sample(Vec p)const{
  float value=source.sample(p);
- for(const auto& c:cuts)if(length(p-center(c))<c.radius*std::max(1.f,c.stretch)*1.06f+MapSource::step*2&&source.damageAllowed(p,c.sector,c.plane)&&source.depth(p)<=c.maxDepth)
-  value=joinedCut(value,cutValue(p,c),source.sample(p));
+ for(const auto& c:cuts)if(length(p-center(c))<c.radius*std::max(1.f,c.stretch)*1.06f+MapSource::step*2&&source.damageAllowed(p,c.sector,c.plane)&&source.depth(p)<=c.maxDepth){
+  float next=joinedCut(value,cutValue(p,c),source.sample(p));
+  if(c.capDepth<1e8f)next=std::max(next,capDistance(p,c));
+  value=std::min(value,next);
+ }
  return value;
 }
 bool MapWorld::edited(Vec p)const{
@@ -135,7 +142,10 @@ void MapWorld::update(TileKey k,WorldTile& tile,bool incremental,size_t firstCut
   for(int z=z0;z<=z1;++z)for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){
    size_t i=next.index(x,y,z);
    Vec p=next.point(x,y,z);
+   // Smoothing neighbouring bowls must not erode the protected backing
+   // beyond a cut's cap. Keep older legitimate edits, but add none past it.
    float value=joinedCut(next.density[i],cutValue(p,cut),next.base[i]);
+   if(cut.capDepth<1e8f)value=std::min(next.density[i],std::max(value,capDistance(p,cut)));
    if(value>=next.density[i])continue;
    if(allowed[i]<0)allowed[i]=source.damageAllowed(p,cut.sector,cut.plane)?1:0;
    if(!allowed[i])continue;
@@ -180,19 +190,54 @@ bool MapWorld::blast(Vec c,float r,int sector,int plane,float anchor,Vec capOrig
  // Include a narrow-band collar: shared corner/edge nodes get identical
  // updates in every incident tile, even if the blast centre is on a border.
  float reach=r*std::max(1.f,stretch)*1.06f+MapSource::step*2;
- TileKey lo=key(c-Vec{reach,reach,reach}),hi=key(c+Vec{reach,reach,reach});
+ Vec appliedCenter=center(cuts.back());
+ TileKey lo=key(appliedCenter-Vec{reach,reach,reach}),hi=key(appliedCenter+Vec{reach,reach,reach});
  for(int z=lo[2];z<=hi[2];++z)for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x){
   TileKey k{x,y,z};update(k,cache[k],true);
  }
  if(nextRevision==beforeRevision){cuts.pop_back();return false;}
- return true;
+ ++editGeneration;return true;
 }
-void MapWorld::slidingDoors(bool enabled){source.slidingDoors(enabled);cache.clear();columns.clear();++rewindEpoch;++nextRevision;}
+MapWorld MapWorld::blastSnapshot(const std::vector<MapCut>& batch)const{
+ MapWorld copy;copy.source=source.workerSnapshot();copy.cuts=cuts;copy.planes=planes;
+ copy.nextRevision=nextRevision;copy.editGeneration=editGeneration;
+ copy.structureGeneration=structureGeneration;copy.snapshotBaseCuts=cuts.size();
+ // Copy only the affected tiles, never all accumulated map damage.
+ for(const auto& cut:batch){
+  Vec c=center(cut);float reach=cut.radius*std::max(1.f,cut.stretch)*1.06f+MapSource::step*2;
+  auto lo=key(c-Vec{reach,reach,reach}),hi=key(c+Vec{reach,reach,reach});
+  for(int z=lo[2];z<=hi[2];++z)for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x){
+   TileKey k{x,y,z};auto it=cache.find(k);if(it!=cache.end())copy.cache.try_emplace(k,it->second);
+  }
+ }
+ return copy;
+}
+bool MapWorld::commitBlasts(MapWorld&& prepared,uint64_t expectedEdit){
+ if(planes!=prepared.planes)return false;
+ if(editGeneration!=expectedEdit){
+  // A worker may build at a predicted door height. Accept only if the live
+  // door reached precisely that height and no damage or topology changed.
+  // Unexpected stops, reversals, shots, loads and rewind force a rebase.
+  if(structureGeneration!=prepared.structureGeneration||planes!=prepared.planes||
+     cuts.size()!=prepared.snapshotBaseCuts||prepared.cuts.size()<cuts.size()||
+     (!cuts.empty()&&std::memcmp(cuts.data(),prepared.cuts.data(),cuts.size()*sizeof(MapCut))))return false;
+ }
+ // No thread can observe a partially published field: this runs between ticks
+ // on the game thread, and both rendering and collision use these same tiles.
+ cuts=std::move(prepared.cuts);
+ for(auto& entry:prepared.cache){
+  auto k=entry.first;entry.second.revision=++nextRevision;entry.second.used=++clock;
+  columns[{k[0],k[1]}]=nextRevision;cache[k]=std::move(entry.second);
+ }
+ ++editGeneration;return true;
+}
+void MapWorld::slidingDoors(bool enabled){source.slidingDoors(enabled);cache.clear();columns.clear();++rewindEpoch;++nextRevision;++editGeneration;++structureGeneration;}
 bool MapWorld::heights(int sector,float floor,float ceiling){
  auto found=planes.find(sector);
  if(found!=planes.end()&&found->second[0]==floor&&found->second[1]==ceiling)return false;
  const auto previous=found!=planes.end()?found->second:std::array<float,2>{floor,ceiling};
  if(!source.heights(sector,floor,ceiling))return false;
+ ++editGeneration;
  planes[sector]={floor,ceiling};
  Vec lo,hi;source.bounds(sector,lo,hi);
  auto firstColumn=key(lo-Vec{8,8,0}),lastColumn=key(hi+Vec{8,8,0});
@@ -291,6 +336,7 @@ std::vector<Vec> MapWorld::crumble(int maximum,size_t anchorIndex,int totalLimit
   }
  }
  for(auto k:dirty)update(k,cache[k],true,firstRemoval);
+ if(!removed.empty())++editGeneration;
  return removed;
 }
 bool MapWorld::ray(Vec start,Vec direction,float range,Hit& hit){
@@ -357,7 +403,7 @@ bool MapWorld::load(std::istream& in){
     !std::isfinite(c.capNormal.x)||!std::isfinite(c.capNormal.y)||!std::isfinite(c.capNormal.z)||
     !std::isfinite(c.stretch)||c.stretch<.01f||c.stretch>5)return false;
  }
- cuts=std::move(next);cache.clear();
+ cuts=std::move(next);cache.clear();++editGeneration;++structureGeneration;
  for(const auto& cut:cuts){
   Vec c=center(cut);float reach=cut.radius*std::max(1.f,cut.stretch)*1.06f+MapSource::step*2;
   auto lo=key(c-Vec{reach,reach,reach}),hi=key(c+Vec{reach,reach,reach});
@@ -370,22 +416,46 @@ MapWorld::RewindState MapWorld::rewindState()const {
  for(const auto &p:planes)result.heights.push_back({float(p.first),p.second[0],p.second[1]});
  return result;
 }
+MapWorld MapWorld::anchoredView(int sector,int plane,float height)const {
+ MapWorld view;view.reset(source);
+ auto found=view.planes.find(sector);if(found==view.planes.end())return view;
+ found->second[plane]=height;view.source.heights(sector,found->second[0],found->second[1]);
+ for(const auto& cut:cuts)if(cut.sector==sector&&cut.plane==plane)view.cuts.push_back(cut);
+ for(const auto& cut:view.cuts){
+  Vec c=view.center(cut);float reach=cut.radius*std::max(1.f,cut.stretch)*1.06f+MapSource::step*2;
+  auto lo=key(c-Vec{reach,reach,reach}),hi=key(c+Vec{reach,reach,reach});
+  for(int z=lo[2];z<=hi[2];++z)for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x)view.tile({x,y,z});
+ }
+ return view;
+}
 void MapWorld::rewindRestore(const RewindState &state) {
- bool changed=cuts.size()!=state.cuts.size()||(!cuts.empty()&&std::memcmp(cuts.data(),state.cuts.data(),cuts.size()*sizeof(MapCut)));
+ size_t common=0;
+ while(common<cuts.size()&&common<state.cuts.size()&&!std::memcmp(&cuts[common],&state.cuts[common],sizeof(MapCut)))++common;
+ bool damageChanged=common!=cuts.size()||common!=state.cuts.size();
+ bool changed=damageChanged;
  for(const auto &p:state.heights) {
   auto it=planes.find(int(p[0]));
   if(it==planes.end()||it->second[0]!=p[1]||it->second[1]!=p[2])changed=true;
  }
  if(!changed)return;
- cuts=state.cuts;
- for(const auto &p:state.heights){source.heights(int(p[0]),p[1],p[2]);planes[int(p[0])]={p[1],p[2]};}
- cache.clear();columns.clear();++rewindEpoch;++nextRevision;
- // Materialize only damaged tiles. XY topology and lighting bakes stay resident.
- for(const auto &cut:cuts) {
+ ++editGeneration;++structureGeneration;
+ // Reuse the normal local mover invalidation. An unrelated door changing
+ // height must not rebuild hundreds of old craters elsewhere on the map.
+ for(const auto &p:state.heights)heights(int(p[0]),p[1],p[2]);
+ if(!damageChanged)return;
+ std::set<TileKey> dirty;
+ auto mark=[&](const MapCut& cut){
   Vec c=center(cut);float reach=cut.radius*std::max(1.f,cut.stretch)*1.06f+MapSource::step*2;
   auto lo=key(c-Vec{reach,reach,reach}),hi=key(c+Vec{reach,reach,reach});
-  for(int z=lo[2];z<=hi[2];++z)for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x)tile({x,y,z});
- }
+  for(int z=lo[2];z<=hi[2];++z)for(int y=lo[1];y<=hi[1];++y)for(int x=lo[0];x<=hi[0];++x)dirty.insert({x,y,z});
+ };
+ // Rebuild only the differing journal suffix, in both undo and redo. An
+ // undone crater's tiles must be filled again, not just removed from draws.
+ for(size_t n=common;n<cuts.size();++n)mark(cuts[n]);
+ cuts=state.cuts;
+ for(size_t n=common;n<cuts.size();++n)mark(cuts[n]);
+ ++nextRevision;
+ for(auto k:dirty)update(k,cache[k]);
 }
 
 }

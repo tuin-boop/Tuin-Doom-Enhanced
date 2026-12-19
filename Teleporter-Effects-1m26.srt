@@ -1,0 +1,44 @@
+1
+00:00:00,000 --> 00:00:10,000
+Teleporters have a new look in Tuin Engine:
+a shimmering glimpse of the other side.
+
+2
+00:00:10,000 --> 00:00:20,000
+Walk nearby and a glowing oval appears,
+showing the teleporter's destination.
+
+3
+00:00:20,000 --> 00:00:30,000
+The view faces the direction you'll face
+when you arrive on the other side.
+
+4
+00:00:30,000 --> 00:00:40,000
+Look up or down and the preview follows.
+You can scout the view before stepping in.
+
+5
+00:00:40,000 --> 00:00:50,000
+See the destination's rooms and monsters,
+framed by a moving, shimmering rim.
+
+6
+00:00:50,000 --> 00:01:00,000
+The effect fits above the teleporter pad,
+with its height limited below the ceiling.
+
+7
+00:01:00,000 --> 00:01:10,000
+Walls and closed doors hide the preview.
+Only a nearby, visible entrance activates.
+
+8
+00:01:10,000 --> 00:01:20,000
+Distant teleporters skip the extra rendering.
+Stepping in still uses Doom's normal teleport.
+
+9
+00:01:20,000 --> 00:01:26,000
+Toggle previews in F4 or the startup guide.
+Take a peek before taking the leap!

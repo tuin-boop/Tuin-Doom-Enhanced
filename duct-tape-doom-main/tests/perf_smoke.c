@@ -13,6 +13,9 @@
    Combat reports median/p95/p99/max intervals and the number over budget;
    the first second is warmup, and fired cells verify that combat ran.
    -profile-save path profiles four views at a copied save position.
+   -rocket-save path fires eight rockets from a copied save's fixed viewpoint,
+   then measures the damaged scene until 26 seconds. Uses GPU synchronization
+   and a hidden window; rocket CSV includes CPU/GPU timings and fragment count.
    -door-save path loads a copied native save without moving the player and
    uses the facing door at 2, 12 and 22 seconds. door.csv records normal-render
    intervals and moving/settled geometry over 30 seconds after warmup.
@@ -55,6 +58,7 @@ extern unsigned p_toasty_serial;
 extern int p_toasty_tic;
 extern void P_KillMobj(mobj_t*,mobj_t*);
 #include "../platform/i_render3d.h"
+#include "p_destruction2.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -93,6 +97,7 @@ static uint64_t combat_start;
 static double combat_times[120000],combat_intervals[120000];static int combat_count;
 static uint64_t combat_previous;
 static const char *door_save;
+static int rocket_save,rocket_start,rocket_shots,rocket_capture;
 static int saved_view,saved_realtime;static fixed_t saved_z;static angle_t saved_angle;
 static int monster_test, monster_sim;
 static void out(const char *format, ...);
@@ -540,6 +545,7 @@ void I_TestFrame(void)
     case START:
         if (gamestate != GS_LEVEL || !players[consoleplayer].mo) return;
         if (!I_Render3DIsAccelerated()) I_Error("Performance smoke: the GPU renderer is off");
+        if(rocket_save){int count=0;SDL_Window **windows=SDL_GetWindows(&count);for(int i=0;i<count;++i)SDL_HideWindow(windows[i]);SDL_free(windows);}
         {
             boolean saved=debugnotarget;debugnotarget=false;
             const char *code="notarget";
@@ -719,13 +725,14 @@ void I_TestFrame(void)
                 if(monster_test){monster_snapshot(0);I_Render3DScreenshot();}
                 fclose(csv);char path[512];snprintf(path,sizeof(path),"%s/door.csv",out_dir);csv=fopen(path,"w");
                 if(!csv)I_Error("Cannot write door timings");
-                fputs("seconds,frame_ms,moving\n",csv);
+                fputs(rocket_save?"seconds,frame_ms,rockets,fragments,cpu_ms,gpu_ms\n":"seconds,frame_ms,moving\n",csv);
                 door_heights=calloc((size_t)numsectors*2,sizeof(fixed_t));
                 if(!door_heights)I_Error("Cannot allocate door test heights");
                 for(int i=0;i<numsectors;++i){door_heights[i*2]=sectors[i].floorheight;door_heights[i*2+1]=sectors[i].ceilingheight;}
                 out(saved_realtime?"Saved live view: E%dM%d, x=%d y=%d angle=%u. No automated controls; measure 30 seconds.\n":"Saved door: E%dM%d, x=%d y=%d angle=%u. Use at 2,12,22 seconds; measure 30 seconds.\n",gameepisode,gamemap,players[consoleplayer].mo->x/FRACUNIT,players[consoleplayer].mo->y/FRACUNIT,players[consoleplayer].mo->angle);
                 players[consoleplayer].cheats|=CF_GODMODE;
-                paused=false;combat_start=SDL_GetTicksNS();combat_previous=0;state=DOOR;I_Render3DProfile(0,0);return;
+                if(rocket_save){rocket_start=gametic;out("Rocket comparison: eight real projectiles at ticks 70..315; fixed saved viewpoint. Destruction 2.0=%d\n",p_destruction2);I_Render3DScreenshotTo("before.png");}
+                paused=false;combat_start=SDL_GetTicksNS();combat_previous=0;state=DOOR;I_Render3DProfile(rocket_save?1:0,0);return;
             }
             find_spots();
             if (!spot_count) { worst = 0; report_map(); goto next_map; }
@@ -835,6 +842,16 @@ void I_TestFrame(void)
     }
     case DOOR: {
         uint64_t now=SDL_GetTicksNS();double elapsed=(now-combat_start)/1e9;
+        if(rocket_save){
+            int tick=gametic-rocket_start,count=0;SV_D2Fragments(&count);
+            if(combat_previous)fprintf(csv,"%.6f,%.6f,%d,%d,%.6f,%.6f\n",tick/(double)TICRATE,(now-combat_previous)/1e6,rocket_shots,count,frame->cpuMs,frame->gpuMs);
+            combat_previous=now;
+            while(rocket_shots<8&&tick>=TICRATE*(2+rocket_shots)){P_SpawnPlayerMissile(players[consoleplayer].mo,MT_ROCKET);++rocket_shots;out("Rocket %d at tick %d\n",rocket_shots,tick);}
+            if(rocket_capture==0&&tick>=6*TICRATE){I_Render3DScreenshotTo("active.png");++rocket_capture;}
+            if(rocket_capture==1&&tick>=24*TICRATE){I_Render3DScreenshotTo("settled.png");++rocket_capture;}
+            if(tick>=26*TICRATE){out("Completed %d rockets over %d ticks.\n",rocket_shots,tick);fclose(report);fclose(csv);free(door_heights);state=FINISHED;I_Quit();}
+            return;
+        }
         if(monster_test) {
             if(elapsed>=door_action*2+2){++door_action;monster_snapshot(door_action*2);}
             if(elapsed>=10){fclose(report);fclose(csv);free(door_heights);state=FINISHED;I_Quit();}
@@ -875,6 +892,7 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc && count < 240; ++i)
     {
         if (!strcmp(argv[i], "-maps") && i + 1 < argc) map_filter = argv[++i];
+        else if (!strcmp(argv[i], "-rocket-save") && i + 1 < argc) {door_save=argv[++i];saved_realtime=1;rocket_save=1;}
         else if (!strcmp(argv[i], "-live-save") && i + 1 < argc) {door_save=argv[++i];saved_realtime=1;}
         else if (!strcmp(argv[i], "-profile-save") && i + 1 < argc) {door_save=argv[++i];saved_view=1;}
         else if (!strcmp(argv[i], "-door-save") && i + 1 < argc) door_save=argv[++i];

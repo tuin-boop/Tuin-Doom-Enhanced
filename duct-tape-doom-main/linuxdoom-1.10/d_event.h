@@ -38,7 +38,8 @@ typedef enum
     ev_keydown,
     ev_keyup,
     ev_mouse,
-    ev_joystick
+    ev_joystick,
+    ev_cheatkey // A consumed control key: cheats only, never gameplay actions.
 } evtype_t;
 
 // Event structure.

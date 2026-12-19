@@ -56,7 +56,7 @@ static const char *guideRelated[]={
  "run_replay_smooth", "", "", "", "", "", "breakable_walls|through_walls|door_blowout|breach_doors",
  "hit_flinch|death_motion|advanced_tactics|aggressive_ai", "baked_lights|window_glass|shootable_lights|flashlight_shadows",
  "sky_layers|weather|fog|outdoor_wall_finish", "room_acoustics|sound_output|ambience|footsteps", "romero_commentary", "hud_style|hud_scale|voxel_models|fps",
- "controller_auto_aim", "fps|scale|msaa|bake_only_lights"};
+ "controller_auto_aim", "fps|scale|msaa|bake_only_lights", "teleporter_previews", "secret_dissolve", "breakable_walls|destruction2|through_walls|breach_doors"};
 static_assert(sizeof(guideRelated)/sizeof(*guideRelated)==guidePageCount,"Every chapter needs a controls mapping");
 Option *guideFind(const std::string &key){for(auto &tab:guide.tabs)for(auto &section:tab.sections)for(auto &o:section.options)if(o.key&&key==o.key)return &o;return nullptr;}
 const char *guideToolTab(){switch(guide.page){case 1:case 20:return "Game";case 15:case 14:return "Run Replays";
@@ -90,11 +90,32 @@ void guidePage(int direction){
 }
 void guideMode(){guide.options=!guide.options;guide.sideScroll=0;guideRefresh();}
 void guideSave(){settingsChanged();S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));}
-void guideConfirm(bool yes){if(yes&&guide.pending){*guide.pending->flag=1;guideSave();}guide.warning=0;guide.pending=nullptr;}
+void guideResetDefaults(){
+ guide.pending=nullptr;guide.binding=guide.details=false;
+ const int fullscreen=settings.fullscreen,hudStyle=settings.hudStyle,hudFace=settings.hudFace,hudLayout=settings.hudLayout,helmetFace=settings.helmetFace;const float hudScale=settings.hudScale;
+ settings=Settings{};fitGame(settings);settings.fullscreen=fullscreen;settings.hudScale=hudScale;
+ settings.hudStyle=hudStyle;settings.hudFace=hudFace;settings.hudLayout=hudLayout;settings.helmetFace=helmetFace;
+ // Emergency recovery uses a quiet baseline, rather than opting back into
+ // destruction through the ordinary feature defaults.
+ settings.breakableWalls=settings.throughWalls=settings.breachDoors=settings.deeperDig=0;
+ settings.doorBlowout=settings.keyDoorShield=settings.switchDoorShield=0;
+ settings.doorSparks=1; // Cosmetic default, independent of destruction.
+ settings.slidingDoors=settings.secretDissolve=settings.destruction2=0;
+ settings.playerSurfaceDamage=settings.monsterSurfaceDamage=settings.chainCollapses=settings.hangingFragments=0;
+ guideSave();
+ guide.tabs=optionTabs(settings);guide.options=false;guide.page=guide.category=guide.optionPage=guide.sideScroll=0;
+ guideRefresh();guide.focus=107;guide.warning=5;guide.startupChecked=true;
+ if(!netgame)paused=true;
+}
+void guideConfirm(bool yes){
+ if(guide.warning==5){guide.warning=0;guide.pending=nullptr;return;}
+ if(guide.warning==4){if(yes)guideResetDefaults();else{guide.warning=0;guide.pending=nullptr;}return;}
+ if(yes&&guide.pending){*guide.pending->flag=1;guideSave();}guide.warning=0;guide.pending=nullptr;
+}
 void guideChange(Option &o,int direction){
  if(!o.isEnabled(settings)){S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}
  if(o.kind==OptionKind::Check){
-  if(!*o.flag&&(!strcmp(o.key,"outdoor_wall_finish")||!strcmp(o.key,"advanced_tactics")||!strcmp(o.key,"aggressive_ai"))){guide.pending=&o;guide.warning=!strcmp(o.key,"outdoor_wall_finish")?1:2;return;}
+  if(!*o.flag&&(!strcmp(o.key,"outdoor_wall_finish")||!strcmp(o.key,"advanced_tactics")||!strcmp(o.key,"aggressive_ai")||!strcmp(o.key,"secret_dissolve")||!strcmp(o.key,"destruction2"))){guide.pending=&o;guide.warning=!strcmp(o.key,"destruction2")?6:!strcmp(o.key,"outdoor_wall_finish")?1:!strcmp(o.key,"secret_dissolve")?3:2;return;}
   *o.flag=!*o.flag;
  }else if(o.kind==OptionKind::Choice){int index=0,count=(int)o.values.size();if(!count)return;
   for(int i=0;i<count;++i)if(o.values[i]==*o.flag)index=i;*o.flag=o.values[(index+direction+count)%count];
@@ -108,6 +129,7 @@ void guideActivate(int control,int direction=1){
  if(control>=0&&control<(int)guide.controls.size()){guideChange(*guide.controls[control],direction);return;}
  switch(control){
  case 100:guidePage(-1);break;case 101:if(!guide.options&&guide.page+1==guidePageCount)guideClose();else guidePage(1);break;case 102:guideClose();break;
+ case 107:guide.pending=nullptr;guide.binding=guide.details=false;guide.warning=4;break;
  case 103:guideMode();break;case 104:settings.startupGuide=!settings.startupGuide;guideSave();break;
  case 105:if(!guide.controls.empty()){guide.details=true;guide.detailScroll=0;if(guide.focus>=(int)guide.controls.size())guide.focus=0;}break;
  case 106:{const char *tab=guideToolTab();if(!tab)break;std::string name=tab;guideClose();I_Render3DSettingsMenu();
@@ -115,14 +137,14 @@ void guideActivate(int control,int direction=1){
  }
 }
 void guideKey(int key,int shift){
- if(guide.warning){if(key==SDL_SCANCODE_Y)guideConfirm(true);else if(key==SDL_SCANCODE_N||key==SDL_SCANCODE_ESCAPE||key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_F4)guideConfirm(false);return;}
+ if(guide.warning){if(key==SDL_SCANCODE_Y)guideConfirm(true);else if(key==SDL_SCANCODE_N||key==SDL_SCANCODE_ESCAPE||key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER||key==SDL_SCANCODE_F4||(guide.warning==5&&key==SDL_SCANCODE_SPACE))guideConfirm(false);return;}
  if(guide.binding){if(key==SDL_SCANCODE_ESCAPE){guide.binding=false;guide.pending=nullptr;return;}
   int code=(key==SDL_SCANCODE_DELETE||key==SDL_SCANCODE_BACKSPACE)?0:key;
   if(code&&!validPeekBinding(code))return;int *other=guide.pending->flag==&settings.peekLeft?&settings.peekRight:&settings.peekLeft;
   if(code&&*other==code)*other=0;*guide.pending->flag=code;guide.binding=false;guide.pending=nullptr;guideSave();return;}
  if(guide.details){if(key==SDL_SCANCODE_ESCAPE||key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_H)guide.details=false;
   else if(key==SDL_SCANCODE_DOWN||key==SDL_SCANCODE_PAGEDOWN)++guide.detailScroll;else if(key==SDL_SCANCODE_UP||key==SDL_SCANCODE_PAGEUP)guide.detailScroll=std::max(0,guide.detailScroll-1);return;}
- std::vector<int> order;for(int i=0;i<(int)guide.controls.size();++i)order.push_back(i);for(int i:{103,104,100,101,102})order.push_back(i);if(!guide.options&&guideToolTab())order.push_back(106);
+ std::vector<int> order;for(int i=0;i<(int)guide.controls.size();++i)order.push_back(i);for(int i:{107,103,104,100,101,102})order.push_back(i);if(!guide.options&&guideToolTab())order.push_back(106);
  switch(key){
  case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_F4:guideClose();break;
  case SDL_SCANCODE_TAB:case SDL_SCANCODE_UP:case SDL_SCANCODE_DOWN:{auto pos=std::find(order.begin(),order.end(),guide.focus);int i=pos==order.end()?0:(int)(pos-order.begin());
@@ -138,13 +160,15 @@ void guideKey(int key,int shift){
 }
 int guideControlY(int index){return (guide.options?102:226)+index*(guide.options?31:28);}
 void guideMouse(int x,int y,int button){
- if(guide.warning){if(button==1&&y>=240&&y<268){if(x>=222&&x<344)guideConfirm(false);else if(x>=360&&x<490)guideConfirm(true);}return;}
+ if(guide.warning){if(button==1&&y>=240&&y<268){if(guide.warning==5&&x>=222&&x<490)guideConfirm(false);else if(x>=222&&x<344)guideConfirm(false);else if(x>=360&&x<490)guideConfirm(true);}return;}
+ if(button==1&&y>=15&&y<43&&x>=278&&x<432){guideActivate(107);return;}
  if(guide.binding)return;
  if(guide.details){if(button==4)guide.detailScroll=std::max(0,guide.detailScroll-1);else if(button==5)++guide.detailScroll;
   else if(button==1&&y>=310&&y<340)guide.details=false;return;}
  if(button==4||button==5){int dir=button==4?-1:1;if(x<176)guide.sideScroll=std::clamp(guide.sideScroll+dir,0,std::max(0,(guide.options?(int)guide.tabs.size():guidePageCount)-(guide.options?14:8)));else guidePage(dir);return;}
  int control=-1;
- if(y>=15&&y<43&&x>=442&&x<622)control=103;
+ if(y>=15&&y<43&&x>=278&&x<432)control=107;
+ else if(y>=15&&y<43&&x>=442&&x<622)control=103;
  else if(y>=352&&y<371&&x>=16&&x<620)control=104;
  else if(y>=374&&y<398){if(x>=184&&x<276)control=100;else if(x>=284&&x<376)control=101;else if(x>=468&&x<624)control=102;}
  else if(x>=18&&x<166&&y>=78&&y<78+(guide.options?14:8)*18){
@@ -176,6 +200,7 @@ void guideDraw(unsigned *pixels){
  // Quiet grid, inset cards and a warm accent keep the menu distinct from F4.
  for(int y=0;y<height;y+=16)fill(0,y,width,1,0xff0d1821);for(int x=0;x<width;x+=16)fill(x,0,1,height,0xff0d1821);
  fill(16,12,3,33,gGold);guideText("TUIN ENGINE",28,12,gGold,true);guideText("FIELD GUIDE / F1: OPEN OR CLOSE",29,34,gMuted);
+ guideButton(278,16,154,"EMERGENCY RESET",107,gRed);
  guideButton(442,16,182,guide.options?"READ THE GUIDE":"ALL OPTIONS",103,gGold);
  guideBox(12,56,158,288,gPanel);guideBox(178,56,450,288,gPanel);
  guideText(guide.options?"CATEGORIES":"CHAPTERS / SCROLL",22,62,gMuted);
@@ -206,8 +231,15 @@ void guideDraw(unsigned *pixels){
  guideButton(184,374,92,"< PREV",100);guideButton(284,374,92,!guide.options&&guide.page+1==guidePageCount?"FINISH":"NEXT >",101);guideButton(468,374,156,"CONTINUE TO GAME",102,gGold);
  if(guide.details||guide.binding||guide.warning){
   fill(172,54,458,292,gBg);guideBox(180,60,444,280,gCard);fill(190,70,3,26,gGold);
-  if(guide.warning){guideText(guide.warning==1?"HIGHLY EXPERIMENTAL":"HARDER MONSTER AI",204,74,gGold,true);
-   std::string warning=guide.warning==1?"Outdoor wall finishing is visual only. It can cause incorrect walls, clipping and rendering glitches. Are you sure you want to enable it?":"This changes monster behaviour and can make combat very hard, especially with pistol starts. Enable this feature?";
+  if(guide.warning==4||guide.warning==5){
+   bool done=guide.warning==5;guideText(done?"DEFAULTS RESTORED":"EMERGENCY RESET",204,74,done?gTeal:gRed,true);
+   guideText("Don't you worry,",312,112,gGold,true);guideText("I got ya covered.",312,133,gGold,true);
+   int y=167;std::string message=done?"Reset complete. Destruction and door experiments off. HUD choices, fullscreen, saves and recordings kept.":"Reset options with destruction and door experiments off? Keep HUD choices, fullscreen, saves and recordings.";
+   for(auto &line:guideWrap(message,292)){guideText(line,312,y);y+=14;}
+   if(done){guideButton(222,240,268,"BACK TO THE GUIDE",-1,gTeal);guideText("ENTER / ESC: BACK",204,298,gMuted);}
+   else{guideButton(222,240,122,"NO / CANCEL",-1);guideButton(360,240,130,"YES, RESET",-1,gRed);guideText("Y: RESET     N / ENTER / ESC: CANCEL",204,298,gMuted);}
+  }else if(guide.warning){guideText(guide.warning==1?"HIGHLY EXPERIMENTAL":guide.warning==3?"EXPERIMENTAL SECRET WALLS":guide.warning==6?"DESTRUCTION 2.0":"HARDER MONSTER AI",204,74,gGold,true);
+   std::string warning=guide.warning==6?"Experimental material damage, door fatigue and physical chunks. Can affect performance and progression. Wall/door breach switches and shields remain independent. Enable Destruction 2.0?":guide.warning==3?"Automatic secret-door detection can be wrong on custom maps. This experimental visual effect keeps the original door movement and collision. Enable secret-wall dissolve?":guide.warning==1?"Outdoor wall finishing is visual only. It can cause incorrect walls, clipping and rendering glitches. Are you sure you want to enable it?":"This changes monster behaviour and can make combat very hard, especially with pistol starts. Enable this feature?";
    int y=118;for(auto &line:guideWrap(warning,390)){guideText(line,204,y);y+=16;}
    guideButton(222,240,122,"NO / CANCEL",-1);guideButton(360,240,130,"YES, ENABLE",-1,gRed);
    guideText("Y: ENABLE     N / ENTER / ESC: CANCEL",204,298,gMuted);
@@ -236,4 +268,8 @@ extern "C" void I_TestStartupGuidePreview(int mode){
  if(mode==1){guide.options=true;guide.category=1;guide.optionPage=0;guideRefresh();}
  else if(mode==2){guide.page=24;guideRefresh();guide.pending=guideFind("outdoor_wall_finish");guide.warning=1;}
  else if(mode==3){guide.page=12;guideRefresh();}
+ else if(mode==4){guide.warning=4;guide.pending=nullptr;}
+ else if(mode==5){guide.warning=5;guide.pending=nullptr;}
+ else if(mode==6){guide.page=32;guideRefresh();}
+ else if(mode==7){guide.page=32;guideRefresh();guide.pending=guideFind("destruction2");guide.warning=6;}
 }

@@ -2,8 +2,14 @@
 /* The visible world each frame: leaf visibility, walls, flats and things
    batched per texture. */
 #include "internal.h"
+#include "teleporter_preview.h"
+#include "secret_dissolve.h"
 #include "frame_workers.h"
 #include "p_digwall.h"
+extern "C" {
+#include "p_solid.h"
+#include "p_destruction2.h"
+}
 #include "../../../scene.h"
 #include "../../../map_world.h"
 #include "../../../skin_partition.h"
@@ -11,6 +17,9 @@ extern "C" int director_view_active;
 extern const lab::Scene *SV_Scene();
 extern const lab::MapWorld *SV_MapWorld();
 extern float SV_DoorRenderZ(float fraction);
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestProtectedBulletMarks(int,int,float,float,float);
+#endif
 
 namespace doom3d {
 bool customGunPuff(const mobj_t *puff);
@@ -21,11 +30,59 @@ void quad(std::vector<Vertex> &out,Vertex a,Vertex b,Vertex c,Vertex d) {
 #include "dig_wall_mesh.inc"
 #include "dig_flat_mesh.inc"
 #include "solid_mesh.inc"
+#include "destruction2_render.inc"
+#include "moving_door_damage.inc"
 #include "solid_map_mesh.inc"
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestScrollingDamage(int final){
+    static int line=-1;static fixed_t offset;int count=0;
+    auto *player=players[displayplayer].mo;float x=units(player->x),y=units(player->y);
+    for(const auto &batch:batches)for(const auto &v:batch.second){
+        if(!(v.mode&MODE_ROCK)||std::hypot(v.x-x,v.y-y)>180)continue;
+        ++count;
+    }
+    if(count)I_Error("Protected scrolling wall retained old holes");
+    if(!final){
+        for(int i=0;i<numlines;++i)if(lines[i].special==48&&lines[i].sidenum[0]>=0){
+            auto &l=lines[i];float cx=units(l.v1->x+l.dx/2),cy=units(l.v1->y+l.dy/2);
+            if(std::hypot(cx-x,cy-y)<180){line=i;break;}}
+        if(line<0)I_Error("Missing scrolling-wall fixture");
+        auto &l=lines[line];auto &s=sides[l.sidenum[0]];offset=s.textureoffset;
+        int special=l.special,mid=s.midtexture,top=s.toptexture,bottom=s.bottomtexture;
+        l.special=0;s.midtexture=R_TextureNumForName((char*)"FIREBLU1");
+        if(!P_AnimatedWallProtected(line,0))I_Error("Animation first-frame detection failed");
+        s.midtexture=R_TextureNumForName((char*)"FIREBLU2");
+        if(!P_AnimatedWallProtected(line,0))I_Error("Animation later-frame detection failed");
+        s.midtexture=R_TextureNumForName((char*)"GRAY1");s.toptexture=s.bottomtexture=0;
+        if(P_AnimatedWallProtected(line,0))I_Error("Static wall was protected");
+        l.special=48;if(!P_AnimatedWallProtected(line,0))I_Error("Scroll-only detection failed");
+        l.special=special;s.midtexture=mid;s.toptexture=top;s.bottomtexture=bottom;
+        float dx=units(l.dx),dy=units(l.dy),length=std::hypot(dx,dy),nx=dy/length,ny=-dx/length;
+        float cx=units(l.v1->x+l.dx/2),cy=units(l.v1->y+l.dy/2),z=std::clamp(units(player->player->viewz),units(s.sector->floorheight)+4,units(s.sector->ceilingheight)-4),hit[6];int owner;
+        if(SV_Trace(cx+nx*8,cy+ny*8,z,-nx*16,-ny*16,0,hit,&owner)>=1)I_Error("Restored animated wall has no collision");
+        size_t before=SV_MapWorld()->cutCount();SV_Impact(hit,owner,2);
+        if(p_destruction2){int count;auto *pieces=SV_D2Fragments(&count);bool found=false;
+            for(int n=0;n<count;++n)if(pieces[n].born==leveltime&&pieces[n].half[0]<=2)found=true;
+            if(!found)I_Error("Protected wall lost half-size gun chunks");}
+        SV_Impact(hit,owner,24);
+        if(SV_MapWorld()->cutCount()!=before)I_Error("Protected wall accepted new bullet/blast holes");
+        I_TestProtectedBulletMarks(line,0,hit[0],hit[1],hit[2]);
+        return;
+    }
+    if(sides[lines[line].sidenum[0]].textureoffset==offset)I_Error("Protected wall stopped scrolling");
+    printf("PASS animated-wall protection: old holes removed, collision restored, no new bullet/blast cuts, static/animated/scroll-only detection, scrolling preserved\n");
+}
+#endif
 static void addWall(const line_t &line,int side,Point a,Point b,float bottom,float top,int tex,float anchor,float light,bool facing,int span) {
     wallLights(line,side,a,b,bottom,top,tex,anchor,span);
     if(!facing)return;
     if(top<=bottom)return;
+    const sector_t *back=side?line.frontsector:line.backsector;
+    if(span==1&&back&&secretDissolveDoor(int(back-sectors)))return;
+    if(span==1&&back&&movingDoorDamage(int(back-sectors))){
+        const auto *door=SD_Description(int(back-sectors));int id=int(&line-lines);
+        if(id==door->face[0]||id==door->face[1])return;
+    }
     if(tex<=0){
         // Some classic maps omit a required upper/lower texture and rely on
         // software flat filling. Seal that solid span with its backing flat.
@@ -365,6 +422,7 @@ static void flatGeometry(const std::vector<float> &skyTop) {
             }
             int lump=firstflat+flattranslation[flat]; lumpImage(lump,true);
             float z=ceiling?ceilZ(sector):floorZ(sector),light=lighting(support>=0?&sectors[support]:sector);
+            if(ceiling&&secretDissolveDoor(int(sector-sectors)))z=SD_Description(int(sector-sectors))->top;
             if(ceiling&&support>=0){float floor=floorZ(sector);P_GlobalDigBreachRoomBounds(int(sector-sectors),&floor,&z);}
             // MODE_MIRROR_FLOOR: this floor samples the mirrored pass.
             unsigned mirror=reflectionActive&&!ceiling&&sectorMist[sector-sectors].reflective&&std::abs(z-reflectionPlane)<0.5f?MODE_MIRROR_FLOOR:0;
@@ -401,6 +459,7 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
             bool facing=allSides||(b.x-a.x)*(camera.eye[1]-a.y)-(b.y-a.y)*(camera.eye[0]-a.x)<=0;
             if(!facing&&P_GlobalDigEnabled()){float damage[4];facing=P_GlobalDigBounds(i,side,damage)!=0;}
             float floor=floorZ(front),ceil=ceilZ(front),row=units(s.rowoffset),light=lighting(front);
+            if(secretDissolveDoor(int(front-sectors)))ceil=SD_Description(int(front-sectors))->top;
             if(std::abs(b.y-a.y)<0.01) light=std::max(0.1f,light-0.04f);
             if(std::abs(b.x-a.x)<0.01) light=std::min(1.0f,light+0.04f);
             if(!back) {
@@ -410,6 +469,7 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
                 addWall(line,side,a,b,floor,ceil,s.midtexture,anchor+row,light,facing,0);
             } else {
                 float bf=floorZ(back),bc=ceilZ(back);
+                if(secretDissolveDoor(int(back-sectors)))bc=SD_Description(int(back-sectors))->top;
                 bool sharedSky=front->ceilingpic==skyflatnum&&back->ceilingpic==skyflatnum;
                 if(bc<ceil&&!sharedSky) {
                     float anchor=(line.flags&ML_DONTPEGTOP)?ceil:((SD_Enabled()&&SD_Description(int(back-sectors)))?bf:bc)+(s.toptexture?units(textureheight[s.toptexture]):0);
@@ -507,7 +567,7 @@ struct MirrorView { float eye[2],right[2]; };
 // seen from the mirrored eye, so its frame shows the side facing the glass,
 // and facing the mirrored camera. The player's own sprite gets only that one.
 static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,const Flash *beam,std::vector<Caster> &casters,
-                     const MirrorView *mirror,const ThingLighting &lit) {
+                     const MirrorView *mirror,const ThingLighting &lit,std::map<int,std::vector<Vertex>> *preview=nullptr) {
     if(P_BossHidden(thing))return;
     float bossScale=P_BossActorScale(thing);
     bool self=thing==players[displayplayer].mo&&!director_view_active;
@@ -551,7 +611,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     auto pulse=lit.pulse,beamLight=lit.beam,baked=lit.baked;
     const auto &shadowLights=lit.shadows;
     const auto &statics=lit.statics;
-    if(!self)for(const auto &light:shadowLights.lights)if(light.strength>0.025f)
+    if(!self&&!preview)for(const auto &light:shadowLights.lights)if(light.strength>0.025f)
         addEnemyShadow(*thing,image,lump,flipped(rotation),x,y,z,camera,&light);
     float light=lighting(&sectors[i],death.frame&FF_FULLBRIGHT); unsigned mode=MODE_SPRITE|(thing->flags&MF_SHADOW?MODE_FUZZ:0);
     // Per-pixel lighting from silhouette normals (flipped with a mirrored frame, below).
@@ -653,7 +713,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
             {x+rx*right,y+ry*right,bottom,u1,(float)image.height,light,m},{x+rx*left,y+ry*left,bottom,u0,(float)image.height,light,m});
         finish(vertices,first);
     };
-    if(!self)emit(batches,rotation,camera.right[0],camera.right[1],true);
+    if(!self)emit(preview?*preview:batches,rotation,camera.right[0],camera.right[1],!preview);
     if(mirror)emit(mirrorBatches,rotationFrom(mirror->eye),mirror->right[0],mirror->right[1],false);
 }
 // The player's own shadow: the player sprite as seen from the strongest
@@ -715,19 +775,27 @@ void geometry(const Uniforms &camera,float fraction) {
     std::copy(camera.eye,camera.eye+3,surfaceEye);collectFlashes(fraction,camera);
     timing(0);collectFlatLights();timing(1);
     findReflection(camera);
+    teleporterPreviewPrepare(camera);
     skyVertices.clear();
     const auto &skyTop=skyTops(fraction);
     timing(2);
     if(!buildSolidScene(fraction)){
         flatGeometry(skyTop);timing(3);
-        wallGeometry(camera,skyTop,planGlassCaptures(camera));
+        prepareMovingDoorSkins();
+        auto wallDiag=SDL_GetTicksNS();
+        wallGeometry(camera,skyTop,planGlassCaptures(camera)||teleporterPreview.update);
         slidingDoorGeometry(camera);
         outdoorFinishGeometry(camera,skyTop);
+        auto digDiag=SDL_GetTicksNS();
         buildDigMesh();
+        auto solidDiag=SDL_GetTicksNS();
         buildSolidMapMesh();
+        auto doneDiag=SDL_GetTicksNS();
+        if(M_CheckParm((char*)"-profileskins")&&gametic%5==0)printf("DOORGEOM tic %d wall %.3f dig %.3f solid %.3f ms\n",gametic,(digDiag-wallDiag)/1e6,(solidDiag-digDiag)/1e6,(doneDiag-solidDiag)/1e6);
     }
     timing(4);collectSurfaceLights();timing(5);
     buildImpacts(camera);
+    buildD2Fragments();
     buildGlass(camera);
     timing(6);static std::vector<Caster> casters;casters.clear();
     const Flash *beam=settings.flashlightShadows&&flashlightOn&&camera.effects[2]==0&&flashes.count&&flashes.lights[0].direction[3]>0?&flashes.lights[0]:nullptr;
@@ -760,6 +828,14 @@ void geometry(const Uniforms &camera,float fraction) {
     }
     for(const auto &item:lightingJobs)
         addThing(item.thing,item.sector,camera,fraction,beam,casters,item.mirrored?&mirror:nullptr,item);
+    if(teleporterPreview.active&&teleporterPreview.update){
+        const auto &remote=teleporterPreview.camera;
+        for(const auto &item:lightingJobs){
+            float dx=item.x-remote.eye[0],dy=item.y-remote.eye[1];
+            if(dx*remote.forward[0]+dy*remote.forward[1]<-128||dx*dx+dy*dy>4096.f*4096.f)continue;
+            addThing(item.thing,item.sector,remote,fraction,nullptr,casters,nullptr,item,&teleporterPreview.sprites);
+        }
+    }
     timing(7);profileAdd(profile.frame.spritesMs,spritesStart);
     std::sort(casters.begin(),casters.end(),[](const Caster &a,const Caster &b){return a.distance<b.distance;});
     for(size_t n=0;n<std::min(size_t(6),casters.size());++n) {
@@ -773,7 +849,7 @@ void geometry(const Uniforms &camera,float fraction) {
     buildEmbers(camera);
     buildOutdoorWind(camera);
     buildRain(camera);
-    buildBubbles(camera);timing(9);
+    buildBubbles(camera);secretDissolveParticles(camera);timing(9);
     if(spike) {
         double sum=0;for(double t:current)sum+=t;
         if(sum>8)fprintf(stderr,"Geometry spike tic %d: total %.3f collect %.3f flatlights %.3f visibility %.3f flats %.3f walls %.3f surface %.3f glass %.3f actors %.3f shadows %.3f effects %.3f ms\n",gametic,sum,current[0],current[1],current[2],current[3],current[4],current[5],current[6],current[7],current[8],current[9]);

@@ -18,6 +18,10 @@ extern int r_photoactive;
 #include "v_video.h"
 #include "game_profile.h"
 #include <SDL3/SDL.h>
+#if defined(_WIN32) && !defined(DOOM_TEST_DRIVER)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #ifdef DOOM_RENDER3D
 #include "i_render3d.h"
 extern int I_VideoUseTap(uint64_t milliseconds);
@@ -32,6 +36,7 @@ static boolean videoUsePadConsumed;
 static boolean accel;
 static time_key_t timeKey;
 static unsigned timeKeyLevel;
+static boolean guideKeyHeld;
 static int timeKeyAllowed(int focused) {
     return focused&&gamestate==GS_LEVEL&&!menuactive&&!paused&&!r_photoactive&&
         !I_PdaOpen()&&!I_Render3DSettingsOpen()&&!I_Render3DWheelOpen();
@@ -61,6 +66,10 @@ void I_TestGuideKeyInput(int scan,int down,int repeat){
     event.key.down=down!=0;event.key.repeat=repeat!=0;
     guideTestKeyboardActive=true;SDL_PushEvent(&event);I_StartTic();guideTestKeyboardActive=false;
 }
+void I_TestGuideTextInput(const char *text){
+    SDL_Event event={0};event.type=SDL_EVENT_TEXT_INPUT;event.text.windowID=SDL_GetWindowID(window);event.text.text=text;
+    SDL_PushEvent(&event);I_StartTic();
+}
 #endif
 extern boolean menuactive;
 extern boolean paused;
@@ -75,6 +84,27 @@ static boolean controllerTestSampling;
 
 static int translate(SDL_Scancode key);
 static void post(evtype_t type,int a,int b,int c);
+
+#ifdef DOOM_RENDER3D
+/* SDL and the Windows physical-key fallback share one latch: a held key or
+ * a delayed SDL event must never toggle the guide twice. */
+static void guideKeySample(int down) {
+    if(down&&!guideKeyHeld){
+        controllerLastInput=0;G_SetControllerActive(false);
+        if(I_PdaOpen())I_PdaKey(SDL_SCANCODE_ESCAPE);
+        if(r_photoactive)I_PhotoKey(SDL_SCANCODE_ESCAPE);
+        I_Render3DWheelKey(-1);
+        for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]){post(ev_keyup,keys[i],0,0);keys[i]=0;}
+        buttons=0;post(ev_mouse,0,0,0);
+        I_Render3DSettingsKey(SDL_SCANCODE_F1,0);
+        fprintf(stderr,"F1 guide: toggled via focused keyboard input.\n");
+    }
+    guideKeyHeld=down!=0;
+}
+#ifdef DOOM_TEST_DRIVER
+void I_TestGuidePhysicalInput(int down){guideKeySample(down);}
+#endif
+#endif
 
 static int controllerAxis(SDL_GamepadAxis axis)
 {
@@ -519,6 +549,11 @@ void I_StartTic(void)
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
+#ifdef DOOM_RENDER3D
+        if(event.type==SDL_EVENT_TEXT_INPUT&&accel&&I_Render3DSettingsOpen()){
+            I_Render3DSettingsText(event.text.text);continue;
+        }
+#endif
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
             closeRequested=true;
             continue;
@@ -538,21 +573,26 @@ void I_StartTic(void)
         if(!guideTestKeyboardEvent(&event))continue;
 #endif
 #ifdef DOOM_RENDER3D
-        // Global help owns F1 before modal PDA/photo handlers can consume it.
-        if(accel&&(event.type==SDL_EVENT_KEY_DOWN||event.type==SDL_EVENT_KEY_UP)&&
-           (event.key.scancode==SDL_SCANCODE_F1||event.key.key==SDLK_F1)){
+        if(accel&&(event.type==SDL_EVENT_KEY_DOWN||event.type==SDL_EVENT_KEY_UP)&&event.key.scancode==SDL_SCANCODE_GRAVE){
+#ifdef DOOM_TEST_DRIVER
+            if(!guideTestKeyboardEvent(&event))continue;
+#endif
             if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){
-                controllerLastInput=0;G_SetControllerActive(false);
-                if(I_PdaOpen())I_PdaKey(SDL_SCANCODE_ESCAPE);
-                if(r_photoactive)I_PhotoKey(SDL_SCANCODE_ESCAPE);
-                I_Render3DWheelKey(-1);
+                if(I_PdaOpen())I_PdaToggle();if(r_photoactive)I_PhotoKey(SDL_SCANCODE_ESCAPE);
+                capture_mouse(false);I_Render3DWheelKey(-1);I_Render3DPeekReset();P_RewindKey(0);
                 for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]){post(ev_keyup,keys[i],0,0);keys[i]=0;}
-                buttons=0;post(ev_mouse,0,0,0);dx=0;
-                I_Render3DSettingsKey(SDL_SCANCODE_F1,0);
+                buttons=0;post(ev_mouse,0,0,0);dx=0;I_Render3DConsoleToggle();
             }
             continue;
         }
-        if(accel&&(I_PdaOpen()||(event.type==SDL_EVENT_KEY_DOWN&&event.key.scancode==SDL_SCANCODE_P&&!event.key.repeat))){
+        // Global help owns F1 before modal PDA/photo handlers can consume it.
+        if(accel&&(event.type==SDL_EVENT_KEY_DOWN||event.type==SDL_EVENT_KEY_UP)&&
+           (event.key.scancode==SDL_SCANCODE_F1||event.key.key==SDLK_F1)){
+            if(event.type==SDL_EVENT_KEY_UP)guideKeySample(0);
+            else if(!event.key.repeat){guideKeySample(1);dx=0;}
+            continue;
+        }
+        if(accel&&!I_Render3DSettingsOpen()&&(I_PdaOpen()||(event.type==SDL_EVENT_KEY_DOWN&&event.key.scancode==SDL_SCANCODE_P&&!event.key.repeat))){
             int was=I_PdaOpen();
             if(!was)I_PdaToggle();
             else if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat)I_PdaKey(event.key.scancode);
@@ -624,14 +664,18 @@ void I_StartTic(void)
             }
             if(accel&&p_rewind&&scan==SDL_SCANCODE_Z&&gamestate==GS_LEVEL&&!menuactive) {
                 P_RewindKey(event.type==SDL_EVENT_KEY_DOWN&&timeKeyAllowed(focused));
+                if(event.type==SDL_EVENT_KEY_DOWN)post(ev_cheatkey,translate(scan),0,0);
                 continue;
             }
             if(accel&&I_Render3DWheelOpen()&&event.type==SDL_EVENT_KEY_DOWN&&
                 (scan==SDL_SCANCODE_ESCAPE||scan==SDL_SCANCODE_F4||scan==SDL_SCANCODE_PAUSE))I_Render3DWheelKey(-1);
 #endif
  #ifdef DOOM_RENDER3D
-            if(accel&&gamestate==GS_LEVEL&&!menuactive&&!paused&&P_TinyActive()&&(scan==SDL_SCANCODE_SPACE||scan==SDL_SCANCODE_C)){P_TinyKey(scan==SDL_SCANCODE_SPACE?' ':'c',event.type==SDL_EVENT_KEY_DOWN);continue;}
-            if(accel&&I_Render3DPeekKey(scan,event.type==SDL_EVENT_KEY_DOWN))continue;
+            if(accel&&gamestate==GS_LEVEL&&!menuactive&&!paused&&P_TinyActive()&&(scan==SDL_SCANCODE_SPACE||scan==SDL_SCANCODE_C)){P_TinyKey(scan==SDL_SCANCODE_SPACE?' ':'c',event.type==SDL_EVENT_KEY_DOWN);if(event.type==SDL_EVENT_KEY_DOWN)post(ev_cheatkey,translate(scan),0,0);continue;}
+            if(accel&&I_Render3DPeekKey(scan,event.type==SDL_EVENT_KEY_DOWN)){
+                if(event.type==SDL_EVENT_KEY_DOWN)post(ev_cheatkey,translate(scan),0,0);
+                continue;
+            }
  #endif
             if (scan == SDL_SCANCODE_F11)
             {
@@ -762,6 +806,16 @@ void I_StartTic(void)
             post(ev_mouse, buttons, 0, 0);
         }
     }
+#if defined(DOOM_RENDER3D) && defined(_WIN32) && !defined(DOOM_TEST_DRIVER)
+    /* Some Windows keyboard/overlay paths omit ordinary F1 SDL events while
+     * Alt+F1 still arrives. Read only the foreground game's physical F1 key;
+     * never register a global hotkey or react while another app has focus. */
+    if(accel){
+        int down=SDL_GetKeyboardFocus()==window&&(GetAsyncKeyState(VK_F1)&0x8000)!=0;
+        if(down&&!guideKeyHeld)dx=0;
+        guideKeySample(down);
+    }
+#endif
     if(closeRequested) {
         uint64_t now=SDL_GetTicksNS();
         if(!f4Pressed&&(!lastF4Input||now<lastF4Input||now-lastF4Input>750000000ULL))I_Quit();

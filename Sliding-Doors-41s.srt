@@ -1,0 +1,19 @@
+1
+00:00:00,000 --> 00:00:10,000
+Doom's doors can now split down the middle,
+with both halves sliding into the sides.
+
+2
+00:00:10,000 --> 00:00:20,000
+The upper door artwork moves with them,
+revealing the full-height opening.
+
+3
+00:00:20,000 --> 00:00:30,000
+Movement and shots follow the widening gap.
+Keys and door triggers still work as usual.
+
+4
+00:00:30,000 --> 00:00:41,000
+Enable split sliding doors in F4 or the guide.
+It's experimental, optional and off by default.

@@ -197,6 +197,7 @@ static std::array<float,3> fluidColor(int type,float low=100,float high=250) {
 }
 static void addFluidMark(int line,int side,int section,int sector,bool ceiling,float u,float z,int mask,float scale,
                          std::array<float,3> color={0,0,0},float start=56,float life=60) {
+    if(line>=0&&P_AnimatedWallProtected(line,side))return;
     FluidMark first={line,side,section,sector,mask,ceiling,randomRange(0,1)<.5f,u,z,scale,gameSeconds(),start,life,color};
     std::vector<FluidMark> pieces={first};
     // Unfold the texture along connected wall faces. Each piece retains the
@@ -215,6 +216,7 @@ static void addFluidMark(int line,int side,int section,int sector,bool ceiling,f
                 if(index==m.line)continue;
                 for(int face=0;face<2;++face) {
                     if(next->sidenum[face]<0||sides[next->sidenum[face]].sector!=front)continue;
+                    if(P_AnimatedWallProtected(index,face))continue;
                     for(int part=0;part<3&&pieces.size()<32;++part) {
                         WallSpan target;if(!wallSpan(*next,face,part,target)||target.texture<=0)continue;
                         Point edge=end?target.a:target.b;
@@ -256,7 +258,7 @@ void fluidBFGHit(mobj_t *ball,mobj_t *victim) {
 extern "C" int p_diglastchanged,p_missile_hit_actor;
 int rocketDoorImpact(mobj_t *mo) {
     // Shared solid collision bypasses Doom's ceilingline; trace the impacted face.
-    if(settings.doorBlowout&&mo&&mo->type==MT_ROCKET&&mo->target&&mo->target->player){
+    if((settings.doorBlowout||(settings.destruction2&&SV_MapMode()))&&mo&&mo->type==MT_ROCKET&&mo->target&&mo->target->player){
 
         float vx=units(mo->momx),vy=units(mo->momy),vz=units(mo->momz),len=std::hypot(vx,vy);
         WallHit hit;
@@ -430,7 +432,7 @@ void tickFluidEffects() {
 static void drawFluidEffects(const Uniforms &camera) {
     resetFluidEffects();for(auto &b:effectBatches)b.second.clear();for(auto &b:effectAddBatches)b.second.clear();
     float now=gameSeconds();
-    fluidMarks.erase(std::remove_if(fluidMarks.begin(),fluidMarks.end(),[&](const auto &m){return now-m.born>=m.life||now<m.born;}),fluidMarks.end());
+    fluidMarks.erase(std::remove_if(fluidMarks.begin(),fluidMarks.end(),[&](const auto &m){return now-m.born>=m.life||now<m.born||(m.line>=0&&P_AnimatedWallProtected(m.line,m.side));}),fluidMarks.end());
     for(auto &m:fluidMarks){int lump=fluidImage(m.mask);const auto &im=fluidMasks[m.mask];
         float alpha=std::clamp((m.life-(now-m.born))/(m.life-m.fadeStart),0.f,1.f)*(m.mask<5?.85f:1.f);
         auto &out=decalBatches[lump];float hw=im.w*m.size*.5f,hh=im.h*m.size*.5f;

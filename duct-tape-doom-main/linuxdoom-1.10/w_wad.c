@@ -410,6 +410,28 @@ static void W_MergeFlats (void)
 // The name searcher looks backwards, so a later file
 //  does override all earlier ones.
 //
+// The launcher imports only the owned Doom II SSG resources, with private
+// markers. Insert those sprites into the active sprite block; maps, flats,
+// palettes and other sprites keep their original definitions.
+static void W_MergeSSGSupport(void){
+    int begin=-1,end=-1,send=-1,i,n=0,j; lumpinfo_t *copy;
+    if(reloadname)return;
+    for(i=0;i<numlumps;++i){
+        if(!strncasecmp(lumpinfo[i].name,"TSSG_BEG",8))begin=i;
+        if(!strncasecmp(lumpinfo[i].name,"TSSG_END",8))end=i;
+        if(!strncasecmp(lumpinfo[i].name,"S_END",8))send=i;
+    }
+    if(begin<0||end<=begin||send<0)return;
+    copy=malloc(numlumps*sizeof(*copy));if(!copy)I_Error("SSG sprite directory allocation failed");
+    for(i=0;i<numlumps;++i){
+        if(i>=begin&&i<=end)continue;
+        if(i==send)for(j=begin+1;j<end;++j){
+            if(!strncasecmp(lumpinfo[j].name,"SHT2",4)||!strncasecmp(lumpinfo[j].name,"SGN2A0",8))copy[n++]=lumpinfo[j];
+        }
+        copy[n++]=lumpinfo[i];
+    }
+    memcpy(lumpinfo,copy,n*sizeof(*copy));numlumps=n;free(copy);
+}
 void W_InitMultipleFiles (char** filenames)
 {	
     int		size;
@@ -426,6 +448,7 @@ void W_InitMultipleFiles (char** filenames)
     if (!numlumps)
 	I_Error ("W_InitFiles: no files found");
 
+    W_MergeSSGSupport ();
     W_MergeFlats ();
 
     // set up caching

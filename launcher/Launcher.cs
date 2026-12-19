@@ -120,6 +120,56 @@ internal static class Data {
         bundled.AddRange(files.Where(f=>FluidPack(f)==0));
         return Arguments(game,bundled.ToArray());
     }
+    // A private resource-only PWAD, generated from the player's own Doom II.
+    // Never embeds commercial IWAD assets in the distributed executable.
+    internal static string[] WithDoom1SuperShotgun(string game,string[] files,string[] iwads) {
+        if(!WadHas(game,"E1M1")||WadHas(game,"SHT2A0"))return files;
+        var candidates=new[]{Path.Combine(Path.GetDirectoryName(game),"doom2.wad")}.Concat(iwads)
+            .Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
+        string support=null;
+        foreach(var candidate in candidates){
+            try {if(Iwad(candidate)&&WadHas(candidate,"MAP01")&&WadHas(candidate,"SHT2A0")){support=ImportSuperShotgun(candidate);break;}}
+            catch(IOException){} catch(UnauthorizedAccessException){}
+        }
+        string folder=Path.Combine(Home,"super-shotgun");
+        if(support==null&&Directory.Exists(folder))support=Directory.GetFiles(folder,"*.wad")
+            .FirstOrDefault(p=>WadHas(p,"TSSG_BEG")&&WadHas(p,"SHT2J0")&&WadHas(p,"DSDBCLS")&&!WadHas(p,"MAP01"));
+        return support==null?files:new[]{support}.Concat(files).ToArray();
+    }
+    internal static string ImportSuperShotgun(string source) {
+        var sprites=Enumerable.Range(0,10).Select(n=>"SHT2"+(char)('A'+n)+"0").Concat(new[]{"SGN2A0"}).ToArray();
+        var sounds=new[]{"DSDSHTGN","DSDBOPN","DSDBLOAD","DSDBCLS"};
+        var wanted=new HashSet<string>(sprites.Concat(sounds),StringComparer.OrdinalIgnoreCase);
+        var resources=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
+        using(var f=File.OpenRead(source))using(var r=new BinaryReader(f)){
+            if(f.Length<12||Encoding.ASCII.GetString(r.ReadBytes(4))!="IWAD")throw new IOException("Super shotgun source must be an IWAD.");
+            int count=r.ReadInt32(),offset=r.ReadInt32();
+            if(count<1||count>100000||offset<12||(long)offset+count*16L>f.Length)throw new IOException("Invalid super shotgun source.");
+            for(int n=0;n<count;++n){
+                f.Position=offset+n*16L;int pos=r.ReadInt32(),size=r.ReadInt32();string name=Encoding.ASCII.GetString(r.ReadBytes(8)).TrimEnd('\0');
+                if(!wanted.Contains(name))continue;
+                if(pos<12||size<=0||size>1024*1024||(long)pos+size>f.Length)throw new IOException("Invalid super shotgun resource.");
+                f.Position=pos;resources[name]=r.ReadBytes(size);
+            }
+        }
+        if(resources.Count!=wanted.Count)throw new IOException("The Doom II super shotgun resources are incomplete.");
+        byte[] bytes;
+        using(var memory=new MemoryStream())using(var w=new BinaryWriter(memory)){
+            var names=new[]{"TSSG_BEG"}.Concat(sprites).Concat(new[]{"TSSG_END"}).Concat(sounds).ToArray();
+            w.Write(Encoding.ASCII.GetBytes("PWAD"));w.Write(names.Length);w.Write(0);
+            var positions=new List<int>();var sizes=new List<int>();
+            foreach(var name in names){positions.Add((int)memory.Position);byte[] data;resources.TryGetValue(name,out data);sizes.Add(data==null?0:data.Length);if(data!=null)w.Write(data);}
+            int directory=(int)memory.Position;
+            for(int n=0;n<names.Length;++n){w.Write(positions[n]);w.Write(sizes[n]);w.Write(Encoding.ASCII.GetBytes(names[n].PadRight(8,'\0')));}
+            memory.Position=8;w.Write(directory);w.Flush();bytes=memory.ToArray();
+        }
+        string hash;using(var sha=SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","");
+        string folder=Path.Combine(Home,"super-shotgun");Directory.CreateDirectory(folder);
+        string path=Path.Combine(folder,hash+".wad");
+        bool valid=false;if(File.Exists(path))using(var sha=SHA256.Create())using(var f=File.OpenRead(path))valid=BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")==hash;
+        if(!valid)File.WriteAllBytes(path,bytes);
+        return path;
+    }
     internal static string Engine() {
         string hash;
         using(var stamp=Assembly.GetExecutingAssembly().GetManifestResourceStream("doom-engine.sha256")) {
@@ -277,6 +327,8 @@ internal sealed class Launcher : Form {
             if(!Data.Iwad(game))throw new IOException("The selected IWAD is missing or invalid.");
             if(mods.Items.Count>18)throw new IOException("Choose at most 18 add-ons.");
             var files=mods.Items.Cast<string>().ToArray();
+            var knownIwads=games.Items.Cast<string>().ToArray();
+            files=await Task.Run(()=>Data.WithDoom1SuperShotgun(game,files,knownIwads));
             string args=await Task.Run(()=>Data.BundledArguments(game,files));
             string engine=await Task.Run(()=>Data.Engine());
             string signature="";

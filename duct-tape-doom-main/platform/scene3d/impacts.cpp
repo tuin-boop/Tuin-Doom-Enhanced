@@ -5,6 +5,7 @@
 extern "C" {
 #include "p_solid.h"
 #include "p_arena.h"
+#include "p_destruction2.h"
 }
 #include "../../../map_world.h"
 extern const lab::MapWorld *SV_MapWorld();
@@ -97,8 +98,10 @@ void wallImpact(line_t *line,int side,fixed_t fx,fixed_t fy,fixed_t fz) {
     shotWall(*line,side,section,along,x,y,z);
     fluidBulletMark(int(line-lines),side,section,along,z-span.anchor);
     if(!settings.gunImpacts)return;
-    if(wallDecals.size()>=192)wallDecals.erase(wallDecals.begin());
-    wallDecals.push_back({int(line-lines),side,section,along,z-span.anchor,now,randomRange(5.0f,7.5f),randomRange(0,1)<0.5f});
+    if(!P_AnimatedWallProtected(int(line-lines),side)){
+        if(wallDecals.size()>=192)wallDecals.erase(wallDecals.begin());
+        wallDecals.push_back({int(line-lines),side,section,along,z-span.anchor,now,randomRange(5.0f,7.5f),randomRange(0,1)<0.5f});
+    }
     if(span.texture<=0)return;
     Image &image=wallImage(texturetranslation[span.texture]);
     float light=lighting(sides[line->sidenum[side]].sector);
@@ -112,7 +115,7 @@ void flatImpactParticles(float x,float y,float z,bool ceiling,Image &image,float
 // Called only after a door actually moves upward. Emit at the two jambs,
 // never across the face; distance, cadence and a global budget bound the work.
 void doorMotion(sector_t *sector) {
-    if(!settings.breakableWalls||!settings.doorSparks||gamestate!=GS_LEVEL||!players[displayplayer].mo)return;
+    if(!settings.doorSparks||gamestate!=GS_LEVEL||!players[displayplayer].mo)return;
     int index=int(sector-sectors);
     if((leveltime+index)%3)return;
     dropOldLevelImpacts();
@@ -145,6 +148,28 @@ void doorMotion(sector_t *sector) {
         }
     }
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestIndependentDoorSparks(int sectorIndex){
+    auto& room=sectors[sectorIndex];line_t* face=nullptr;
+    for(int n=0;n<room.linecount;++n)if(room.lines[n]->backsector==&room&&room.lines[n]->sidenum[0]>=0){face=room.lines[n];break;}
+    if(!face)I_Error("Door spark fixture has no front face");
+    auto* player=players[displayplayer].mo;auto x=player->x,y=player->y,ceiling=room.ceilingheight;
+    auto savedDebris=std::move(debris);auto random=impactRandom;int time=leveltime;
+    int walls=settings.breakableWalls,sparks=settings.doorSparks;
+    float dx=units(face->dx),dy=units(face->dy),len=std::hypot(dx,dy);
+    player->x=(fixed_t)(((double)face->v1->x+face->v2->x)*.5+dy/len*64*FRACUNIT);
+    player->y=(fixed_t)(((double)face->v1->y+face->v2->y)*.5-dx/len*64*FRACUNIT);
+    room.ceilingheight=room.floorheight+8*FRACUNIT;
+    while((leveltime+sectorIndex)%3)++leveltime;
+    debris.clear();settings.breakableWalls=0;settings.doorSparks=0;doorMotion(&room);
+    if(!debris.empty())I_Error("Disabled door sparks emitted particles");
+    settings.doorSparks=1;doorMotion(&room);
+    if(debris.empty())I_Error("Door sparks still depend on destruction being enabled");
+    settings.breakableWalls=walls;settings.doorSparks=sparks;leveltime=time;
+    player->x=x;player->y=y;room.ceilingheight=ceiling;debris=std::move(savedDebris);impactRandom=random;
+    puts("PASS door sparks: independent of destruction, enabled particles and disabled toggle");
+}
+#endif
 void doorDamage(line_t *line,int side,fixed_t fx,fixed_t fy,fixed_t fz,int broken) {
     if(!line)return;
     dropOldLevelImpacts();
@@ -159,9 +184,11 @@ void doorDamage(line_t *line,int side,fixed_t fx,fixed_t fy,fixed_t fz,int broke
         doorShields.push_back({int(line-lines),side,-broken,along,z-span.anchor,now});
         return;
     }
-    if(wallDecals.size()>=192)wallDecals.erase(wallDecals.begin());
-    wallDecals.push_back({int(line-lines),side,1,along,z-span.anchor,now,broken?64.f:36.f,false});
-    if(broken&&span.texture>0){
+    if(!P_AnimatedWallProtected(int(line-lines),side)){
+        if(wallDecals.size()>=192)wallDecals.erase(wallDecals.begin());
+        wallDecals.push_back({int(line-lines),side,1,along,z-span.anchor,now,broken?64.f:36.f,false});
+    }
+    if(broken&&span.texture>0&&!p_destruction2){
         for(int row=0;row<3;++row)for(int col=0;col<3;++col){
             if(doorPanels.size()>=96)doorPanels.erase(doorPanels.begin());
             float w=len/3,h=(span.top-span.bottom)/3,u=(col+.5f)*w,zz=span.bottom+(row+.5f)*h;
@@ -404,7 +431,7 @@ void buildImpacts(const Uniforms &camera) {
             flatDecal(d.sector,d.x,d.y,d.size*0.5f,floorZ(&sector)+0.08f,lump,image,fade,false);
         }
     }
-    wallDecals.erase(std::remove_if(wallDecals.begin(),wallDecals.end(),[&](const WallDecal &d){return now-d.born>40||now<d.born;}),wallDecals.end());
+    wallDecals.erase(std::remove_if(wallDecals.begin(),wallDecals.end(),[&](const WallDecal &d){return now-d.born>40||now<d.born||P_AnimatedWallProtected(d.line,d.side);}),wallDecals.end());
     flatDecals.erase(std::remove_if(flatDecals.begin(),flatDecals.end(),[&](const FlatDecal &d){return now-d.born>40||now<d.born;}),flatDecals.end());
     // Do not reuse Doom's grey PUFF sprite as a persistent impact decal.
     // The imported Uzi flash and voxel dust are the complete surface effect.
@@ -796,3 +823,25 @@ void rewindImpacts() {
  doomrewind::vector(fluidMarks);doomrewind::vector(indoorSmoke);
 }
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestProtectedBulletMarks(int line,int side,float x,float y,float z){
+    using namespace doom3d;
+    auto marks=std::move(fluidMarks);auto walls=std::move(wallDecals);auto particles=std::move(impactParticles);
+    int fluid=settings.fluidWeapons,gun=settings.gunImpacts;auto random=impactRandom;
+    settings.fluidWeapons=settings.gunImpacts=1;
+    wallImpact(&lines[line],side,fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT),fixed_t(z*FRACUNIT));
+    if(!fluidMarks.empty()||!wallDecals.empty())I_Error("Protected wall accepted persistent bullet marks");
+    if(impactParticles.empty())I_Error("Protected wall lost brief impact effects");
+    auto &wall=lines[line];auto &art=sides[wall.sidenum[side]];
+    int special=wall.special,mid=art.midtexture,top=art.toptexture,bottom=art.bottomtexture;
+    wall.special=0;art.midtexture=R_TextureNumForName((char*)"GRAY1");art.toptexture=art.bottomtexture=0;
+    wallImpact(&wall,side,fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT),fixed_t(z*FRACUNIT));
+    if(fluidMarks.empty()||wallDecals.empty())I_Error("Ordinary wall lost its bullet marks");
+    wall.special=special;art.midtexture=mid;art.toptexture=top;art.bottomtexture=bottom;
+    Uniforms view{};view.projection[0]=view.projection[1]=1;drawFluidEffects(view);
+    if(!fluidMarks.empty())I_Error("Existing bullet marks survived on a protected wall");
+    settings.fluidWeapons=fluid;settings.gunImpacts=gun;impactRandom=random;
+    fluidMarks=std::move(marks);wallDecals=std::move(walls);impactParticles=std::move(particles);
+    puts("PASS protected wall: no persistent bullet marks, transient effects retained, ordinary wall marks retained");
+}
+#endif

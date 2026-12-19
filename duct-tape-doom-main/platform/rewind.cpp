@@ -10,6 +10,7 @@
 #include <thread>
 #include <mutex>
 #include <condition_variable>
+#include <chrono>
 #include "miniz.h"
 void rewindWorkerPriority();
 extern "C" {
@@ -123,22 +124,31 @@ void visit(void *payload,int size,int tag,void **owner,void*){
     P_RewindBytes(payload,size);
 }
 void restore(Frame &frame){
+    auto started=std::chrono::steady_clock::now();
     raw.resize(frame.rawSize);mz_ulong size=(mz_ulong)raw.size();
     if(mz_uncompress(raw.data(),&size,frame.packed.data(),(mz_ulong)frame.packed.size())!=MZ_OK||size!=raw.size())
         throw std::runtime_error("invalid rewind snapshot");
+    auto inflated=std::chrono::steady_clock::now();
     /* Validate before touching live memory. These snapshots are session-local. */
     size_t heapSize=0;for(auto &b:frame.blocks){if(b.size<0||size_t(b.size)>raw.size()-heapSize)throw std::runtime_error("invalid rewind payload");heapSize+=b.size;}
     Z_RewindRetireLevel();
     cursor=0;
     for(auto &b:frame.blocks){memcpy(b.payload,raw.data()+cursor,b.size);cursor+=b.size;}
     for(auto &b:frame.blocks)Z_RewindRestore(b.payload,b.tag,b.owner);
+    auto heap=std::chrono::steady_clock::now();
     restoring=true;state();restoring=false;
+    auto stateDone=std::chrono::steady_clock::now();
     if(cursor!=raw.size())throw std::runtime_error("rewind state layout changed");
     for(auto &a:frame.attached)a.restore(a.object);
     gameaction=ga_nothing;
     logicOffset=frame.logicTic-gametic;
     RunReplay_Branch(frame.runCursor);
     if(R_RewindRestored)R_RewindRestored();
+    if(M_CheckParm((char*)"-profilerewind")){
+        auto ended=std::chrono::steady_clock::now();
+        auto ms=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
+        printf("REWIND restore tic %d raw %zu inflate %.3f heap %.3f state %.3f attachments %.3f total %.3f ms\n",frame.tic,frame.rawSize,ms(started,inflated),ms(inflated,heap),ms(heap,stateDone),ms(stateDone,ended),ms(started,ended));
+    }
 }
 }
 extern "C" {

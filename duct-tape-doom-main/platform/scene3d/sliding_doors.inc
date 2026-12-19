@@ -4,6 +4,7 @@ static void slidingDoorGeometry(const Uniforms &camera) {
     if(!SD_Enabled())return;
     for(int sector=0;sector<numsectors;++sector) {
         const auto *d=SD_Description(sector);if(!d)continue;
+        if(secretDissolveDoor(sector))continue;
         const auto &room=sectors[sector];float bottom=floorZ(&room),top=d->top;
         float fraction=std::clamp((sectorHeight(&room,true)-bottom)/std::max(.01f,d->openHeight-bottom),0.f,1.f);
         if(fraction>=.99999f)continue;

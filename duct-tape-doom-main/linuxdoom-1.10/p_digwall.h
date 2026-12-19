@@ -4,6 +4,8 @@
 extern "C" {
 #endif
 int P_GlobalDigEnabled(void);
+int P_AnimatedWallProtected(int line,int side);
+int P_AnimatedWallPoint(float x,float y,float z,float nx,float ny,float nz);
 extern int p_monster_surface_damage,p_player_surface_damage;
 void P_GlobalDigBulletWall(mobj_t *shooter,int line,int side,fixed_t x,fixed_t y,fixed_t z);
 void P_GlobalDigBulletFlat(mobj_t *shooter,int sector,int ceiling,fixed_t x,fixed_t y);

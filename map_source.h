@@ -29,6 +29,7 @@ public:
  Volume tile(int x,int y,int z,bool mesh=true)const;
  size_t regionCount()const{return regions.size();}
  std::vector<MapRegion> topology()const;
+ MapSource workerSnapshot()const;
  bool solidOwner(Vec point,int& sector,int& plane,float& anchor)const;
  bool damageAllowed(Vec point,int sector=-1,int plane=0)const;
  bool bounds(int sector,Vec& lo,Vec& hi)const;

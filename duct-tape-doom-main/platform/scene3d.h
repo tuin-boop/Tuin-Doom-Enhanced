@@ -62,7 +62,9 @@ static_assert(sizeof(FogLights)==32,"Fog shader layout");
 bool voxelDetected();
 struct Settings {
     int skyLayers=1;
+    int teleporterPreviews=1; // One nearby, visible destination at 15 Hz.
     int outdoorWallFinish=0;
+    int secretDissolve=0; // Experimental concealed manual doors; visual only.
     int slidingDoors=0; // Experimental split doors; opt in, local accelerated solid maps.
     int monsterLightBlocks=1,flashRooms=1,gpuBakes=0,doorwayLight=1,soundOutput=0,roomTails=1,farRooms=3;
     int nearMissSounds=1;
@@ -94,7 +96,7 @@ struct Settings {
     int pda=1; // Optional first-hit monster identification panel.
     int keyPickupHands=1;
     int helmetFace=0;
-    int cornerPeek=1,peekLeft=29,peekRight=6; // SDL scancodes Z / C.
+    int cornerPeek=1,peekLeft=27,peekRight=6; // SDL scancodes X / C; Z is rewind.
     int ps2Style=0; // Optional chunky texture / stepped-lighting preset.
     int detail=1; // Derived normal maps and palette gloss.
     int variedHighlights=1; // Gloss highlights tighten on smooth artwork and spread on busy artwork, per palette ramp.
@@ -176,6 +178,7 @@ struct Settings {
     int windowGlass=1; // Windows found in the map get glass that reflects and shatters when shot through.
     int gunImpacts=1;
     int breakableWalls=1;
+    int destruction2=0; // Experimental material-aware destruction and physical rubble.
     int throughWalls=0;
     int breachDoors=0;
     int keyArena=0,arenaRadius=512,monsterRecovery=1,boostChaingun=0;

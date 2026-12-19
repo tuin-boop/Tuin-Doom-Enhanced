@@ -114,7 +114,7 @@ add_library(doom_engine STATIC linuxdoom-1.10/m_fixed.c linuxdoom-1.10/m_swap.c
 target_include_directories(doom_engine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linuxdoom-1.10")
 target_link_libraries(doom_engine PUBLIC doom_options)
 find_package(Threads REQUIRED)
-add_library(doom_core STATIC ${DOOM_SOURCES} platform/run_replay.cpp platform/rewind.cpp platform/rewind_priority.cpp platform/solid_runtime.cpp platform/side_doors.cpp ../volume.cpp ../scene.cpp ../map_source.cpp ../map_world.cpp)
+add_library(doom_core STATIC ${DOOM_SOURCES} platform/run_replay.cpp platform/rewind.cpp platform/rewind_priority.cpp platform/solid_runtime.cpp platform/side_doors.cpp platform/destruction2.cpp ../volume.cpp ../scene.cpp ../map_source.cpp ../map_world.cpp)
 set_target_properties(doom_core PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_library(doom_zip STATIC third_party/miniz/miniz.c third_party/miniz/miniz_zip.c
     third_party/miniz/miniz_tinfl.c third_party/miniz/miniz_tdef.c)
@@ -326,6 +326,8 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/map.cpp
         platform/scene3d/relight.cpp
         platform/scene3d/scene.cpp
+        platform/scene3d/secret_dissolve.cpp
+        platform/scene3d/teleporter_preview.cpp
         platform/scene3d/video_wall.cpp
         platform/scene3d/picture_wall.cpp
         platform/scene3d/graffiti.cpp
@@ -490,6 +492,18 @@ if(DOOM_BUILD_SDL)
             TIMEOUT 30 LABELS game)
         if(DOOM_TEST_GPU)
             doom_add_smoke(doom-gpu-smoke doom_game ON tests/native_smoke.c)
+            add_test(NAME gpu-corner-peek-keyboard COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics smoke-graphics.cfg -nosound -window)
+            set_tests_properties(gpu-corner-peek-keyboard PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_PEEK=1" TIMEOUT 60)
+            add_test(NAME gpu-console COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics smoke-graphics.cfg -nosound -window)
+            set_tests_properties(gpu-console PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_CONSOLE=1" TIMEOUT 60)
+            add_test(NAME gpu-settings-search COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics smoke-graphics.cfg -nosound -window)
+            set_tests_properties(gpu-settings-search PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_ENV_MENU=1;DOOM_TEST_F4_SEARCH=1" TIMEOUT 60)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/controller-gesture-data")
             add_test(NAME gpu-controller-gestures COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -fluidweapons "${CMAKE_CURRENT_SOURCE_DIR}/../launcher/mods/FluidWeapons.pk3"
@@ -512,6 +526,38 @@ if(DOOM_BUILD_SDL)
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rocket-fire-rear" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_ROCKET_FIRE_VIEW=1;DOOM_TEST_ROCKET_FIRE_REAR=1" PASS_REGULAR_EXPRESSION "PASS rocket fire billboard:")
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-data")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nbreakable_walls 1\ndestruction2 1\n")
+            add_test(NAME gpu-destruction2 COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-destruction2 PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_DESTRUCTION2=1" PASS_REGULAR_EXPRESSION "PASS Destruction 2.0:")
+            add_test(NAME gpu-destruction2-rewind COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window)
+            set_tests_properties(gpu-destruction2-rewind PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_REWIND=1")
+            add_test(NAME gpu-background-destruction COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000 -profilesolid)
+            set_tests_properties(gpu-background-destruction PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_BACKGROUND_BLASTS=1" PASS_REGULAR_EXPRESSION "PASS background destruction:")
+            add_test(NAME gpu-destruction2-third-rocket COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-destruction2-third-rocket PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_THIRD_ROCKET=1" PASS_REGULAR_EXPRESSION "PASS 2.0 third-rocket blowout:")
+            add_test(NAME gpu-destruction2-save-load COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window)
+            set_tests_properties(gpu-destruction2-save-load PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90)
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsliding_doors 0\n")
+            add_test(NAME gpu-moving-door-damage COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-moving-door-damage PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_MOVING_DOOR=1" PASS_REGULAR_EXPRESSION "PASS moving door damage:")
+            add_test(NAME gpu-destruction2-moving-door COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-destruction2-moving-door PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_MOVING_DOOR=1" PASS_REGULAR_EXPRESSION "PASS moving door damage:")
             add_test(NAME gpu-sliding-doors COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-sliding-doors PROPERTIES
@@ -619,6 +665,41 @@ if(DOOM_BUILD_SDL)
             set_tests_properties(gpu-romero-commentary PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/romero-data" TIMEOUT 60
                 ENVIRONMENT "DOOM_TEST_ROMERO_NOTES=1" PASS_REGULAR_EXPRESSION "PASS Romero integration:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\n")
+            foreach(secret_split IN ITEMS 0 1)
+                file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data/ground-${secret_split}.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 1\nsliding_doors ${secret_split}\n")
+                add_test(NAME gpu-secret-grounding-${secret_split} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -solidmaps -graphics ground-${secret_split}.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+                set_tests_properties(gpu-secret-grounding-${secret_split} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data"
+                    TIMEOUT 60 ENVIRONMENT "DOOM_TEST_SECRET_GROUNDING=1" PASS_REGULAR_EXPRESSION "PASS secret grounding:")
+            endforeach()
+            add_test(NAME gpu-secret-dissolve COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-secret-dissolve PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data"
+                TIMEOUT 60 ENVIRONMENT "DOOM_TEST_SECRET_DISSOLVE=1" PASS_REGULAR_EXPRESSION "PASS secret dissolve:")
+            foreach(secret_split IN ITEMS 0 1)
+                file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data/e1m2-${secret_split}.cfg"
+                    "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\nsliding_doors ${secret_split}\n")
+                add_test(NAME gpu-secret-dissolve-e1m2-${secret_split} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -solidmaps -graphics e1m2-${secret_split}.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+                set_tests_properties(gpu-secret-dissolve-e1m2-${secret_split} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/secret-dissolve-data" TIMEOUT 60
+                    ENVIRONMENT "DOOM_TEST_SECRET_DISSOLVE=1;DOOM_TEST_MAP=2" PASS_REGULAR_EXPRESSION "PASS secret dissolve:")
+            endforeach()
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data/preview.cfg"
+                "startup_guide 0\nteleporter_previews 1\naccelerated 1\nfullscreen 0\n")
+            foreach(teleporter_map IN ITEMS "2;1" "3;6")
+                list(GET teleporter_map 0 teleporter_episode)
+                list(GET teleporter_map 1 teleporter_number)
+                add_test(NAME gpu-teleporter-preview-${teleporter_episode} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -graphics preview.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+                set_tests_properties(gpu-teleporter-preview-${teleporter_episode} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 60
+                    ENVIRONMENT "DOOM_TEST_TELEPORT_PREVIEW=1;DOOM_TEST_EPISODE=${teleporter_episode};DOOM_TEST_MAP=${teleporter_number}"
+                    PASS_REGULAR_EXPRESSION "PASS teleporter preview:")
+            endforeach()
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/guide-data")
             file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/guide-data/guide.cfg"
                 "startup_guide 1\nbullet_time 1\nrewind 1\naccelerated 1\nfullscreen 0\n")

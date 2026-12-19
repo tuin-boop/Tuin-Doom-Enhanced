@@ -3,6 +3,7 @@
 #include <sstream>
 #include <iostream>
 #include <stdexcept>
+#include <future>
 using namespace lab;
 static void check(bool b,const char* msg){if(!b)throw std::runtime_error(msg);}
 static MapRegion room(int id,float xmin,float xmax){
@@ -30,6 +31,63 @@ static void seams(MapWorld& world){
  }
 }
 int main(){try{
+ {
+  auto door=room(2,56,72);door.ceiling=0;door.movingCeiling=true;
+  MapSource topology;topology.reset({room(0,-128,56),room(1,72,256),door,room(3,1000,1256)});
+  MapWorld live;live.reset(topology);
+  live.blast({1260,0,40},12);live.blast({64,0,40},12,2,1,0);
+  auto before=live.rewindState();auto remote=live.tile({19,0,0}).revision;
+  live.heights(2,0,32);auto moved=live.rewindState();
+  live.blast({64,12,76},18,2,1,32);auto future=live.rewindState();
+  auto verify=[&](const MapWorld::RewindState& target){
+   live.rewindRestore(target);
+   check(live.tile({19,0,0}).revision==remote,"Rewind invalidated unrelated old damage");
+   std::ostringstream saved(std::ios::binary);live.save(saved);
+   MapWorld fresh;fresh.reset(topology);for(auto h:target.heights)fresh.heights(int(h[0]),h[1],h[2]);
+   std::istringstream input(saved.str(),std::ios::binary);check(fresh.load(input),"Rewind oracle load failed");
+   for(const auto& entry:live.tiles()){
+    const auto& expected=fresh.tile(entry.first).volume;
+    check(entry.second.volume.density==expected.density,"Local rewind field differs from full rebuild");
+    check(entry.second.volume.triangleCount()==expected.triangleCount(),"Local rewind mesh differs from full rebuild");
+   }
+   seams(live);
+  };
+  verify(before);verify(future);verify(moved);verify(before);
+  std::cout<<"PASS local destruction rewind: undo/redo, moving anchors, unchanged remote tiles, exact full-rebuild field/mesh and seams.\n";
+ }
+ {
+  MapWorld live;live.reset(source());live.blast({64,24,64},8);
+  auto before=live.rewindState();auto version=live.editVersion();
+  std::vector<MapCut> batch{{{64,0,64},24},{{64,-24,64},18}};
+  auto reference=live.blastSnapshot(batch);
+  for(auto c:batch)reference.blast(c.center,c.radius);
+  auto snapshot=live.blastSnapshot(batch);
+  auto job=std::async(std::launch::async,[world=std::move(snapshot),batch]()mutable{
+   for(auto c:batch)world.blast(c.center,c.radius);return world;
+  });
+  // Real live queries run concurrently with the independent worker.
+  Hit hit;check(live.ray({0,0,64},{1,0,0},200,hit),"Unpublished crater changed collision");
+  check(live.cutCount()==before.cuts.size(),"Worker changed live cuts");
+  auto result=job.get();check(live.commitBlasts(std::move(result),version),"Fresh batch rejected");
+  for(const auto& entry:reference.tiles()){
+   const auto& actual=live.tile(entry.first).volume;
+   check(actual.density==entry.second.volume.density,"Worker field differs from serial blasts");
+   check(actual.chunks.size()==entry.second.volume.chunks.size(),"Worker mesh differs from serial blasts");
+  }
+  seams(live);
+  Hit expectedHit;bool expectedRay=reference.ray({0,0,64},{1,0,0},400,expectedHit);
+  check(live.ray({0,0,64},{1,0,0},400,hit)==expectedRay&&(!expectedRay||std::abs(hit.distance-expectedHit.distance)<.001f),"Published crater did not update collision");
+  version=live.editVersion();auto stale=live.blastSnapshot(batch);
+  live.blast({64,70,64},8);
+  check(!live.commitBlasts(std::move(stale),version),"Worker overwrote newer gun damage");
+  version=live.editVersion();stale=live.blastSnapshot(batch);live.heights(0,0,112);
+  check(!live.commitBlasts(std::move(stale),version),"Worker overwrote a moving sector");
+  version=live.editVersion();stale=live.blastSnapshot(batch);live.rewindRestore(before);
+  check(!live.commitBlasts(std::move(stale),version),"Worker survived rewind");
+  version=live.editVersion();stale=live.blastSnapshot(batch);live.reset(source());
+  check(!live.commitBlasts(std::move(stale),version),"Old-map worker survived reset");
+  std::cout<<"PASS background blast snapshots: concurrent live queries, serial field/mesh equivalence, atomic collision, stale gun/mover/rewind/map rejection.\n";
+ }
  {MapWorld round;round.reset(source());round.blast({64,0,64},4);
   float reference=round.sample({64,3,64});
   for(int i=0;i<16;++i){float a=i*6.2831853f/16;
@@ -129,6 +187,22 @@ int main(){try{
   check(entry.second.volume.density==movingLoad.tile(entry.first).volume.density,
         "Incremental moving-sector cache differs from a fresh save rebuild");
  auto thinDoor=room(2,56,60);thinDoor.ceiling=0;thinDoor.movingCeiling=true;
+ {
+  MapWorld live;live.reset(doorSource);live.heights(2,0,0);
+  MapCut cut{{64,0,80},18,2,1,0};
+  auto version=live.editVersion();auto prepared=live.blastSnapshot({cut});
+  prepared.heights(2,0,16);prepared.blast(cut.center,cut.radius,2,1,0);
+  auto early=prepared;
+  check(!live.commitBlasts(std::move(early),version),"Future door height published before the mover reached it");
+  live.heights(2,0,16);
+  check(live.commitBlasts(std::move(prepared),version),"Correct predicted moving-door result rejected");
+  check(live.sample({64,0,96})<0&&live.sample({64,80,96})>0,"Predicted crater did not follow moving door");
+  seams(live);
+  version=live.editVersion();prepared=live.blastSnapshot({cut});prepared.heights(2,0,32);
+  live.heights(2,0,8);
+  check(!live.commitBlasts(std::move(prepared),version),"Reversed door accepted stale predicted damage");
+  std::cout<<"PASS background moving doors: predicted height, no premature publication, anchored hole, tile seams and reversal rejection.\n";
+ }
  MapSource thinSource;thinSource.reset({room(0,-128,56),room(1,60,256),thinDoor});
  MapWorld thin;thin.reset(thinSource);
  thin.blast({66,0,32},24,2,1,0);
@@ -157,6 +231,12 @@ int main(){try{
   check(entry.second.volume.density==restoredFragments.tile(entry.first).volume.density,
         "Crumble journal changed the field after loading");
  MapWorld shallow;shallow.reset(source());
+ {
+  MapWorld capped;capped.reset(source());
+  for(int n=0;n<12;++n)capped.blast({52,float(n%3)-1,40},24+n*.1f,-1,0,0,{56,0,40},{1,0,0},7,4096,1.f/3);
+  check(capped.sample({64,0,40})>0,"Overlapping crater joins crossed a protected cap");
+  check(capped.tile({1,0,0}).volume.field({64,0,40})>0,"Protected backing vanished from sampled collision");
+ }
  // Original wall at x=56: a wide 24-unit impact with 4-unit depth.
  shallow.blast({52,0,40},24,-1,0,0,{56,0,40},{1,0,0},1e9f,4096,1.f/3);
  check(shallow.ray({0,0,40},{1,0,0},100,hit)&&hit.point.x>58&&hit.point.x<63,

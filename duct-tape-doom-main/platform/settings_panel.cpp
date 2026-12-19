@@ -15,7 +15,7 @@ namespace doom3d {
 bool validPeekBinding(int code) {
     if(code<=SDL_SCANCODE_UNKNOWN||code>=SDL_SCANCODE_COUNT)return false;
     switch(code){
-    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_Q:case SDL_SCANCODE_F:
+    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_Q:case SDL_SCANCODE_F:case SDL_SCANCODE_Z:
     case SDL_SCANCODE_PAUSE:case SDL_SCANCODE_F1:case SDL_SCANCODE_F2:
     case SDL_SCANCODE_F3:case SDL_SCANCODE_F4:case SDL_SCANCODE_F5:
     case SDL_SCANCODE_F6:case SDL_SCANCODE_F7:case SDL_SCANCODE_F8:
@@ -156,8 +156,10 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("electrical_damage","Damaged machinery sputtering",&s.electricalDamage,"Broken powered panels and lights briefly sputter with sparks and local flashes. Requires Shootable lights and emissive lighting.",[](const Settings &d){return d.environmentEffects&&d.shootableLights&&d.emissive;})}}}},
         {"Effects",{
             {"Destruction and doors",{
+                check("secret_dissolve","Dissolving secret walls (experimental)",&s.secretDissolve,"Off by default. Conservatively recognises concealed unkeyed manual doors directly beside a secret sector, or through a tiny connector. The full wall fractures around its centre into textured pieces that tumble outward and vanish. Original door timing, collision, saves and rewind remain unchanged. Custom maps may be misidentified. Enabling requires confirmation."),
                 check("sliding_doors","Split sliding doors (experimental)",&s.slidingDoors,"Off by default. Supported rectangular doors split at the centre and slide into both sides. Walking and shooting use the widening gap. Unusual doors retain vertical motion. Local accelerated solid maps only; sliding panels cannot be excavated in this trial.",[](const Settings &d){return d.accelerated!=0;}),
                 check("breakable_walls","Breakable surfaces (experimental)",&s.breakableWalls,solidMapText("Rocket and barrel blasts excavate shared wall, floor and ceiling geometry. Off prevents new damage; existing passages remain until restarting the level. New solid-map saves retain damage.","Rocket impacts excavate walls, floors and ceilings. Wall depth stops before the next map boundary. Off restores original surfaces and collision; existing damage returns when enabled.")),
+                check("destruction2","Destruction 2.0 (experimental)",&s.destruction2,"Off by default. Material-specific crater interiors and resistance, cumulative door fatigue, frame support checks, larger unsupported fragments and bounded physical chunks that bounce against the map. Thin backing only breaks when the matching wall/door breach option permits it. Chunk bodies are cosmetic and do not block actors. Local accelerated solid maps only; saves and rewind retain fragment motion. Requires Breakable surfaces. Emergency Reset switches this off.",[](const Settings &d){return d.breakableWalls&&d.accelerated;}),
                 choice("wall_damage","Wall damage",&s.wallDamage,{"100%","150%","200%","250%","300%","350%","400%","450%","500%"},{100,150,200,250,300,350,400,450,500},solidMapText("Strength of new excavation: 100% is normal; 500% digs up to five times deeper per impact. Does not change damage to actors.","Excavation strength per hit against walls and doors. 100% is normal; 500% adds five times as much damage per hit, so breaches take fewer shots. Applies to new damage only. Monster damage and floor/ceiling craters are unchanged."),[](const Settings &d){return d.breakableWalls!=0;}),
                 check("through_walls","Through-wall breaches (experimental)",&s.throughWalls,solidMapText("Allows new impacts to open passages through walls. Off limits future cuts to retain backing before the next room; existing breaches remain. Can bypass level progression.","Repeated rocket hits can breach walls up to 256 map units thick into another room. Requires Breakable surfaces. Outside-map walls stay sealed. Off restores the backing; damage is retained.")),
                 check("player_surface_damage","Player weapon surface damage",&s.playerSurfaceDamage,solidMapText("Player bullets and non-rocket projectiles make small chips in solid surfaces. Requires Breakable surfaces. Rockets remain controlled by Breakable surfaces. Actor damage is unchanged.","Bullets and shotgun pellets gradually chip surfaces; plasma makes shallow craters and a direct BFG projectile hit digs harder than a rocket. Requires Breakable surfaces. Rockets retain their existing damage. Actor damage is unchanged."),[](const Settings &d){return d.breakableWalls!=0;}),
@@ -166,8 +168,8 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("door_blowout","Third-rocket door blowout",&s.doorBlowout,"Optional extra behaviour: three direct player rocket hits blow out a supported door permanently. Textured panels fly out, leaving torn frame edges. Off preserves normal destruction. Standard manual, key and switch doors are supported, including small and exit-marked doors. Unknown scripted actions are excluded. Existing blowouts remain when disabled.",[](const Settings &d){return d.breakableWalls!=0;}),
                 check("key_door_shield","Key-locked door shields",&s.keyDoorShield,"Protect key-locked doors and their surrounding 128-unit frame area from destruction with a red glass shield. Existing damage is not repaired.",[](const Settings &d){return d.breakableWalls!=0;}),
                 check("switch_door_shield","Switch-operated door shields",&s.switchDoorShield,"Protect switch and trigger doors and their surrounding 128-unit frame area from destruction with a red glass shield. Locked switch doors use the key shield setting.",[](const Settings &d){return d.breakableWalls!=0;}),
-                check("breach_doors","Breachable doors (can break maps)",&s.breachDoors,"WARNING: Allows blasting through doors, including locked doors. Can bypass keys, switches and progression and break map scripts. Off by default. Requires Breakable surfaces. Holes move with the door. Independent of Through-wall breaches.",[](const Settings &d){return d.breakableWalls!=0;}),
-                check("door_sparks","Opening door sparks",&s.doorSparks,"Small sparks along the side tracks while a nearby door opens. Cosmetic only.",[](const Settings &d){return d.breakableWalls!=0;})}},
+                check("breach_doors","Breachable doors (can break maps)",&s.breachDoors,"WARNING: Allows carving and blasting through doors, including locked doors. Can bypass progression and break map scripts. Off prevents new door craters as well as breaches. Existing damage is retained. Requires Breakable surfaces. Holes move with the door. Independent of Through-wall breaches and Third-rocket door blowout.",[](const Settings &d){return d.breakableWalls!=0;}),
+                check("door_sparks","Opening door sparks",&s.doorSparks,"Small sparks along the side tracks while a nearby door opens. On by default; cosmetic and independent of destruction.")}},
             {"Collapse gameplay",{
                 check("chain_collapses","Local chain collapses",&s.chainCollapses,"Unsupported fragments near new damage fall away. Falling fragments can chip another surface below. Limited to two generations; saved geometry and collision stay together. Requires Breakable surfaces and solid-map mode.",[](const Settings &d){return d.breakableWalls!=0;}),
                 check("hanging_fragments","Delay before fragments fall",&s.hangingFragments,"Unsupported geometry briefly hangs before collapsing. Off makes it fall immediately. Requires Local chain collapses.",[](const Settings &d){return d.breakableWalls&&d.chainCollapses;}),
@@ -257,6 +259,8 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "slide as you move, reflecting the sky from outside. The first shot, projectile or blast through it shatters "
                     "it into large, reflective shards that tumble and bounce; shots and sight pass exactly as in vanilla.",hasGlass),
                 check("progressive_glass","Progressive glass damage",&s.progressiveGlass,"Bullets chip and crack glass before it fractures. Off breaks it immediately."),
+                check("teleporter_previews","Teleporter destination previews",&s.teleporterPreviews,
+                    "A shimmering window above a nearby player teleporter shows its actual destination and arrival direction. Only the nearest visible portal within 320 map units renders, at 15 updates per second. Visual only; teleport movement is unchanged."),
                 check("glass_reflections","Glass reflections",&s.glassReflections,
                     "Experimental: the window filling most of the view mirrors the room in front of it, monsters and shots "
                     "included, drawn a second time like the liquid reflections and at their resolution. Costs about as much as they do.",
@@ -559,7 +563,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
     if(!combat.sections.empty())tabs.insert(tabs.begin()+3,std::move(combat));
     auto key=[&](const char *name,const char *title,int *value){
         Option option{};option.kind=OptionKind::Key;option.key=name;option.title=title;option.flag=value;
-        option.tip="Press Enter, then a key. Escape cancels; Delete clears. Choose an unused key. Q, F and function keys are reserved. Hold to peek; release to return to center.";
+          option.tip="Press Enter, then a key. Escape cancels; Delete clears. Defaults: X left, C right. Q, F, Z (rewind) and function keys are reserved. Hold to peek; release to return to center.";
         option.enabled=[](const Settings &d){return d.accelerated&&d.cornerPeek;};return option;
     };
     tabs.push_back({"Controls",{
@@ -601,12 +605,15 @@ void readOption(Settings &s,const char *key,double value) {
     eachOption(s,[&](Option &option) {
         if(strcmp(option.key,key))return;
         if(option.kind==OptionKind::Check)*option.flag=value!=0;
-        else if(option.kind==OptionKind::Key){if(value==0||(value==std::floor(value)&&value>0&&value<SDL_SCANCODE_COUNT&&validPeekBinding((int)value)))*option.flag=(int)value;}
+        else if(option.kind==OptionKind::Key){if(value==0||(value==std::floor(value)&&value>0&&value<SDL_SCANCODE_COUNT&&(value==SDL_SCANCODE_Z||validPeekBinding((int)value))))*option.flag=(int)value;}
         else if(option.kind==OptionKind::Choice) {for(int v:option.values)if(v==value)*option.flag=v;}
         else *option.number=option.snap(value);
     });
 }
 void finishReading(Settings &s) {
+    // Migrate old Z/C peeking without stealing the rewind key or the other lean.
+    if(s.peekLeft==SDL_SCANCODE_Z)s.peekLeft=s.peekRight==SDL_SCANCODE_X?SDL_SCANCODE_V:SDL_SCANCODE_X;
+    if(s.peekRight==SDL_SCANCODE_Z)s.peekRight=s.peekLeft==SDL_SCANCODE_C?SDL_SCANCODE_V:SDL_SCANCODE_C;
     if(readOld[0]&&!readNew[0])s.deaths=!oldDeath[0]?0:oldDeath[2]?(oldDeath[3]?4:3):oldDeath[1]?2:1;
     if(readOld[1]&&!readNew[1])s.hitReactions=oldHit[0]||oldHit[1];
     if(readOld[2]&&!readNew[2])s.bloodLevel=!oldBlood[0]?0:oldBlood[1]||oldBlood[2]?2:1;

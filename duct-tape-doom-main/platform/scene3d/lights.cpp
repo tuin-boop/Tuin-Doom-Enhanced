@@ -1,6 +1,7 @@
 /* Dynamic lights collected each frame: muzzle flashes, projectiles,
    decorations, barrels and door spill, packed for the GPU. */
 #include "internal.h"
+#include "teleporter_preview.h"
 #include "video_wall.h"
 #include "frame_workers.h"
 extern "C" {
@@ -538,7 +539,7 @@ void selectFogLights(const Uniforms &camera) {
 void assignLightMasks() {
     struct Job {Vertex *vertices;size_t count;VertexSection* section;uint64_t stamp=0;};
     static std::vector<Job> jobs;jobs.clear();size_t triangles=0;
-    for(auto *group:{&batches,&mirrorBatches})for(auto &batch:*group) {
+    for(auto *group:{&batches,&mirrorBatches,&teleporterPreview.sprites})for(auto &batch:*group) {
         auto &vertices=batch.second;
         auto add=[&](size_t first,size_t end,VertexSection* section){
             for(size_t n=first;n+2<end;n+=768){size_t count=std::min(size_t(768),(end-n)/3*3);jobs.push_back({vertices.data()+n,count,section});triangles+=count/3;}

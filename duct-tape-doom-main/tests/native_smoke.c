@@ -1622,6 +1622,30 @@ void I_TestFrame(void)
 {
     int test_tic=gametic-test_start;
 #ifdef DOOM_RENDER3D
+    if(getenv("DOOM_TEST_SCROLL_DAMAGE")){
+        static int start=-1,phase=0;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(start<0){
+            start=gametic;float x=players[0].mo->x/(float)FRACUNIT,y=players[0].mo->y/(float)FRACUNIT;
+            printf("Saved wall view E%dM%d at %.1f %.1f angle %u\n",gameepisode,gamemap,x,y,players[0].mo->angle);
+            for(int i=0;i<numlines;++i){line_t *l=&lines[i];float ax=l->v1->x/(float)FRACUNIT,ay=l->v1->y/(float)FRACUNIT,dx=l->dx/(float)FRACUNIT,dy=l->dy/(float)FRACUNIT;
+                float len=dx*dx+dy*dy;if(len<1)continue;float t=fmaxf(0,fminf(1,((x-ax)*dx+(y-ay)*dy)/len));
+                if(hypotf(x-ax-t*dx,y-ay-t*dy)>180)continue;
+                for(int s=0;s<2;++s)if(l->sidenum[s]>=0){side_t *a=&sides[l->sidenum[s]];char top[9]={0},mid[9]={0},bottom[9]={0};
+                    R_TextureName(a->toptexture,top);R_TextureName(a->midtexture,mid);R_TextureName(a->bottomtexture,bottom);
+                    printf("Nearby line %d special %d side %d textures %s/%s/%s sector %d offset %.2f %.2f\n",i,l->special,s,top,mid,bottom,(int)(a->sector-sectors),a->textureoffset/(float)FRACUNIT,a->rowoffset/(float)FRACUNIT);}
+            }
+        }
+        if(phase==0&&gametic-start>=6){extern void I_TestScrollingDamage(int);I_TestScrollingDamage(0);phase=1;}
+        if(phase==1&&gametic-start>=24){extern void I_TestScrollingDamage(int);I_TestScrollingDamage(1);phase=2;I_Render3DScreenshotTo("scrolling-wall.png");return;}
+        if(phase==2)I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_CONSOLE")){
+        static int frame=0;if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frame==1){extern int I_TestConsoleControls(void);if(!I_TestConsoleControls())I_Error("Console controls regression");puts("PASS SDL console toggle, text, Tab commands, history, cheats, guards, clear, close and pause restoration");I_Render3DConsoleToggle();I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}
+        if(frame==4)I_Render3DScreenshotTo("console.png");
+        if(frame==6){I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);I_Quit();}return;
+    }
     if(getenv("DOOM_TEST_SPIDER_GUARDIANS")){test_spider_guardians();return;}
     if(getenv("DOOM_TEST_BOSS_PHASE")){test_boss_phase();return;}
     if(getenv("DOOM_TEST_BOSS_HEALTH")){
@@ -1726,6 +1750,222 @@ void I_TestFrame(void)
         }
         I_Quit();return;
     }
+    if(getenv("DOOM_TEST_BOOMSTICK")){
+        static int phase,start,ammo;player_t *p=&players[consoleplayer];
+        if(gamestate!=GS_LEVEL||!p->mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(!phase){
+            const char *code="johnromeroboomstick";event_t e={ev_keydown,0,0,0};
+            p->weaponowned[wp_supershotgun]=false;
+            int armor=p->armorpoints;boolean cards[NUMCARDS];memcpy(cards,p->cards,sizeof(cards));
+            for(int guard=0;guard<4;++guard){
+                extern int arcade_active;
+                if(guard==0)netgame=true;else if(guard==1)demoplayback=true;else if(guard==2)demorecording=true;else arcade_active=1;
+                for(const char *s=code;*s;++s){e.data1=*s;ST_Responder(&e);}
+                netgame=demoplayback=demorecording=false;
+                arcade_active=0;
+                if(p->weaponowned[wp_supershotgun])I_Error("Boomstick bypassed a replay/network guard");
+            }
+            // Exercise the real SDL path: C is also the right-lean binding.
+            {extern void I_TestGuideKeyInput(int,int,int);extern void D_ProcessEvents(void);
+             for(const char *s=code;*s;++s){int scan=SDL_GetScancodeFromKey((SDL_Keycode)*s,NULL);
+                I_TestGuideKeyInput(scan,1,0);I_TestGuideKeyInput(scan,0,0);D_ProcessEvents();}}
+            if(getenv("DOOM_TEST_BOOMSTICK_MISSING")){
+                if(p->weaponowned[wp_supershotgun]||P_SuperShotgunAvailable())I_Error("SSG enabled without resources");
+                puts("PASS missing SSG resources fail safely");I_Quit();return;
+            }
+            if(!P_SuperShotgunAvailable()||!p->weaponowned[wp_supershotgun]||p->pendingweapon!=wp_supershotgun||p->ammo[am_shell]<20)I_Error("Boomstick cheat did not grant and equip SSG");
+            if(armor!=p->armorpoints||memcmp(cards,p->cards,sizeof(cards)))I_Error("Boomstick changed armor or keys");
+            if(!sprites[SPR_POSS].numframes||!sprites[SPR_PUNG].numframes)I_Error("SSG import removed original sprites");
+            if(gamemode!=commercial&&W_CheckNumForName("MAP01")>=0)I_Error("SSG imported Doom II maps");
+            p->cheats|=CF_GODMODE;phase=1;start=gametic;return;
+        }
+        if(phase==1&&gametic-start>45){
+            if(p->readyweapon!=wp_supershotgun)I_Error("SSG did not finish equipping");
+            ammo=p->ammo[am_shell];key(ev_keydown,KEY_RCTRL);phase=2;start=gametic;return;
+        }
+        if(phase==2&&gametic-start>5){key(ev_keyup,KEY_RCTRL);phase=3;start=gametic;return;}
+        if(phase==3&&gametic-start>70){
+            if(p->ammo[am_shell]!=ammo-2)I_Error("SSG did not fire exactly two shells");
+            p->readyweapon=wp_pistol;p->pendingweapon=wp_nochange;P_SetupPsprites(p);
+            p->cmd.buttons=BT_CHANGE|(wp_shotgun<<BT_WEAPONSHIFT);P_PlayerThink(p);p->cmd.buttons=0;
+            if(p->pendingweapon!=wp_supershotgun)I_Error("Shotgun key did not select owned SSG");
+            p->pendingweapon=wp_supershotgun;
+            G_SaveGame(4,"Boomstick test");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+            G_LoadGame("doomsav4.dsg");G_DoLoadGame();phase=4;start=gametic;return;
+        }
+        if(phase==4&&gametic-start>45){
+            if(!p->weaponowned[wp_supershotgun]||p->ammo[am_shell]!=ammo-2)I_Error("SSG save/load lost ownership or ammo");
+            if(p->readyweapon!=wp_supershotgun)I_Error("Saved SSG did not equip");
+            puts("PASS typed boomstick cheat, guards, original sprites/maps, equip, firing/reload, weapon selection and save/load");
+            I_Render3DScreenshotTo("doom1-boomstick.png");phase=5;return;
+        }
+        if(phase==5)I_Quit();return;
+    }
+    // Keep an identical saved camera and geometry for paired 1.0/2.0
+    // material captures; -rendercheck owns the screenshot and exit.
+    if(getenv("DOOM_TEST_SAVED_DOOR_LAG")){
+        static int start=-1,use=0,capture=0;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(start<0){start=gametic;players[0].cheats|=CF_GODMODE;
+            printf("DOORLAG start %.1f %.1f %.1f angle %u\n",players[0].mo->x/(float)FRACUNIT,players[0].mo->y/(float)FRACUNIT,players[0].mo->z/(float)FRACUNIT,players[0].mo->angle);}
+        int elapsed=gametic-start;
+        const int times[]={30,120,240};
+        if(use<3&&elapsed>=times[use]){printf("DOORLAG use %d tic %d\n",use,gametic);P_UseLines(&players[0]);++use;}
+        if(getenv("DOOM_TEST_SAVED_DOOR_CAPTURE")&&capture==0&&elapsed>=15){I_Render3DScreenshotTo("door-before.png");++capture;}
+        int duration=getenv("DOOM_TEST_SAVED_DOOR_TICS")?atoi(getenv("DOOM_TEST_SAVED_DOOR_TICS")):360;
+        if(elapsed>=duration){puts("PASS saved door lag playback");I_Quit();}
+        return;
+    }
+    if(getenv("DOOM_TEST_REWIND_SAVED_LAG")){
+        static int start=-1,phase,lastRewind=-1;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(start<0){start=gametic;p_rewind=1;P_RewindClear();players[0].cheats|=CF_GODMODE;}
+        int elapsed=gametic-start;
+        if(!phase){
+            if(!getenv("DOOM_TEST_REWIND_SAVED_NO_FIRE")&&(elapsed==30||elapsed==65||elapsed==100||elapsed==135))P_SpawnPlayerMissile(players[0].mo,MT_ROCKET);
+            if(elapsed>=180){phase=1;P_RewindKey(1);puts("REWIND saved fixture: begin holding Z");}
+        }else if(phase==1){
+            // Hidden windows release physical keys. Drive the simulation
+            // key here as the existing live rewind fixture does; two undo
+            // steps offset any forward tick before this callback.
+            if(lastRewind!=gametic){lastRewind=gametic;P_RewindKey(1);P_RewindTicker();P_RewindTicker();}
+            if(elapsed>=300){P_RewindKey(0);phase=2;puts("REWIND saved fixture: released Z");}
+        }
+        else if(phase==2&&elapsed>=335){puts("PASS saved rewind lag playback");I_Quit();}
+        return;
+    }
+    if(getenv("DOOM_TEST_CRATER_COLOUR")){
+        static int placed;
+        if(!placed&&getenv("DOOM_TEST_CRATER_COLOUR_NEW")&&gamestate==GS_LEVEL&&players[0].mo){
+            extern int p_destruction2;extern boolean P_TeleportMove(mobj_t*,fixed_t,fixed_t);
+            mobj_t* m=players[0].mo;float x=m->x/(float)FRACUNIT,y=m->y/(float)FRACUNIT,z=m->z/(float)FRACUNIT+40;
+            float hit[6],best[6],distance=1;int owner=0;
+            const float dirs[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+            for(int d=0;d<4;++d){float f=SV_Trace(x,y,z,dirs[d][0]*2048,dirs[d][1]*2048,0,hit,&owner);
+                if(f<1){extern int D2_Surface(float,float,float,float,float,float,int*);int texture=-1;char name[9]={};
+                    D2_Surface(hit[0],hit[1],hit[2],hit[3],hit[4],hit[5],&texture);if(texture>0)R_TextureName(texture,name);
+                    // A brown wall exposes hue loss that a grey fixture hides.
+                    if(strstr(name,"STAR")||strstr(name,"BROWN"))f*=.01f;
+                }
+                if(f<distance){distance=f;memcpy(best,hit,sizeof(best));}}
+            if(distance>=1)I_Error("No colour fixture wall");
+            // Same physical crater in both renders; only the material varies.
+            extern int p_keydoorshield,p_switchdoorshield;
+            int variant=p_destruction2,keyShield=p_keydoorshield,switchShield=p_switchdoorshield;
+            int before=SV_SaveSize();p_keydoorshield=p_switchdoorshield=0;
+            p_destruction2=0;SV_Impact(best,0,24);p_destruction2=variant;
+            p_keydoorshield=keyShield;p_switchdoorshield=switchShield;
+            if(SV_SaveSize()<=before)I_Error("Colour fixture did not create its crater at %.1f %.1f %.1f",best[0],best[1],best[2]);
+            P_TeleportMove(m,(fixed_t)((best[0]+best[3]*72)*FRACUNIT),(fixed_t)((best[1]+best[4]*72)*FRACUNIT));
+            m->z=m->floorz;m->angle=R_PointToAngle2(m->x,m->y,(fixed_t)(best[0]*FRACUNIT),(fixed_t)(best[1]*FRACUNIT));
+            players[0].viewz=m->z+players[0].viewheight;placed=1;
+        }
+        return;
+    }
+    if(getenv("DOOM_TEST_THIRD_ROCKET")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        sector_t* sector=&sectors[26];line_t* face=NULL;
+        for(int n=0;n<sector->linecount;++n){line_t* l=sector->lines[n];if(l->backsector==sector&&l->special==1){face=l;break;}}
+        if(!face)I_Error("Missing third-rocket fixture");
+        {extern void I_TestIndependentDoorSparks(int);I_TestIndependentDoorSparks(26);}
+        float dx=face->dx/(float)FRACUNIT,dy=face->dy/(float)FRACUNIT,len=hypotf(dx,dy);
+        mobj_t rocket={0};rocket.type=MT_ROCKET;rocket.target=players[0].mo;
+        rocket.x=(fixed_t)(((double)face->v1->x+face->v2->x)*.5+dy/len*64*FRACUNIT);
+        rocket.y=(fixed_t)(((double)face->v1->y+face->v2->y)*.5-dx/len*64*FRACUNIT);
+        rocket.z=sector->floorheight+48*FRACUNIT;rocket.height=8*FRACUNIT;
+        {extern void I_TestDoorDestructionOptions(int,int);
+         I_TestDoorDestructionOptions(0,0);
+         for(int shot=0;shot<3;++shot)P_RocketDoorImpact(&rocket,face);
+         if(sector->rocketdoorhits||P_D2BreakDoor(26)||sector->specialdata)I_Error("2.0 ignores disabled door options at 500 percent wall damage");
+         int pristine=SV_SaveSize();
+         {float hit[6];int owner;float f=SV_Trace(rocket.x/(float)FRACUNIT,rocket.y/(float)FRACUNIT,rocket.z/(float)FRACUNIT,-dy/len*128,dx/len*128,0,hit,&owner);
+          printf("Door option baseline ray %.3f sector ceiling %d\n",f,sector->ceilingheight/FRACUNIT);if(f>=.99f)I_Error("Door option fixture starts with an open ray");SV_Impact(hit,owner,2);}
+         for(int shot=0;shot<3;++shot){
+             extern void SV_FinishDestruction(void);
+             mobj_t* missile=P_SpawnMobj(rocket.x,rocket.y,rocket.z,MT_ROCKET);missile->target=players[0].mo;
+             missile->momx=(fixed_t)(-dy/len*128*FRACUNIT);missile->momy=(fixed_t)(dx/len*128*FRACUNIT);
+             SV_Missile(missile);SV_FinishDestruction();
+             for(int tick=0;tick<8;++tick){++leveltime;SV_Tick();}
+             {float hit[6];int owner;float f=SV_Trace(rocket.x/(float)FRACUNIT,rocket.y/(float)FRACUNIT,rocket.z/(float)FRACUNIT,-dy/len*128,dx/len*128,0,hit,&owner);printf("Door option shot %d ray %.3f ceiling %d\n",shot+1,f,sector->ceilingheight/FRACUNIT);}
+         }
+         if(sector->rocketdoorhits||sector->specialdata)I_Error("2.0 rocket craters bypass disabled door options");
+         if(SV_SaveSize()!=pristine)I_Error("Door accumulated partial crater damage with Breachable doors off");
+         {float hit[6];int owner;
+          if(SV_Trace(rocket.x/(float)FRACUNIT,rocket.y/(float)FRACUNIT,rocket.z/(float)FRACUNIT,-dy/len*128,dx/len*128,0,hit,&owner)>=.99f)I_Error("Door breached with Breachable doors disabled");}
+         puts("PASS 2.0 disabled door options: three actual rockets, 500 percent wall damage, wall breaches on, panel intact and passage blocked");
+         I_TestDoorDestructionOptions(0,1);
+         if(p_destructibledoors)I_Error("Door breaches enabled third-rocket blowout");
+         I_TestDoorDestructionOptions(1,0);
+        }
+        for(int shot=1;shot<=3;++shot){P_RocketDoorImpact(&rocket,face);
+            if(sector->rocketdoorhits!=shot)I_Error("2.0 third-rocket count: shot %d, hits %d",shot,sector->rocketdoorhits);
+            if(shot<3&&sector->specialdata)I_Error("Strong metal fixture broke before its third rocket");
+        }
+        if(!sector->specialdata)I_Error("Third rocket failed to blow out door");
+        T_VerticalDoor((vldoor_t*)sector->specialdata);SV_SectorChanged(sector);
+        if(sector->ceilingheight-sector->floorheight<56*FRACUNIT)I_Error("Third rocket left blocked passage");
+        unsigned char* data=malloc(numsectors+8);int size=P_SaveDoorDamage(data);sector->rocketdoorhits=0;P_LoadDoorDamage(data,size);free(data);
+        if(sector->rocketdoorhits!=3)I_Error("Third-rocket blowout lost on reload");
+        puts("PASS 2.0 third-rocket blowout: disabled guard, first/second hits, guaranteed third hit, cleared passage, save/load");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_BACKGROUND_BLASTS")){
+        extern int I_TestBackgroundBlasts(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestBackgroundBlasts();if(!result)return;if(result<0)I_Error("Background destruction integration failed");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_DESTRUCTION2")){
+        extern int I_TestDestruction2(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestDestruction2();if(!result)return;if(result<0)I_Error("Destruction 2.0 integration failed");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_MOVING_DOOR")){
+        extern int I_TestMovingDoorDamage(void);
+        static int stage,start;static line_t *trigger;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        {extern void I_TestDoorBreachOption(int);I_TestDoorBreachOption(1);}
+        const side_door_t *door=SD_Description(26);if(!door)I_Error("Missing moving door 26");
+        if(!stage){
+            if(getenv("DOOM_TEST_DOOR_BREACH")){
+                extern int p_breachdoors;if(!p_breachdoors)I_Error("Door breach fixture option disabled");
+                sectors[26].ceilingheight=sectors[26].floorheight;SV_SectorChanged(&sectors[26]);
+                float nx=-door->uy,ny=door->ux,span=door->halfDepth+48,hit[6];int owner;
+                float z=sectors[26].floorheight/(float)FRACUNIT+36;
+                float x=door->x-nx*span,y=door->y-ny*span;
+                int found=0;
+                for(int u=-24;u<=24&&!found;u+=8)for(int h=20;h<=60;h+=8){
+                    x=door->x-nx*span+door->ux*u;y=door->y-ny*span+door->uy*u;z=sectors[26].floorheight/(float)FRACUNIT+h;
+                    if(SV_Trace(x,y,z,nx*span*2,ny*span*2,0,hit,&owner)<.99f){found=1;break;}
+                }
+                if(!found)I_Error("Rocket fixture has no solid door area");
+                players[0].cheats|=CF_GODMODE;
+                for(int shot=0;shot<8&&SV_Trace(x,y,z,nx*span*2,ny*span*2,0,hit,&owner)<.99f;++shot){
+                    mobj_t *rocket=P_SpawnMobj((fixed_t)(x*FRACUNIT),(fixed_t)(y*FRACUNIT),(fixed_t)(z*FRACUNIT),MT_ROCKET);
+                    rocket->target=players[0].mo;rocket->momx=(fixed_t)(nx*span*2*FRACUNIT);rocket->momy=(fixed_t)(ny*span*2*FRACUNIT);SV_Missile(rocket);
+                    {extern void SV_FinishDestruction(void);SV_FinishDestruction();}
+                }
+                {extern void SV_FinishDestruction(void);SV_FinishDestruction();}
+                if(SV_Trace(x,y,z,nx*span*2,ny*span*2,0,hit,&owner)<.99f)I_Error("Rocket did not penetrate the door backing");
+                puts("PASS door rocket breach: enabled option, saved backing penetrated, open physical hitscan path");
+            }
+            if(!getenv("DOOM_TEST_MOVING_DOOR_SAVED")){
+                const line_t *l=&lines[door->face[0]];int side=door->side[0];
+                float ax=(side?l->v2:l->v1)->x/(float)FRACUNIT,ay=(side?l->v2:l->v1)->y/(float)FRACUNIT;
+                float bx=(side?l->v1:l->v2)->x/(float)FRACUNIT,by=(side?l->v1:l->v2)->y/(float)FRACUNIT;
+                float len=hypotf(bx-ax,by-ay),nx=(by-ay)/len,ny=-(bx-ax)/len,hit[6];int owner;
+                float x=(ax+bx)*.5f,y=(ay+by)*.5f,z=sectors[26].floorheight/(float)FRACUNIT+40;
+                if(SV_Trace(x+nx*24,y+ny*24,z,-nx*48,-ny*48,0,hit,&owner)>=1)I_Error("Moving door test shot missed");
+                SV_Impact(hit,owner,4);
+            }
+            {extern void SV_FinishDestruction(void);SV_FinishDestruction();}
+            int result=I_TestMovingDoorDamage();if(!result)return;if(result<0)I_Error("Moving door interpolation failed");
+            for(int n=0;n<sectors[26].linecount;++n){line_t *l=sectors[26].lines[n];if(l->backsector==&sectors[26]&&l->special==1){trigger=l;break;}}
+            if(!trigger)I_Error("Moving door trigger missing");
+            EV_VerticalDoor(trigger,players[0].mo);stage=1;start=gametic;return;
+        }
+        int captureAfter=getenv("DOOM_TEST_MOVING_DOOR_CAPTURE_TIC")?atoi(getenv("DOOM_TEST_MOVING_DOOR_CAPTURE_TIC")):12;
+        if(stage==1&&gametic-start>=captureAfter){I_Render3DScreenshotTo("moving-door.png");stage=2;start=gametic;return;}
+        if(stage==2&&gametic-start>=4)I_Quit();return;
+    }
     if(getenv("DOOM_TEST_SLIDING_DOORS")){
         extern void I_TestSlidingDoors(int);
         static int phase=0,start=0,index=-1,frames=0;static const side_door_t *door;static line_t *trigger;
@@ -1828,6 +2068,55 @@ void I_TestFrame(void)
         if(++frames==4){extern int I_TestRomeroNotes(void);if(!I_TestRomeroNotes())I_Error("Romero commentary integration regression");puts("PASS Romero integration: 27 original maps, replacement map rejection, persistent deduplication, portrait/typewriter rendering and toggle");I_Render3DScreenshotTo("romero-notes.png");}
         if(frames>8)I_Quit();return;
     }
+    if(getenv("DOOM_TEST_SECRET_GROUNDING")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        player_t *p=&players[0];mobj_t *m=p->mo;int sector=-1;
+        for(int i=0;i<numsectors;++i)if(sectors[i].special==9&&SD_Description(i)){sector=i;break;}
+        if(sector<0)I_Error("Secret grounding: no secret door fixture");
+        sector_t *s=&sectors[sector];const side_door_t *door=SD_Description(sector);
+        s->ceilingheight=(fixed_t)(door->openHeight*FRACUNIT);SV_SectorChanged(s);
+        P_UnsetThingPosition(m);m->x=(fixed_t)(door->x*FRACUNIT);m->y=(fixed_t)(door->y*FRACUNIT);m->z=s->floorheight;P_SetThingPosition(m);
+        if(m->subsector->sector!=s)I_Error("Secret grounding: player outside secret");
+        m->floorz=s->floorheight;m->ceilingz=s->ceilingheight;
+        fixed_t floor=m->floorz,ceiling=m->ceilingz;int supported=SV_Position(m,m->x,m->y,&floor,&ceiling);
+        if(supported==0)I_Error("Secret grounding: player does not fit open door");
+        if(supported==1){m->floorz=floor;m->ceilingz=ceiling;m->z=floor;}
+        int before=p->secretcount;
+        printf("Secret grounding: sector %d, floor delta %.6f, collision %d\n",sector,(m->z-s->floorheight)/(double)FRACUNIT,supported);
+        P_PlayerInSpecialSector(p);
+        if(p->secretcount!=before+1||s->special)I_Error("Grounded secret not credited at actual collision support");
+        if(s->special)P_PlayerInSpecialSector(p);if(p->secretcount!=before+1)I_Error("Secret counted twice");
+        s->special=9;m->floorz=s->floorheight+FRACUNIT/100;m->z=m->floorz+FRACUNIT;
+        P_PlayerInSpecialSector(p);if(s->special!=9||p->secretcount!=before+1)I_Error("Airborne player awarded secret");
+        m->z=m->floorz;P_PlayerInSpecialSector(p);
+        if(s->special||p->secretcount!=before+2)I_Error("Grounded sub-unit support lost secret");
+        s->special=9;m->floorz=m->z=s->floorheight+8*FRACUNIT;
+        P_PlayerInSpecialSector(p);if(s->special!=9)I_Error("Secret awarded from raised ledge");
+        m->floorz=m->z=s->floorheight;P_PlayerInSpecialSector(p);
+        if(s->special||p->secretcount!=before+3)I_Error("Exact classic secret floor changed");
+        puts("PASS secret grounding: actual collision support, sub-unit tolerance, single award, airborne/ledge exclusions and classic floor");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_SECRET_SAVED")){
+        extern int I_TestSecretSaved(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        static int capture;
+        if(capture){if(gametic>=capture+4)I_Quit();return;}
+        int result=I_TestSecretSaved();if(!result)return;
+        if(result<0)I_Error("Saved secret door integration failed");
+        I_Render3DScreenshotTo("saved-secret.png");capture=gametic;return;
+    }
+    if(getenv("DOOM_TEST_SECRET_DISSOLVE")){
+        extern int I_TestSecretDissolve(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestSecretDissolve();if(!result)return;
+        if(result<0)I_Error("Secret dissolve integration failed");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_TELEPORT_PREVIEW")){
+        extern int I_TestTeleporterPreview(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestTeleporterPreview();if(!result)return;
+        if(result<0)I_Error("Teleporter preview integration failed");I_Quit();return;
+    }
     if(getenv("DOOM_TEST_GUIDE_HOTKEY")){
         extern void I_TestGuideKeyInput(int,int,int);extern int r_photoactive;extern int I_PhotoKey(int);
         if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;
@@ -1857,13 +2146,20 @@ void I_TestFrame(void)
             if(I_Render3DSettingsOpen())I_Error("F1 from F4 modal %d toggled the wrong panel",modal);
             I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);
         }
+        extern void I_TestGuidePhysicalInput(int);
+        I_TestGuidePhysicalInput(1);if(!I_Render3DSettingsOpen())I_Error("Physical F1 fallback did not open guide");
+        I_TestGuidePhysicalInput(1);if(!I_Render3DSettingsOpen())I_Error("Physical F1 hold toggled guide twice");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,1,0);if(!I_Render3DSettingsOpen())I_Error("Delayed SDL F1 duplicated physical press");
+        I_TestGuideKeyInput(SDL_SCANCODE_F1,0,0);I_TestGuidePhysicalInput(0);
+        I_TestGuidePhysicalInput(1);if(I_Render3DSettingsOpen()||paused!=wasPaused)I_Error("Physical F1 fallback did not close safely");
+        I_TestGuidePhysicalInput(0);
         puts("PASS SDL guide hotkey: real keyboard routing, repeat/release, pause, PDA/photo and F4 transition");I_Quit();return;
     }
     if(getenv("DOOM_TEST_STARTUP_GUIDE")){
         static int frames;
         if(gamestate!=GS_LEVEL&&gamestate!=GS_DEMOSCREEN)return;
         if(gamestate==GS_LEVEL&&(!players[0].mo||(R_RewindReady&&!R_RewindReady())))return;
-        if(++frames==1){const char *preview=getenv("DOOM_CAPTURE_GUIDE");if(preview){extern void I_TestStartupGuidePreview(int);I_TestStartupGuidePreview(atoi(preview));}
+        if(++frames==1){const char *preview=getenv("DOOM_CAPTURE_GUIDE");if(preview){extern void I_TestStartupGuidePreview(int);I_TestStartupGuidePreview(atoi(preview));I_Render3DScreenshotTo("startup-guide.png");}
           if(!M_CheckParm("-rendercheck"))I_Render3DScreenshotTo("startup-guide.png");}
         if(frames==4){extern int I_TestStartupGuide(void);if(!I_TestStartupGuide())I_Error("Startup guide controls or persistence regression");puts("PASS startup guide: Lucida Console, every chapter fits, complete settings catalogue, live switches/choices/sliders, disabled controls, key binding, experimental confirmation, descriptions, mouse/keyboard, saved preferences, startup and F4 tools");I_Quit();}return;
     }
@@ -2417,8 +2713,10 @@ void I_TestFrame(void)
         static int frame=0;if(gamestate!=GS_LEVEL||gametic<25)return;
         ++frame;
         if(frame==1){extern int I_TestSettingsControls(void);if(!I_TestSettingsControls())I_Error("Settings control regression");puts("PASS menu dependencies, preserved child values, discard, sidebar and navigation");I_Render3DSettingsMenu();if(!getenv("DOOM_TEST_F4_SIDEBAR")){I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}}
-        if(frame==4)I_Render3DScreenshotTo(getenv("DOOM_TEST_F4_SIDEBAR")?"f4-scrolling-sidebar.png":"environment-menu.png");
-        if(frame==5&&!getenv("DOOM_TEST_F4_SIDEBAR"))I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
+        if(frame==2&&getenv("DOOM_TEST_F4_SEARCH")){I_Render3DSettingsKey(SDL_SCANCODE_SLASH,0);I_Render3DSettingsText("rocket");}
+        if(frame==4)I_Render3DScreenshotTo(getenv("DOOM_TEST_F4_SEARCH")?"f4-search.png":getenv("DOOM_TEST_F4_SIDEBAR")?"f4-scrolling-sidebar.png":"environment-menu.png");
+        if(frame==5&&!getenv("DOOM_TEST_F4_SIDEBAR")&&!getenv("DOOM_TEST_F4_SEARCH"))I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
+        if(frame==6&&getenv("DOOM_TEST_F4_SEARCH")){I_Render3DSettingsKey(SDL_SCANCODE_DELETE,0);I_Render3DSettingsText("qzx no matching option");}
         if(frame==8)I_Render3DScreenshotTo("destruction-menu.png");
         if(frame==10){puts("PASS environment and destruction menu render");I_Quit();}return;
     }
@@ -2624,6 +2922,7 @@ void I_TestFrame(void)
                 SV_Impact(hit,owner,24);break;
             }
             if(sectorIndex<0)I_Error("No closed door found for mover test");
+            {extern void SV_FinishDestruction(void);SV_FinishDestruction();}
             start=gametic;
         }
         int elapsed=gametic-start;
@@ -2659,6 +2958,7 @@ void I_TestFrame(void)
             if(distance>=1)I_Error("No wall found for ordinary map impact");
             m->angle=R_PointToAngle2(m->x,m->y,(fixed_t)(best[0]*FRACUNIT),(fixed_t)(best[1]*FRACUNIT));
             SV_Impact(best,0,24);
+            {extern void SV_FinishDestruction(void);SV_FinishDestruction();}
             {
                 float dx=best[0]-x,dy=best[1]-y,length=sqrtf(dx*dx+dy*dy);
                 float f=SV_Trace(x,y,z,dx/length*4096,dy/length*4096,0,hit,&owner);

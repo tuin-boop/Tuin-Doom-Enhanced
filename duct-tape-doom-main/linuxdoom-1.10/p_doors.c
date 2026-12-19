@@ -28,6 +28,8 @@ rcsid[] = "$Id: p_doors.c,v 1.4 1997/02/03 16:47:53 b1 Exp $";
 #include "z_zone.h"
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_destruction2.h"
+#include <math.h>
 
 #include "s_sound.h"
 
@@ -864,6 +866,40 @@ int P_DoorShieldNearby(fixed_t x,fixed_t y,fixed_t z)
     return P_DoorShieldVolume(x,y,z,0);
 }
 int p_destructibledoors = 0;
+extern int p_breachdoors;
+static void P_ClearBrokenPanel(sector_t *sec,fixed_t top)
+{
+    vldoor_t *door=(vldoor_t*)sec->specialdata;
+    if (!door)
+    {
+        door = Z_Malloc(sizeof(*door), PU_LEVSPEC, 0);
+        sec->specialdata = door;
+        door->sector = sec;
+        P_AddThinker(&door->thinker);
+        door->thinker.function.acp1 = (actionf_p1)T_VerticalDoor;
+    }
+    door->type = open;
+    door->direction = 1;
+    door->speed = top-sec->ceilingheight+FRACUNIT; /* Clear in one tic, not a sliding opening. */
+    door->topheight = top;
+    door->topwait = VDOORWAIT;
+    door->topcountdown = 0;
+}
+int P_D2BreakDoor(int sector)
+{
+    sector_t *sec;vldoor_t *door;int kind,i;fixed_t top;
+    if(!p_destruction2||!p_breakablewalls||!p_breachdoors||netgame||demoplayback||demorecording||sector<0||sector>=numsectors)return 0;
+    sec=&sectors[sector];if(sec->special||sec->rocketdoorhits>=3)return 0;
+    kind=P_BlowoutDoorKind(sec);if(!kind||(kind>=3&&p_keydoorshield)||(kind==2&&p_switchdoorshield))return 0;
+    door=(vldoor_t*)sec->specialdata;if(door&&door->thinker.function.acp1!=(actionf_p1)T_VerticalDoor)return 0;
+    top=P_FindLowestCeilingSurrounding(sec)-4*FRACUNIT;if(top<=sec->floorheight)return 0;
+    for(i=0;i<sec->linecount;++i){line_t *line=sec->lines[i];int side=line->backsector==sec?0:1;
+        if(!line->frontsector||!line->backsector||line->sidenum[side]<0||sides[line->sidenum[side]].toptexture<=0)continue;
+        if(R_DoorDamage)R_DoorDamage(line,side,(line->v1->x+line->v2->x)/2,(line->v1->y+line->v2->y)/2,sec->floorheight+32*FRACUNIT,1);break;
+    }
+    sec->rocketdoorhits=3;SV_D2DoorBroken(sector);P_ClearBrokenPanel(sec,top);return 1;
+}
+
 int P_RocketDoorImpact(mobj_t *rocket, line_t *line)
 {
     sector_t *sec, *front;
@@ -891,23 +927,19 @@ int P_RocketDoorImpact(mobj_t *rocket, line_t *line)
     top = P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT;
     if (top <= sec->floorheight) return 0;
     ++sec->rocketdoorhits;
+    if(p_destruction2){
+        int texture=sides[line->sidenum[side]].toptexture;
+        float length=(float)sqrt((double)line->dx*line->dx+(double)line->dy*line->dy)/FRACUNIT;
+        float area=length*(float)(top-sec->floorheight)/FRACUNIT;
+        if(SV_D2DoorDamage((int)(sec-sectors),texture,area))sec->rocketdoorhits=3;
+        /* Material fatigue can fail a weak panel earlier, but the third
+           rocket always blows out an eligible door, just as in 1.0. */
+    }
     if (R_DoorDamage) R_DoorDamage(line,side,rocket->x,rocket->y,
                                   rocket->z+rocket->height/2,sec->rocketdoorhits == 3);
     if (sec->rocketdoorhits < 3) return 0;
-    if (!door)
-    {
-        door = Z_Malloc(sizeof(*door), PU_LEVSPEC, 0);
-        sec->specialdata = door;
-        door->sector = sec;
-        P_AddThinker(&door->thinker);
-        door->thinker.function.acp1 = (actionf_p1)T_VerticalDoor;
-    }
-    door->type = open;
-    door->direction = 1;
-    door->speed = top-sec->ceilingheight+FRACUNIT; /* Clear in one tic, not a sliding opening. */
-    door->topheight = top;
-    door->topwait = VDOORWAIT;
-    door->topcountdown = 0;
+    if(p_destruction2)SV_D2DoorBroken((int)(sec-sectors));
+    P_ClearBrokenPanel(sec,top);
     return 1;
 }
 
