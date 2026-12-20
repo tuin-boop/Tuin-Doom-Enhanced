@@ -295,7 +295,7 @@ static void rocketRoomSmoke(mobj_t *mo){
 void fluidProjectileImpact(mobj_t *mo) {
     if(liquidProjectileImpact(mo))return;
     rocketRoomSmoke(mo);
-    dentRocket(mo);
+    dentProjectile(mo);
     quakeRocketImpact(mo);
     if(mo&&mo->type==MT_ROCKET&&p_diglastchanged>0){
         dropOldLevelImpacts();

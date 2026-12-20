@@ -75,7 +75,11 @@ vec4 carvedImpact(){
         shade=clamp(max(.12,dot(bent,light))/base,.2,1.6);
         // Keep the carved bowl/scorch shading, but illuminate its material
         // with the same occluded flashlight and dynamic lights as bullet chips.
-        shade*=1.-.35*deep;illumination=dentIllumination(n,bent);
+        shade*=1.-.35*deep;
+        // Surface-specific black shading keeps floors stronger and walls lighter. Preserve the
+        // distorted material, raised-lip highlights and full light response.
+        if(shade<1.)shade=mix(1.,shade,abs(n.z)<.5?.50:.80);
+        illumination=dentIllumination(n,bent);
     }else{
         // Bullet chips need material on their sides and a black puncture,
         // rather than the whole footprint darkening without room lighting.

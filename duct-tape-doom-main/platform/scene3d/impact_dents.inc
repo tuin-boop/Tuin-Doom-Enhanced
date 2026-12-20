@@ -15,22 +15,30 @@ static void keepDent(ImpactDent d){
     if(impactDents.size()>=256)impactDents.erase(impactDents.begin());
     impactDents.push_back(d);
 }
-static void dentWall(int line,int side,int section,float along,float relativeZ,bool blast){
+static void dentWall(int line,int side,int section,float along,float relativeZ,bool blast,float scale=1){
     if(!dentsEnabled()||line<0||line>=numlines||P_AnimatedWallProtected(line,side))return;
-    keepDent({line,side,section,-1,false,along,relativeZ,blast?14.f:1.8f,blast?4.f:.9f,0});
+    keepDent({line,side,section,-1,false,along,relativeZ,(blast?14.f:1.8f)*scale,(blast?4.f:.9f)*scale,0});
 }
-void dentFlat(int sector,bool ceiling,float x,float y,bool blast){
+static void dentFlatScaled(int sector,bool ceiling,float x,float y,bool blast,float scale){
     if(!dentsEnabled()||sector<0||sector>=numsectors)return;
     int pic=ceiling?sectors[sector].ceilingpic:sectors[sector].floorpic;
     if(pic==skyflatnum||(!ceiling&&sectorMist.size()>size_t(sector)&&sectorMist[sector].liquid))return;
-    keepDent({-1,0,blast?2:0,sector,ceiling,x,y,blast?14.f:1.8f,blast?4.f:.9f,0});
+    keepDent({-1,0,blast?2:0,sector,ceiling,x,y,(blast?14.f:1.8f)*scale,(blast?4.f:.9f)*scale,0});
 }
-static void dentRocket(const mobj_t *mo){
-    if(!dentsEnabled()||!mo||mo->type!=MT_ROCKET)return;
+void dentFlat(int sector,bool ceiling,float x,float y,bool blast){dentFlatScaled(sector,ceiling,x,y,blast,1);}
+static void dentProjectile(const mobj_t *mo){
+    if(!dentsEnabled()||!mo||!mo->subsector)return;
+    float scale;
+    switch(mo->type){
+        case MT_ROCKET:scale=1;break;
+        case MT_TROOPSHOT:case MT_HEADSHOT:case MT_BRUISERSHOT:
+        case MT_FATSHOT:case MT_TRACER:case MT_ARACHPLAZ:scale=.75f;break;
+        default:return;
+    }
     dropOldLevelImpacts();
     float x=units(mo->x),y=units(mo->y),z=units(mo->z),h=units(mo->height);
     bool ceiling=z+h>=units(mo->ceilingz)-2;
-    if(ceiling||z<=units(mo->floorz)+2){dentFlat(int(mo->subsector->sector-sectors),ceiling,x,y,true);return;}
+    if(ceiling||z<=units(mo->floorz)+2){dentFlatScaled(int(mo->subsector->sector-sectors),ceiling,x,y,true,scale);return;}
     // Actor hits must not leave a crater on an unrelated wall behind them.
     for(auto *other=mo->subsector->sector->thinglist;other;other=other->snext)
         if(other!=mo&&other!=mo->target&&(other->flags&MF_SHOOTABLE)&&
@@ -41,7 +49,7 @@ static void dentRocket(const mobj_t *mo){
     WallSpan span;if(!wallSpan(lines[hit.line],hit.side,hit.section,span))return;
     float dx=span.b.x-span.a.x,dy=span.b.y-span.a.y,l=std::hypot(dx,dy);
     float along=((x+vx/len*hit.t-span.a.x)*dx+(y+vy/len*hit.t-span.a.y)*dy)/std::max(.01f,l);
-    dentWall(hit.line,hit.side,hit.section,along,z+h*.5f+vz/len*hit.t-span.anchor,true);
+    dentWall(hit.line,hit.side,hit.section,along,z+h*.5f+vz/len*hit.t-span.anchor,true,scale);
 }
 static Vertex dentVertex(float x,float y,float z,float u,float v,float qx,float qy,const ImpactDent &d,float light,unsigned baked){
     Vertex p{x,y,z,u,v,light,MODE_IMPACT_DENT};p.sunU=qx;p.sunV=qy;
@@ -129,6 +137,90 @@ static Vertex dentScorchVertex(Vertex p,const ImpactDent &d,float nx,float ny){
     p.mode=0;p.light=.5f;p.red=p.green=p.blue=0;
     return p;
 }
+// An unfolded floor frame: q = dot(world XY, axis) + offset. Crossing a
+// step adds its vertical length before continuing onto the neighbouring flat.
+struct DentFlatFrame {int sector;float tx,ty,bx,by,ox,oy;};
+static Point dentFlatQ(const DentFlatFrame &f,float x,float y){return {x*f.tx+y*f.ty+f.ox,x*f.bx+y*f.by+f.oy};}
+static bool dentFlatAllowed(int sector,bool ceiling){
+    if(sector<0||sector>=numsectors)return false;
+    const auto &s=sectors[sector];return (ceiling?s.ceilingpic:s.floorpic)!=skyflatnum&&
+        (ceiling||sectorMist.size()<=size_t(sector)||!sectorMist[sector].liquid);
+}
+static int buildDentFlats(const ImpactDent &d,DentFlatFrame first){
+    if(!dentFlatAllowed(first.sector,d.ceiling))return 0;
+    float extent=d.radius*1.65f;
+    std::vector<DentFlatFrame> pending{first};std::set<int> visited{first.sector};
+    std::set<std::pair<int,int>> drawnWalls;
+    for(size_t n=0;n<pending.size()&&n<64;++n){
+        auto f=pending[n];auto &room=sectors[f.sector];
+        float plane=d.ceiling?ceilZ(&room):floorZ(&room),z=plane+(d.ceiling?-.08f:.08f);
+        int lump=firstflat+flattranslation[d.ceiling?room.ceilingpic:room.floorpic];lumpImage(lump,true);
+        std::vector<Point> square;for(auto q:std::array<Point,4>{{{-extent,-extent},{extent,-extent},{extent,extent},{-extent,extent}}})
+            square.push_back({f.tx*(q.x-f.ox)+f.bx*(q.y-f.oy),f.ty*(q.x-f.ox)+f.by*(q.y-f.oy)});
+        // Reflected q frames still need the same world-space polygon winding.
+        if(f.tx*f.by-f.ty*f.bx<0)std::reverse(square.begin(),square.end());
+        unsigned baked=0;
+        auto v=[&](Point p){auto q=dentFlatQ(f,p.x,p.y);return dentVertex(p.x,p.y,z,p.x,-p.y,q.x,q.y,d,lighting(&room),baked);};
+        for(int leaf:sectorFloors[f.sector]){
+            auto poly=floors[leaf];for(size_t k=0;k<4&&!poly.empty();++k){auto a=square[k],b=square[(k+1)%4];poly=clip(poly,a,{b.x-a.x,b.y-a.y},false);}
+            if(poly.size()<3)continue;
+            Point sample{};for(auto p:poly){sample.x+=p.x;sample.y+=p.y;}
+            baked=dentBaked(sample.x/poly.size(),sample.y/poly.size(),z+(d.ceiling?-1:1),&room);
+            for(size_t k=1;k+1<poly.size();++k)for(auto p:{poly[0],poly[k],poly[k+1]})decalBatches[lump].push_back(v(p));
+        }
+        if(d.depth<=2)continue;
+        for(int k=0;k<room.linecount;++k){
+            auto &line=*room.lines[k];int side=line.frontsector==&room?0:1;
+            if(line.sidenum[side]<0)continue;
+            auto *va=side?line.v2:line.v1,*vb=side?line.v1:line.v2;
+            Point a{units(va->x),units(va->y)},b{units(vb->x),units(vb->y)};
+            float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);if(len<.01f)continue;
+            auto qa=dentFlatQ(f,a.x,a.y),qb=dentFlatQ(f,b.x,b.y);
+            float along=std::clamp(-(qa.x*(qb.x-qa.x)+qa.y*(qb.y-qa.y))/(len*len),0.f,1.f);
+            if(std::hypot(qa.x+(qb.x-qa.x)*along,qa.y+(qb.y-qa.y)*along)>extent)continue;
+            auto *other=side?line.frontsector:line.backsector;
+            float next=other?(d.ceiling?ceilZ(other):floorZ(other)):(d.ceiling?floorZ(&room):ceilZ(&room));
+            float height=std::abs(next-plane),outx=-dy/len,outy=dx/len;
+            float qnx=outx*f.tx+outy*f.ty,qny=outx*f.bx+outy*f.by;
+            int li=int(&line-lines);
+            if(height>.001f&&li!=d.line){
+                // The exposed riser can face either sector, depending on which
+                // side has the lower floor (or higher ceiling).
+                for(int ws=0;ws<2;++ws)for(int section=0;section<3;++section){
+                    WallSpan span;if(!wallSpan(line,ws,section,span)||span.texture<=0||P_AnimatedWallProtected(li,ws))continue;
+                    if(!drawnWalls.insert({li,ws*3+section}).second)continue;
+                    float low=std::max(span.bottom,std::max(std::min(plane,next),plane-extent));
+                    float high=std::min(span.top,std::min(std::max(plane,next),plane+extent));if(high<=low)continue;
+                    auto &s=sides[line.sidenum[ws]];auto *front=s.sector,*back=ws?line.frontsector:line.backsector;
+                    int texture=texturetranslation[span.texture];wallImage(texture);float anchor=ceilZ(front);
+                    if(section==0&&(line.flags&ML_DONTPEGBOTTOM))anchor=floorZ(front)+units(textureheight[span.texture]);
+                    if(section==1)anchor=(line.flags&ML_DONTPEGTOP)?ceilZ(front):ceilZ(back)+units(textureheight[span.texture]);
+                    if(section==2)anchor=(line.flags&ML_DONTPEGBOTTOM)?ceilZ(front):floorZ(back);
+                    anchor+=units(s.rowoffset);
+                    float wdx=span.b.x-span.a.x,wdy=span.b.y-span.a.y;
+                    float center=along*len,lo=std::max(0.f,center-extent),hi=std::min(len,center+extent);
+                    float sample=(lo+hi)*.5f;
+                    unsigned baked=dentBaked(a.x+dx*sample/len+wdy/len,a.y+dy*sample/len-wdx/len,(low+high)*.5f,front);
+                    auto w=[&](float u,float zz){
+                        float xx=a.x+dx*u/len,yy=a.y+dy*u/len;auto q=dentFlatQ(f,xx,yy);
+                        q.x+=qnx*std::abs(zz-plane);q.y+=qny*std::abs(zz-plane);
+                        float wu=ws==side?u:len-u;
+                        return dentVertex(xx+wdy/len*.08f,yy-wdx/len*.08f,zz,units(s.textureoffset)+wu,anchor-zz,q.x,q.y,d,lighting(front),baked);
+                    };
+                    quad(decalBatches[-1-texture],w(lo,high),w(hi,high),w(hi,low),w(lo,low));
+                }
+            }
+            if(!other||pending.size()>=64||height>extent||visited.count(int(other-sectors))||!dentFlatAllowed(int(other-sectors),d.ceiling))continue;
+            // Cross only open boundaries or a visible step, never a closed door.
+            if(std::min(ceilZ(&room),ceilZ(other))<=std::max(floorZ(&room),floorZ(other)))continue;
+            DentFlatFrame nf=f;nf.sector=int(other-sectors);nf.ox+=qnx*height;nf.oy+=qny*height;
+            auto edge=dentFlatQ(nf,a.x+dx*along,a.y+dy*along);
+            if(std::hypot(edge.x,edge.y)>extent)continue;
+            visited.insert(nf.sector);pending.push_back(nf);
+        }
+    }
+    return int(pending.size());
+}
 static void buildImpactDents(const Uniforms &camera){
 #ifdef DOOM_TEST_DRIVER
     dentCaptureCamera=camera;
@@ -142,6 +234,15 @@ static void buildImpactDents(const Uniforms &camera){
             float zc=root.anchor+d.v,rdx=root.b.x-root.a.x,rdy=root.b.y-root.a.y,rlen=std::hypot(rdx,rdy);if(rlen<1)continue;
             float xc=root.a.x+rdx*d.u/rlen,yc=root.a.y+rdy*d.u/rlen;
             if(std::hypot(xc-camera.eye[0],yc-camera.eye[1])>1024)continue;
+            if(d.depth>2&&zc-root.bottom<extent){
+                int room=int(sides[lines[d.line].sidenum[d.side]].sector-sectors);
+                float floor=floorZ(&sectors[room]);
+                if(std::abs(root.bottom-floor)<.01f){
+                    ImpactDent flat=d;flat.ceiling=false;
+                    float tx=rdx/rlen,ty=rdy/rlen,bx=ty,by=-tx;
+                    buildDentFlats(flat,{room,tx,ty,bx,by,-xc*tx-yc*ty,zc-floor-xc*bx-yc*by});
+                }
+            }
             auto faces=dentWallFaces(d,zc,extent);
             for(const auto &face:faces){
                 const auto &span=face.span;auto &line=lines[face.line];auto &side=sides[line.sidenum[face.side]];auto *front=side.sector;
@@ -156,7 +257,8 @@ static void buildImpactDents(const Uniforms &camera){
                 if(face.section==1)anchor=(line.flags&ML_DONTPEGTOP)?ceilZ(front):ceilZ(back)+units(textureheight[span.texture]);
                 if(face.section==2)anchor=(line.flags&ML_DONTPEGBOTTOM)?ceilZ(front):floorZ(back);
                 anchor+=units(side.rowoffset);float offset=units(side.textureoffset),light=lighting(front);
-                unsigned baked=d.depth>2?0:dentBaked(xc+dy/len,yc-dx/len,zc,front);
+                float sample=(a+b)*.5f;
+                unsigned baked=dentBaked(span.a.x+dx*sample/len+dy/len,span.a.y+dy*sample/len-dx/len,(low+high)*.5f,front);
                 Point start=dentJoinOffset(face,false,faces),end=dentJoinOffset(face,true,faces);
                 auto v=[&](float at,float z){
                     Point push=at<.001f?start:at>len-.001f?end:Point{dy/len*.08f,-dx/len*.08f};
@@ -171,11 +273,12 @@ static void buildImpactDents(const Uniforms &camera){
             }
         }else{
             if(d.sector<0||d.sector>=numsectors||std::hypot(d.u-camera.eye[0],d.v-camera.eye[1])>1024)continue;
+            if(d.depth>2){buildDentFlats(d,{d.sector,1,0,0,-1,-d.u,d.v});continue;}
             auto &room=sectors[d.sector];int pic=d.ceiling?room.ceilingpic:room.floorpic;
             if(pic==skyflatnum||(!d.ceiling&&sectorMist.size()>size_t(d.sector)&&sectorMist[d.sector].liquid))continue;
             int lump=firstflat+flattranslation[pic];lumpImage(lump,true);
             float z=(d.ceiling?ceilZ(&room)-.08f:floorZ(&room)+.08f),light=lighting(&room);
-            unsigned baked=d.depth>2?0:dentBaked(d.u,d.v,z+(d.ceiling?-1:1),&room);
+            unsigned baked=dentBaked(d.u,d.v,z+(d.ceiling?-1:1),&room);
             std::vector<Point> square={{d.u-extent,d.v-extent},{d.u+extent,d.v-extent},{d.u+extent,d.v+extent},{d.u-extent,d.v+extent}};
             auto v=[&](Point p){return dentVertex(p.x,p.y,z,p.x,-p.y,p.x-d.u,d.v-p.y,d,light,baked);};
             for(int leaf:sectorFloors[d.sector]){
@@ -228,8 +331,43 @@ extern "C" int I_TestImpactDents(int visual){
     settings.impactDents=0;dentFlat(int(mo->subsector->sector-sectors),false,x,y,true);
     if(!impactDents.empty())I_Error("Disabled dents accepted a mark");
     settings.impactDents=1;
+    if(!visual){
+        auto source=*mo;source.z=source.floorz;
+        for(int type:{MT_ROCKET,MT_TROOPSHOT,MT_HEADSHOT,MT_BRUISERSHOT,MT_FATSHOT,MT_TRACER,MT_ARACHPLAZ}){
+            impactDents.clear();source.type=mobjtype_t(type);dentProjectile(&source);
+            float scale=type==MT_ROCKET?1.f:.75f;
+            if(impactDents.size()!=1||std::abs(impactDents[0].radius-14*scale)>.001f||std::abs(impactDents[0].depth-4*scale)>.001f)
+                I_Error("Projectile cosmetic crater missing or incorrectly scaled: %d",type);
+        }
+        for(int type:{MT_PLASMA,MT_BFG,MT_PLAYER}){
+            impactDents.clear();source.type=mobjtype_t(type);dentProjectile(&source);
+            if(!impactDents.empty())I_Error("Unsupported projectile received monster crater");
+        }
+        settings.impactDents=0;source.type=MT_TROOPSHOT;dentProjectile(&source);
+        if(!impactDents.empty())I_Error("Disabled monster cosmetic craters still active");
+        settings.impactDents=1;settings.breakableWalls=1;dentProjectile(&source);
+        if(!impactDents.empty())I_Error("Monster cosmetic craters overlapped real destruction");
+        settings.breakableWalls=0;impactDents.clear();
+        puts("PASS monster cosmetic craters: six projectile types at 75 percent rocket size, supported types and mode guards");
+    }
     int tested=0;
     if(visual){
+        if(std::getenv("DOOM_TEST_DENT_FLOOR_SEAM_VIEW")){
+            for(int i=0;i<numlines;++i){auto &line=lines[i];
+                if(!line.frontsector||!line.backsector)continue;
+                float height=floorZ(line.frontsector)-floorZ(line.backsector);if(height<8||height>32)continue;
+                float dx=units(line.v2->x-line.v1->x),dy=units(line.v2->y-line.v1->y),len=std::hypot(dx,dy);if(len<64)continue;
+                float mx=(units(line.v1->x)+units(line.v2->x))*.5f,my=(units(line.v1->y)+units(line.v2->y))*.5f;
+                // Camera on the lower side shows both the top and riser.
+                float px=mx-dy/len*70,py=my+dx/len*70;
+                if(!P_TeleportMove(mo,fixed_t(px*FRACUNIT),fixed_t(py*FRACUNIT)))continue;
+                mo->z=mo->floorz;players[displayplayer].viewz=mo->z+players[displayplayer].viewheight;
+                mo->angle=angle_t(int64_t((std::atan2(my-py,mx-px)+.18f)/doomPi*2147483648.));pitch=tourpitch=-.45f;settings.look=1;freeaim=true;
+                dentFlat(int(line.frontsector-sectors),false,mx+dy/len*3,my-dx/len*3,true);
+                return 1;
+            }
+            I_Error("No floor step for crater wrapping capture");
+        }
         if(std::getenv("DOOM_TEST_DENT_WALL_VIEW")){
             for(int i=0;i<numlines;++i)for(int side=0;side<2;++side){
                 WallSpan span;if(!wallSpan(lines[i],side,0,span)||span.texture<=0||P_AnimatedWallProtected(i,side)||span.top-span.bottom<96)continue;
@@ -310,6 +448,26 @@ extern "C" int I_TestImpactDents(int visual){
         auto wallBlast=probe;wallBlast.depth=4;auto floorBlast=wallBlast;floorBlast.line=-1;
         if(dentVertex(0,0,0,0,0,0,0,wallBlast,1,0).blue!=dentVertex(0,0,0,0,0,0,0,floorBlast,1,0).blue)I_Error("Wall/floor rockets use different crater profiles");
     }
+    int flatSeams=0,steps=0;
+    for(int i=0;i<numlines;++i){
+        auto &line=lines[i];if(!line.frontsector||!line.backsector||line.frontsector==line.backsector)continue;
+        int room=int(line.frontsector-sectors);if(!dentFlatAllowed(room,false)||!dentFlatAllowed(int(line.backsector-sectors),false))continue;
+        if(std::min(ceilZ(line.frontsector),ceilZ(line.backsector))<=std::max(floorZ(line.frontsector),floorZ(line.backsector)))continue;
+        float x=(units(line.v1->x)+units(line.v2->x))*.5f,y=(units(line.v1->y)+units(line.v2->y))*.5f;
+        float height=std::abs(floorZ(line.frontsector)-floorZ(line.backsector));if(height>48)continue;
+        ImpactDent probe{-1,0,2,room,false,x,y,32,4,123};
+        for(auto &b:decalBatches)b.second.clear();
+        int count=buildDentFlats(probe,{room,1,0,0,-1,-x,y});
+        if(count<2)I_Error("Floor crater stopped at open neighbouring sector %d",i);
+        ++flatSeams;
+        if(height>0){
+            bool wall=false;for(auto &batch:decalBatches)if(batch.first<0&&!batch.second.empty())wall=true;
+            if(wall)++steps;
+        }
+        if(count>64)I_Error("Floor crater traversal exceeded cap");
+    }
+    if(!flatSeams||!steps)I_Error("Floor crater tests missed sector joins or step faces");
+    printf("PASS floor crater wrapping: %d sector joins, %d textured steps, bounded traversal\n",flatSeams,steps);
     if(!seams||!corners)I_Error("No connected seams/corners exercised by rocket crater test");
     printf("PASS rocket crater seams: %d joins, %d corners, continuous coordinates and shared floor/wall profile\n",seams,corners);
     dentFlat(int(mo->subsector->sector-sectors),false,x,y,true);

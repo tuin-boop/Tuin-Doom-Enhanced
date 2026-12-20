@@ -158,7 +158,7 @@ static const GuidePage guidePages[]={
         "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Existing HUD styles remain available."}}
     ,{"CARVED IMPACT DENTS",{
         "F4 > Destruction: Carved impact dents (cosmetic). Off by default. Switch Breakable surfaces off to use them.",
-        "Bullets leave small pits; rockets and barrels leave larger craters. They distort the surface's own texture with a recessed centre and raised rim.",
+        "Bullets leave small pits; rockets and barrels leave larger craters. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. They distort the surface's own texture with a recessed centre and raised rim.",
         "These are visual dents: collision stays solid. Animated walls and liquids are protected. At most 256 marks per level, with rewind support."}}
 
 };
