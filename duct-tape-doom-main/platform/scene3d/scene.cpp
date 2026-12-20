@@ -4,6 +4,7 @@
 #include "p_corpse_gibs.h"
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestGuideKeyInput(int,int,int);
+extern "C" void I_CheckDentPixels(const unsigned char*,int,int,int);
 #endif
 extern "C" {
 #include "i_lan.h"
@@ -739,7 +740,7 @@ std::vector<unsigned> hudPixels(const unsigned *pixels) {
         if(!arcadeRankTexture)arcadeRankTexture=gpuCreateTexture(GpuFormat::RGBA8,SCREENWIDTH,SCREENHEIGHT,ranks.data(),SCREENWIDTH*4);
         else gpuUpdateTexture(arcadeRankTexture,GpuFormat::RGBA8,{{0,0,SCREENWIDTH,SCREENHEIGHT}},ranks.data(),SCREENWIDTH*4);
     }
-    retroWideHudVisible=false;
+    retroWideHudVisible=retroHudVisible=false;
     std::vector<unsigned> modern(SCREENWIDTH*SCREENHEIGHT,0);
     if((r_photoactive||director_watch||director_demo&&demoplayback)&&!menuactive){if(!r_photoactive)std::fill(overlay.begin(),overlay.end(),0);}
     else modernHud(modern);
@@ -865,6 +866,7 @@ extern "C" void I_TestRetroSplatPixels(const unsigned char *bgra,int width,int h
 #endif
 void saveScreenshot(const void *bgra,int width,int height,int stride) {
 #ifdef DOOM_TEST_DRIVER
+    if(getenv("DOOM_TEST_DENT_PIXELS")){I_CheckDentPixels((const unsigned char*)bgra,width,height,stride);}
     if(getenv("DOOM_TEST_RETRO_SPLAT_VIEW"))I_TestRetroSplatPixels((const unsigned char*)bgra,width,height,stride);
 #endif
     const char *folder=SDL_getenv("TUIN_SCREENSHOTS");

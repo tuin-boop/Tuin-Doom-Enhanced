@@ -156,6 +156,10 @@ static const GuidePage guidePages[]={
         "F4 > Display > HUD style includes Doom Retro minimal and Doom Retro widescreen. Choose your style below.",
         "Minimal keeps a small face, health, armour, ammo and key icons at the bottom corners without panels.",
         "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Existing HUD styles remain available."}}
+    ,{"CARVED IMPACT DENTS",{
+        "F4 > Destruction: Carved impact dents (cosmetic). Off by default. Switch Breakable surfaces off to use them.",
+        "Bullets leave small pits; rockets and barrels leave larger craters. They distort the surface's own texture with a recessed centre and raised rim.",
+        "These are visual dents: collision stays solid. Animated walls and liquids are protected. At most 256 marks per level, with rewind support."}}
 
 };
 constexpr int guidePageCount=sizeof(guidePages)/sizeof(guidePages[0]);

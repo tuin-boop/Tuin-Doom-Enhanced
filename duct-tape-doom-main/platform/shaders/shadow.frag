@@ -12,8 +12,25 @@ float shadowCoverage(vec2 uv) {
     if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,size))) return 0.0;
     return textureLod(image,uv/size,0.0).g;
 }
+#ifdef DECAL
+layout(set=2,binding=1) uniform sampler2D dentPalette;
+layout(std140,set=3,binding=0) uniform Camera CAMERA_BLOCK c;
+layout(std140,set=3,binding=1) uniform Lights FLASH_BLOCK;
+layout(std140,set=3,binding=2) uniform Fog FOG_BLOCK;
+#ifdef METAL
+#define DENT_BLOCKERS 3
+#else
+#define DENT_BLOCKERS 2
+#endif
+layout(std430,set=2,binding=DENT_BLOCKERS) readonly buffer Blockers {uvec4 lightWords[];};
+#define BLOCKERS
+#include "lighting.glsl"
+
+#include "impact_dent.glsl"
+#endif
 void main() {
 #ifdef DECAL
+    if((vMode&MODE_IMPACT_DENT)!=0u){outColor=carvedImpact();return;}
     if((vMode&MODE_RGBA_EFFECT)!=0u){
         vec4 paint=texture(image,vUV/vec2(textureSize(image,0)));
         outColor=vec4(paint.rgb*vTint,paint.a*vLight);return;

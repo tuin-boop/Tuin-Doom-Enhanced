@@ -5,7 +5,10 @@
 #include "../../assets/doomretro-hud/embedded.h"
 extern "C" int ST_FaceIndex(void);
 namespace doom3d {
-bool retroWideHudVisible=false;
+bool retroWideHudVisible=false,retroHudVisible=false;
+GpuTextureRef retroHudTexture;
+std::vector<Vertex> retroHudQuad;
+std::vector<unsigned> retroHudPixels;
 GpuTextureRef retroWideHudTexture;
 std::vector<Vertex> retroWideHudQuad;
 namespace {
@@ -13,25 +16,26 @@ struct HudArt {
     std::vector<unsigned> &out;
     const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
     const Image *image(const std::string &name){int lump=W_CheckNumForName((char*)name.c_str());return lump<0?nullptr:&lumpImage(lump,false);}
-    int width(const std::string &name,float scale){auto p=image(name);return p?std::max(1,int(std::lround(p->width*scale))):0;}
-    void patch(const std::string &name,int x,int y,float scale=1,unsigned opacity=255){
+    float width(const std::string &name,float scale){auto p=image(name);return p?p->width*scale:0;}
+    void patch(const std::string &name,float x,float y,float scale=1,unsigned opacity=255){
         auto p=image(name);if(!p||p->pixels.empty())return;
-        int w=std::max(1,int(std::lround(p->width*scale))),h=std::max(1,int(std::lround(p->height*scale)));
-        for(int yy=0;yy<h;++yy)for(int xx=0;xx<w;++xx){int dx=x+xx,dy=y+yy;if(dx<0||dy<0||dx>=SCREENWIDTH||dy>=SCREENHEIGHT)continue;
-            int sx=std::min(p->width-1,int(xx/scale)),sy=std::min(p->height-1,int(yy/scale));size_t at=(size_t(sy)*p->width+sx)*2;
+        const float pixelScale=scale*2;int ox=int(std::lround(x*2)),oy=int(std::lround(y*2));
+        int w=std::max(1,int(std::lround(p->width*pixelScale))),h=std::max(1,int(std::lround(p->height*pixelScale)));
+        for(int yy=0;yy<h;++yy)for(int xx=0;xx<w;++xx){int dx=ox+xx,dy=oy+yy;if(dx<0||dy<0||dx>=640||dy>=400)continue;
+            int sx=std::min(p->width-1,int(xx/pixelScale)),sy=std::min(p->height-1,int(yy/pixelScale));size_t at=(size_t(sy)*p->width+sx)*2;
             unsigned alpha=p->pixels[at+1]*opacity/255;if(!alpha)continue;const byte *rgb=pal+p->pixels[at]*3;
-            out[dy*SCREENWIDTH+dx]=(alpha<<24)|(unsigned(gammatable[usegamma][rgb[0]])<<16)|(unsigned(gammatable[usegamma][rgb[1]])<<8)|gammatable[usegamma][rgb[2]];
+            out[dy*640+dx]=(alpha<<24)|(unsigned(gammatable[usegamma][rgb[0]])<<16)|(unsigned(gammatable[usegamma][rgb[1]])<<8)|gammatable[usegamma][rgb[2]];
         }
     }
-    void number(int value,int x,int y,float scale=1,bool centered=false,bool small=false,bool percent=false,unsigned opacity=255){
-        std::string text=std::to_string(std::clamp(value,-99,999));std::vector<std::string> glyphs;int total=0;
+    void number(int value,float x,float y,float scale=1,bool centered=false,bool small=false,bool percent=false,unsigned opacity=255){
+        std::string text=std::to_string(std::clamp(value,-99,999));std::vector<std::string> glyphs;float total=0;
         for(char c:text){auto name=c=='-'?std::string("STTMINUS"):(small?"STYSNUM":"STTNUM")+std::string(1,c);glyphs.push_back(name);total+=width(name,scale);}
         if(percent){glyphs.push_back("STTPRCNT");total+=width("STTPRCNT",scale);}
         x-=centered?total/2:total;
         for(const auto &name:glyphs){patch(name,x,y,scale,opacity);x+=width(name,scale);}
     }
-    void centered(const std::string &name,int center,int bottom,float scale,unsigned opacity=255){
-        auto p=image(name);if(p)patch(name,center-width(name,scale)/2,bottom-int(std::lround(p->height*scale)),scale,opacity);
+    void centered(const std::string &name,float center,float bottom,float scale,unsigned opacity=255){
+        auto p=image(name);if(p)patch(name,center-width(name,scale)/2,bottom-p->height*scale,scale,opacity);
     }
 };
 std::string faceName(){
@@ -62,18 +66,21 @@ std::vector<byte> widePixels(int width){
     }return pixels;
 }
 }
-void drawRetroHud(std::vector<unsigned> &out){
-    HudArt art{out};auto &p=players[displayplayer];int ammo=weaponinfo[p.readyweapon].ammo;
+void drawRetroHud(){
+    retroHudPixels.assign(640*400,0);retroHudVisible=true;
+    HudArt art{retroHudPixels};auto &p=players[displayplayer];int ammo=weaponinfo[p.readyweapon].ammo;
     if(settings.hudStyle==3){
         // DOOM Retro's small HUD: live face/health on the left, armor beside
         // it, keys and the selected ammo icon/count on the right, no panels.
-        art.centered(faceName(),20,181,.5f,220);
-        art.number(std::max(0,p.health),20,185,.5f,true,false,false,230);
-        art.centered(p.armortype==2?"ARM2A0":"ARM1A0",56,181,.5f,220);
-        art.number(std::max(0,p.armorpoints),56,185,.5f,true,false,false,230);
+        art.centered(faceName(),26.5f,183,.5f,204);
+        art.number(std::max(0,p.health),26.5f,184.5f,.5f,true,false,true,230);
+        if(p.armorpoints>0){
+            art.centered(p.armortype==2?"ARM2A0":"ARM1A0",61,183,.5f,204);
+            art.number(p.armorpoints,61,184.5f,.5f,true,false,true,230);
+        }
         if(ammo>=0&&ammo<NUMAMMO){const char *icons[]={"CLIPA0","SHELA0","CELLA0","ROCKA0"};
-            art.centered(icons[ammo],300,181,.5f,220);art.number(p.ammo[ammo],300,185,.5f,true,false,false,230);}
-        int x=280;for(int key=NUMCARDS-1;key>=0;--key)if(p.cards[key]){auto name="STKEYS"+std::to_string(key);x-=art.width(name,.5f)+3;art.patch(name,x,185,.5f,220);}
+            art.centered(icons[ammo],293.5f,183,.5f,204);art.number(p.ammo[ammo],293.5f,184.5f,.5f,true,false,false,230);}
+        float x=276;for(int key=NUMCARDS-1;key>=0;--key)if(p.cards[key]){auto name="STKEYS"+std::to_string(key);x-=art.width(name,.5f)+2.5f;art.patch(name,x,184.5f,.5f,204);}
         return;
     }
     if(settings.hudStyle!=4)return;retroWideHudVisible=true;
@@ -81,7 +88,8 @@ void drawRetroHud(std::vector<unsigned> &out){
     if(ammo>=0&&ammo<NUMAMMO)art.number(p.ammo[ammo],44,171);
     art.number(std::max(0,p.health),90,171);art.patch("STTPRCNT",90,171);
     art.number(std::max(0,p.armorpoints),221,171);art.patch("STTPRCNT",221,171);
-    art.patch(faceName(),143,168);
+    const auto face=art.image(faceName());
+    if(face)art.patch(faceName(),143-face->left,168-face->top);
     if(!deathmatch){art.patch("STARMS",104,168);
         for(int slot=2;slot<=7;++slot){bool owned=p.weaponowned[slot-1];if(slot==3)owned=owned||p.weaponowned[wp_supershotgun];
             art.patch(std::string(owned?"STYSNUM":"STGNUM")+std::to_string(slot),111+((slot-2)%3)*12,172+((slot-2)/3)*10);}
@@ -92,7 +100,26 @@ void drawRetroHud(std::vector<unsigned> &out){
     for(int row=0;row<4;++row){art.number(p.ammo[types[row]],288,173+row*6,1,false,true);art.number(p.maxammo[types[row]],314,173+row*6,1,false,true);}
 }
 void buildRetroWideHud(float uiWidth,int screenWidth){
-    retroWideHudQuad.clear();if(!retroWideHudVisible)return;
+    retroWideHudQuad.clear();retroHudQuad.clear();
+    if(retroHudVisible){
+        static std::vector<unsigned> previous;
+        if(!retroHudTexture||previous!=retroHudPixels){
+            std::vector<unsigned> rgba=retroHudPixels;
+            for(auto &c:rgba)c=(c&0xff00ff00)|((c&255)<<16)|((c>>16)&255);
+            if(!retroHudTexture)retroHudTexture=gpuCreateTexture(GpuFormat::RGBA8,640,400,rgba.data(),640*4);
+            else gpuUpdateTexture(retroHudTexture,GpuFormat::RGBA8,{{0,0,640,400}},rgba.data(),640*4);
+            previous=retroHudPixels;
+        }
+        const float edges[]={0,136,202,320};const float uiX=(screenWidth-uiWidth)/2;
+        auto v=[](float x,float y,float u,float t){return Vertex{x,y,0,u,t,1,MODE_SCREEN};};
+        for(int group=0;group<3;++group){
+            float shift=settings.hudStyle==4?0:group==0?-uiX:group==2?uiX:0;
+            float left=2*(uiX+shift+edges[group]*uiWidth/320)/screenWidth-1;
+            float right=2*(uiX+shift+edges[group+1]*uiWidth/320)/screenWidth-1;
+            quad(retroHudQuad,v(left,1,edges[group]/320,0),v(right,1,edges[group+1]/320,0),v(right,-1,edges[group+1]/320,1),v(left,-1,edges[group]/320,1));
+        }
+    }
+    if(!retroWideHudVisible)return;
     int width=std::max(320,int(std::ceil(screenWidth*320.f/std::max(1.f,uiWidth))));
     static int oldWidth=0,oldGamma=-1;
     if(!retroWideHudTexture||oldWidth!=width||oldGamma!=usegamma){auto pixels=widePixels(width);
@@ -107,26 +134,45 @@ extern "C" int I_TestRetroHUD(){
  using namespace doom3d;
  auto saved=settings;auto player=players[displayplayer];auto &p=players[displayplayer];
  p.health=87;p.armorpoints=63;p.armortype=2;p.readyweapon=wp_pistol;p.ammo[am_clip]=123;
- auto count=[](const std::vector<unsigned>&v,int x,int y,int w,int h){int n=0;for(int yy=y;yy<y+h;++yy)for(int xx=x;xx<x+w;++xx)n+=v[yy*320+xx]!=0;return n;};
+ auto count=[](const std::vector<unsigned>&v,int x,int y,int w,int h){int n=0;for(int yy=y*2;yy<(y+h)*2;++yy)for(int xx=x*2;xx<(x+w)*2;++xx)n+=v[yy*640+xx]!=0;return n;};
  for(int style:{3,4}){
-  settings.hudStyle=style;std::vector<unsigned> before(320*200),after(320*200);
-  retroWideHudVisible=false;drawRetroHud(before);
+  settings.hudStyle=style;retroWideHudVisible=false;drawRetroHud();auto before=retroHudPixels;
   if(retroWideHudVisible!=(style==4))I_Error("Retro HUD status-bar visibility mismatch");
-  if(!count(before,0,168,100,32)||!count(before,235,168,85,32))I_Error("Retro HUD missing health/ammo art");
-  p.health=12;p.ammo[am_clip]=7;drawRetroHud(after);
-  if(before==after)I_Error("Retro HUD health/ammo did not update");
+  if(!count(before,0,160,100,40)||!count(before,235,168,85,32))I_Error("Retro HUD missing health/ammo art");
+  p.health=12;p.ammo[am_clip]=7;drawRetroHud();
+  if(before==retroHudPixels)I_Error("Retro HUD health/ammo did not update");
   p.health=87;p.ammo[am_clip]=123;
-  if(style==3&&count(before,100,168,135,32))I_Error("Minimal HUD unexpectedly covers centre");
+  if(style==3){
+   if(count(before,100,160,135,40))I_Error("Minimal HUD unexpectedly covers centre");
+   // At half logical size each original face texel must survive unchanged.
+   drawRetroHud();HudArt art{retroHudPixels};auto face=art.image(faceName());
+   int x=int((26.5f-face->width*.25f)*2),y=366-face->height;
+   const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+   for(int yy=0;yy<face->height;++yy)for(int xx=0;xx<face->width;++xx){size_t i=(yy*face->width+xx)*2;
+    if(!face->pixels[i+1])continue;auto rgb=pal+face->pixels[i]*3;
+    unsigned wanted=(unsigned(face->pixels[i+1]*204/255)<<24)|(unsigned(gammatable[usegamma][rgb[0]])<<16)|(unsigned(gammatable[usegamma][rgb[1]])<<8)|gammatable[usegamma][rgb[2]];
+    if(retroHudPixels[(y+yy)*640+x+xx]!=wanted)I_Error("Minimal HUD discarded source face texels");
+   }
+   p.armorpoints=0;drawRetroHud();if(count(retroHudPixels,47,160,28,40))I_Error("Zero armour should be hidden");p.armorpoints=63;
+  }
   if(style==4){
+   drawRetroHud();HudArt art{retroHudPixels};auto face=art.image(faceName());
+   const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+   for(int yy=0;yy<face->height;++yy)for(int xx=0;xx<face->width;++xx){size_t i=(yy*face->width+xx)*2;
+    if(!face->pixels[i+1])continue;auto rgb=pal+face->pixels[i]*3;
+    unsigned wanted=(unsigned(face->pixels[i+1])<<24)|(unsigned(gammatable[usegamma][rgb[0]])<<16)|(unsigned(gammatable[usegamma][rgb[1]])<<8)|gammatable[usegamma][rgb[2]];
+    for(int y=0;y<2;++y)for(int x=0;x<2;++x)
+     if(retroHudPixels[((168-face->top+yy)*2+y)*640+(143-face->left+xx)*2+x]!=wanted)I_Error("Full HUD face offsets are wrong");
+   }
    for(int width:{320,427,576,854}){auto pixels=widePixels(width);if(pixels.size()!=size_t(width)*32*4)I_Error("Wrong wide HUD dimensions");
     for(size_t i=3;i<pixels.size();i+=4)if(pixels[i]!=255)I_Error("Wide HUD has gaps");
     for(int y=0;y<32;++y)for(int x=0;x<320;++x)for(int c=0;c<3;++c)
      if(pixels[(size_t(y)*width+x+(width-320)/2)*4+c]!=gammatable[usegamma][wideSource[(y*576+x+128)*4+c]])I_Error("Wide HUD centre artwork shifted");
    }
-   buildRetroWideHud(960,1920);if(retroWideHudQuad.size()!=6||!retroWideHudTexture)I_Error("Wide HUD background missing");
+   buildRetroWideHud(960,1920);if(retroWideHudQuad.size()!=6||retroHudQuad.size()!=18||!retroWideHudTexture)I_Error("Wide HUD layers missing");
   }
  }
- settings=saved;players[displayplayer]=player;retroWideHudVisible=false;retroWideHudQuad.clear();
- puts("PASS Retro HUDs: minimal icons, live health/ammo, classic widgets and gap-free 4:3/widescreen/ultrawide art");return 1;
+ settings=saved;players[displayplayer]=player;retroWideHudVisible=retroHudVisible=false;retroWideHudQuad.clear();retroHudQuad.clear();
+ puts("PASS Retro HUDs: source-resolution face, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
 }
 #endif

@@ -114,6 +114,7 @@ constexpr float bounceStrength=1.0f;
 // Bake-only static lights near the eye, for the fog glow (collectSurfaceLights).
 struct StaticFog { float x,y,z,radius,strength;std::array<float,3> color; };
 struct Debris { float x,y,z,vx,vy,vz,born,life,size; std::array<float,3> color; float light=1;bool liquidHit=false; }; // color unlit.
+void dentFlat(int sector,bool ceiling,float x,float y,bool blast);
 struct FlatDecal { float x,y,born,size;int sector;bool ceiling,flip; };
 struct WallSpan { Point a,b;float bottom,top,anchor;int texture; };
 // Where a ray meets a wall (firstSolidWall).

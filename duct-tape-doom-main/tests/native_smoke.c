@@ -2046,6 +2046,18 @@ void I_TestFrame(void)
         extern void I_TestBloodStress(void);I_TestBloodStress();
         puts("PASS blood stress: both styles");I_Quit();return;
     }
+    if(getenv("DOOM_TEST_IMPACT_DENTS")){
+        extern int I_TestImpactDents(int);
+        static int staged;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int view=getenv("DOOM_TEST_IMPACT_DENTS_VIEW")!=NULL;
+        if(!staged){if(!I_TestImpactDents(view))return;staged=1;}
+        if(!view)I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_RETRO_HUD_VIEW")){
+        /* Stable original pistol and camera; rendercheck owns capture/exit. */
+        return;
+    }
     if(getenv("DOOM_TEST_RETRO_HUD")){
         extern int I_TestRetroHUD(void);
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;

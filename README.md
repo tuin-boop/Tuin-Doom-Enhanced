@@ -10,6 +10,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [carved impacts update](docs/changes/RELEASE-2026-12-20-CARVED-IMPACTS.md) adds optional [cosmetic impact dents](CARVED-IMPACT-DENTS.md), fixes Retro HUD detail and framing, and restores visible gun fumes. Enable **Carved impact dents (cosmetic)** in **F4 > Destruction** or the F1 guide, with **Breakable surfaces off**. Rocket craters follow the surface texture, continue across wall seams and corners, and respond to the flashlight. Bullet chips keep their own smaller profile.
+
 The [December 20 release](docs/changes/RELEASE-2026-12-20-FLASHLIGHT-SMOKE.md) adds a [handheld flashlight](HANDHELD-FLASHLIGHT.md), optional [QuakeVR rocket effects](QUAKEVR-ROCKET-IMPACTS.md), and softer, longer-lasting indoor smoke.
 
 **Hold F** to equip or put away the flashlight; **tap F** still toggles bullet time. The weapon lowers while the light is out. A weapon number key puts the light away and selects that weapon. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.

@@ -240,10 +240,12 @@ static void addFluidMark(int line,int side,int section,int sector,bool ceiling,f
     }
 }
 static void fluidBulletMark(int line,int side,int section,float along,float relativeZ) {
+    if(dentsEnabled())return;
     if(!settings.fluidWeapons)return;
     resetFluidEffects();addFluidMark(line,side,section,-1,false,along,relativeZ,int(randomRange(0,4.99f)),.5f);
 }
 void fluidBulletFlat(int sector,bool ceiling,float x,float y) {
+    if(dentsEnabled())return;
     if(!settings.fluidWeapons)return;
     resetFluidEffects();addFluidMark(-1,0,0,sector,ceiling,x,y,int(randomRange(0,4.99f)),.5f);
 }
@@ -293,6 +295,7 @@ static void rocketRoomSmoke(mobj_t *mo){
 void fluidProjectileImpact(mobj_t *mo) {
     if(liquidProjectileImpact(mo))return;
     rocketRoomSmoke(mo);
+    dentRocket(mo);
     quakeRocketImpact(mo);
     if(mo&&mo->type==MT_ROCKET&&p_diglastchanged>0){
         dropOldLevelImpacts();
@@ -330,7 +333,7 @@ void fluidProjectileImpact(mobj_t *mo) {
         u=std::clamp(((x+vx/len*hit.t-span.a.x)*dx+(y+vy/len*hit.t-span.a.y)*dy)/l,0.f,l);anchor=z+units(mo->height)*.5f+vz/len*hit.t-span.anchor;
     }
     auto mark=[&](int mask,float scale,std::array<float,3> color=std::array<float,3>{0,0,0},float start=56,float life=60){addFluidMark(line,side,section,sector,ceiling,u,anchor,mask,scale,color,start,life);};
-    if(mo->type==MT_ROCKET)mark(5,.5f);
+    if(mo->type==MT_ROCKET){if(!dentsEnabled())mark(5,.5f);}
     else if(mo->type==MT_PLASMA){int mask=6+int(randomRange(0,1.99f));mark(mask,.55f);mark(mask,.55f,{208/255.f,196/255.f,249/255.f},.5f,1.5f);}
     else {mark(8+int(randomRange(0,1.99f)),1);mark(10+int(randomRange(0,1.99f)),1,{.5f,1,.5f},1,4);}
 }
@@ -480,7 +483,7 @@ static void drawFluidEffects(const Uniforms &camera) {
     for(auto &b:smokeBatches)b.second.clear();
     float now=gameSeconds();
     fluidMarks.erase(std::remove_if(fluidMarks.begin(),fluidMarks.end(),[&](const auto &m){return now-m.born>=m.life||now<m.born||(m.line>=0&&P_AnimatedWallProtected(m.line,m.side));}),fluidMarks.end());
-    for(auto &m:fluidMarks){int lump=fluidImage(m.mask);const auto &im=fluidMasks[m.mask];
+    for(auto &m:fluidMarks){if(dentsEnabled()&&m.mask<=5)continue;int lump=fluidImage(m.mask);const auto &im=fluidMasks[m.mask];
         float alpha=std::clamp((m.life-(now-m.born))/(m.life-m.fadeStart),0.f,1.f)*(m.mask<5?.85f:1.f);
         auto &out=decalBatches[lump];float hw=im.w*m.size*.5f,hh=im.h*m.size*.5f;
         if(m.line>=0){float excavation[4];if(P_GlobalDigEnabled()&&P_GlobalDigBounds(m.line,m.side,excavation))continue;WallSpan span;if(!wallSpan(lines[m.line],m.side,m.section,span))continue;
@@ -529,7 +532,7 @@ static void drawFluidEffects(const Uniforms &camera) {
         // Effects are billboards. Without MODE_SPRITE, the stippled-fire bit
         // (4096) aliases MODE_SCENERY_RETURN in world.vert: depth is moved to
         // the sky curtain and the fire tint is zeroed, producing a black square.
-        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|(draw.room?MODE_RGBA_EFFECT:0u)|((p.mask==14||p.fullBright)?4096u:0u)};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
+        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|(draw.room?MODE_RGBA_EFFECT:0u)|(!draw.room&&(p.mask==18||p.ownerRelative)?MODE_MUZZLE_FUME:0u)|((p.mask==14||p.fullBright)?4096u:0u)};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
         auto &out=softSmoke?smokeBatches[lump]:p.add?effectAddBatches[lump]:effectBatches[lump];quad(out,v(-h,h,0,0),v(h,h,tw,0),v(h,-h,tw,th),v(-h,-h,0,th));
     }
 }

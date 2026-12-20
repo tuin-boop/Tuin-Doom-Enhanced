@@ -302,6 +302,10 @@ void drawOverlays(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,const Fr
         SDL_GPUTextureSamplerBinding barImage={gpu(retroWideHudTexture),nearestClamp};
         SDL_BindGPUFragmentSamplers(pass,0,&barImage,1);drawVertices(pass,retroWideHudQuad);
     }
+    if(!retroHudQuad.empty()&&retroHudTexture){
+        SDL_GPUTextureSamplerBinding retroImage={gpu(retroHudTexture),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&retroImage,1);drawVertices(pass,retroHudQuad);
+    }
     SDL_GPUTextureSamplerBinding hudImage={hudTexture,nearestClamp};
     SDL_BindGPUFragmentSamplers(pass,0,&hudImage,1);
     drawVertices(pass,hud);

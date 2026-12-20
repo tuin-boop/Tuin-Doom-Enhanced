@@ -149,17 +149,21 @@ void quakeRocketLights(const Uniforms &camera){
 }
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestQuakeBlastRewind(int restore){
-    static std::vector<QuakeBlastParticle> baseline;static int oldOption;
+    static std::vector<QuakeBlastParticle> baseline;static std::vector<ImpactDent> dentBaseline;static int oldOption,oldDents,oldDestruction;
     if(!restore){
         oldOption=settings.quakeRocketImpact;settings.quakeRocketImpact=1;
+        oldDents=settings.impactDents;oldDestruction=settings.breakableWalls;settings.impactDents=1;settings.breakableWalls=0;
+        auto *source=players[displayplayer].mo;dropOldLevelImpacts();dentFlat(int(source->subsector->sector-sectors),false,units(source->x),units(source->y),true);dentBaseline=impactDents;
         mobj_t rocket=*players[displayplayer].mo;rocket.type=MT_ROCKET;rocket.target=players[displayplayer].mo;
         rocket.z=players[displayplayer].viewz;rocket.momx=rocket.momy=rocket.momz=0;
         quakeRocketImpact(&rocket);baseline=quakeBlastParticles;
     }else{
         if(baseline.empty()||quakeBlastParticles.size()!=baseline.size()||memcmp(baseline.data(),quakeBlastParticles.data(),baseline.size()*sizeof(baseline[0])))
             I_Error("Rewind did not restore exact Quake rocket particles");
+        if(dentBaseline.empty()||dentBaseline.size()!=impactDents.size()||memcmp(dentBaseline.data(),impactDents.data(),dentBaseline.size()*sizeof(ImpactDent)))I_Error("Rewind did not restore cosmetic impact dents");
+        settings.impactDents=oldDents;settings.breakableWalls=oldDestruction;dentBaseline.clear();
         settings.quakeRocketImpact=oldOption;baseline.clear();
-        puts("PASS Quake explosion rewind: exact particle and molten-debris state restored");
+        puts("PASS Quake explosion rewind: exact particles, molten debris and cosmetic impact dents restored");
     }
 }
 extern "C" int I_TestQuakeRocketImpact(){

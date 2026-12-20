@@ -178,6 +178,7 @@ struct Settings {
     int liveReadouts=1; // The LED readouts painted into computer textures change their cells now and then (doom_screen_readouts).
     int glowingEyes=1; // The eyes painted into monster artwork glow in the dark, with bloom (sprite_eyes.h).
     int windowGlass=1; // Windows found in the map get glass that reflects and shatters when shot through.
+    int impactDents=0; // Cosmetic QuakeVR-style carved decals, without geometry damage.
     int gunImpacts=1;
     int breakableWalls=1;
     int destruction2=0; // Experimental material-aware destruction and physical rubble.

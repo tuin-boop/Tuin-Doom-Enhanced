@@ -721,6 +721,20 @@ if(DOOM_BUILD_SDL)
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_QUAKE_ROCKET=1"
                 PASS_REGULAR_EXPRESSION "PASS Quake rocket explosions:")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data/dents.cfg"
+                "startup_guide 0\naccelerated 1\nfullscreen 0\nwidescreen 1\nhud_style 3\n")
+            add_test(NAME gpu-carved-dent-lit-colours COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics dents.cfg -nosound -window -rendercheck dent-lit-wall.png -rendertic 30)
+            set_tests_properties(gpu-carved-dent-lit-colours PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_IMPACT_DENTS=1;DOOM_TEST_IMPACT_DENTS_VIEW=1;DOOM_TEST_DENT_WALL_VIEW=1;DOOM_TEST_DENT_LIGHT_VIEW=1;DOOM_TEST_DENT_PIXELS=1"
+                PASS_REGULAR_EXPRESSION "PASS carved dent pixels:")
+            add_test(NAME gpu-carved-impact-dents COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics preview.cfg -nosound -window)
+            set_tests_properties(gpu-carved-impact-dents PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_IMPACT_DENTS=1"
+                PASS_REGULAR_EXPRESSION "PASS carved impact dents:")
             add_test(NAME gpu-retro-huds COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -graphics preview.cfg -nosound -window)
             set_tests_properties(gpu-retro-huds PROPERTIES

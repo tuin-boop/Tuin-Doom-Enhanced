@@ -371,6 +371,9 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,const
     SDL_BindGPUGraphicsPipeline(pass,shadowPipeline);
     for(const auto &batch:shadowBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);
+    pushWorldUniforms(render,camera);bindLightBlockers(pass);
+    SDL_GPUTextureSamplerBinding dentColors={paletteTexture,nearestClamp};
+    SDL_BindGPUFragmentSamplers(pass,1,&dentColors,1);
     for(const auto &batch:decalBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,particleVertices);
     drawVertices(pass,handheldFlashlightBeam);
@@ -626,7 +629,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     for(auto &v:hud)v.x=(v.x*view.uiWidth+2*view.uiX+view.uiWidth-width)/width;
     std::vector<Vertex> cross;if(!director_view_active&&!pdaActive)cross=crosshairVertices(view.worldW,view.worldH);
     buildRetroWideHud(view.uiWidth,width);
-    std::vector<const std::vector<Vertex>*> transient={&hud,&cross,&retroWideHudQuad};
+    std::vector<const std::vector<Vertex>*> transient={&hud,&cross,&retroWideHudQuad,&retroHudQuad};
     if(teleporterPreview.active){
         transient.push_back(&teleporterPreview.surface);transient.push_back(&teleporterPreview.rim);
         for(const auto &batch:teleporterPreview.sprites)transient.push_back(&batch.second);

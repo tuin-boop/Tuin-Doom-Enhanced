@@ -77,6 +77,7 @@ boolean planeImpact(sector_t *sector,boolean ceiling,fixed_t fx,fixed_t fy,fixed
         return true;
     }
     shotFlat(index,ceiling,x,y,z);
+    dentFlat(index,ceiling,x,y,false);
     fluidBulletFlat(index,ceiling,x,y);
     if(!settings.gunImpacts)return false;
     if(flatDecals.size()>=96)flatDecals.erase(flatDecals.begin());

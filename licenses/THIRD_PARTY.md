@@ -76,3 +76,11 @@ source and embedded originals are retained in
 https://github.com/vittorioromeo/quakevr . Tuin's model adapter, mouse-follow
 pose and lighting integration are implemented natively; no Quake game data
 or OpenXR runtime is required.
+
+## Cosmetic carved impact dents
+
+The ragged bowl/rim profile in `platform/shaders/impact_dent.glsl` adapts
+QuakeVR's `CarveRag`/`CarveProfile`/`CarveHeight` in `vr_glsl_world.h` at commit
+5187f3e5e01df56ee1350ef3f9425caf828cf390. Bullet/blast dimensions follow
+`vr_decals.cpp`'s impact shapes. Vittorio Romeo and contributors, GPL-2.0;
+see `licenses/QUAKEVR-GPL-2.0.txt` and `CARVED-IMPACT-DENTS.md`.

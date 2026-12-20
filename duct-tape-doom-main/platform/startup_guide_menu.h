@@ -56,7 +56,7 @@ static const char *guideRelated[]={
  "run_replay_smooth", "", "", "", "", "", "breakable_walls|through_walls|door_blowout|breach_doors",
  "hit_flinch|death_motion|advanced_tactics|aggressive_ai", "baked_lights|window_glass|shootable_lights|flashlight_shadows",
  "sky_layers|weather|fog|outdoor_wall_finish", "room_acoustics|sound_output|ambience|footsteps", "romero_commentary", "hud_style|hud_scale|voxel_models|fps",
- "controller_auto_aim", "fps|scale|msaa|bake_only_lights", "teleporter_previews", "secret_dissolve", "breakable_walls|destruction2|through_walls|breach_doors", "quake_rocket_impact", "hud_style"};
+ "controller_auto_aim", "fps|scale|msaa|bake_only_lights", "teleporter_previews", "secret_dissolve", "breakable_walls|destruction2|through_walls|breach_doors", "quake_rocket_impact", "hud_style", "impact_dents|breakable_walls"};
 static_assert(sizeof(guideRelated)/sizeof(*guideRelated)==guidePageCount,"Every chapter needs a controls mapping");
 Option *guideFind(const std::string &key){for(auto &tab:guide.tabs)for(auto &section:tab.sections)for(auto &o:section.options)if(o.key&&key==o.key)return &o;return nullptr;}
 const char *guideToolTab(){switch(guide.page){case 1:case 20:return "Game";case 15:case 14:return "Run Replays";

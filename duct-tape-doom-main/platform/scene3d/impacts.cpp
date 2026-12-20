@@ -10,6 +10,7 @@ extern "C" {
 }
 #include "../../../map_world.h"
 extern const lab::MapWorld *SV_MapWorld();
+extern "C" int prndindex;
 
 namespace doom3d {
 std::map<int,std::vector<Vertex>> smokeBatches;
@@ -28,11 +29,12 @@ struct DoorShield {int line,side,kind;float along,z,born;};
 static std::vector<DoorShield> doorShields;
 static std::set<std::pair<int,int>> detachedDoorEdges;
 static int doorSupportTic=-1;
+static void clearImpactDents();
 static unsigned decalLevelSerial;
 std::minstd_rand impactRandom(1993);
 // Impacts from a previous level go once the engine has moved on.
 void dropOldLevelImpacts() {
-    if(decalLevelSerial!=r_levelserial){wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();doorPanels.clear();doorShields.clear();detachedDoorEdges.clear();doorSupportTic=-1;decalLevelSerial=r_levelserial;}
+    if(decalLevelSerial!=r_levelserial){clearImpactDents();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();doorPanels.clear();doorShields.clear();detachedDoorEdges.clear();doorSupportTic=-1;decalLevelSerial=r_levelserial;}
 }
 // A block size map units across (tall times as high), but never under one
 // Doom pixel, set on the Doom-pixel grid at its depth: a pixel of an old
@@ -82,6 +84,8 @@ bool wallSpan(const line_t &line,int side,int section,WallSpan &span) {
     else {span.bottom=floorZ(front);span.top=floorZ(back);span.anchor=span.top;span.texture=s.bottomtexture;}
     return span.top>span.bottom;
 }
+#include "impact_dents.inc"
+static void clearImpactDents(){impactDents.clear();}
 #include "impact_particles.inc"
 #include "surface_glow.inc"
 #include "quake_rocket_effects.inc"
@@ -150,6 +154,18 @@ extern "C" void I_TestIndoorSmokeDefaults(){
     indoorSmoke.clear();settings.fluidIndoorSmoke=0;
     barrelBlast(barrel,units(barrel.x),units(barrel.y),units(barrel.z));
     if(!indoorSmoke.empty())I_Error("Disabled smoke still emitted from barrels");
+    int firing=settings.fluidFiringSmoke,hot=settings.fluidHotSmoke;
+    settings.fluidWeapons=settings.fluidFiringSmoke=settings.fluidHotSmoke=1;
+    fluidParticles.clear();fluidFiringSmoke(&players[displayplayer],1,0,0,1,0,0);
+    fluidBarrelSmoke(&players[displayplayer],0,0,0,8,.5f,1,0);
+    Uniforms fumeCamera{};auto *viewer=players[displayplayer].mo;
+    float a=float(viewer->angle*(2.0*doomPi/4294967296.0));
+    fumeCamera.eye[0]=units(viewer->x);fumeCamera.eye[1]=units(viewer->y);fumeCamera.eye[2]=units(players[displayplayer].viewz);
+    fumeCamera.forward[0]=std::cos(a);fumeCamera.forward[1]=std::sin(a);fumeCamera.right[0]=-std::sin(a);fumeCamera.right[1]=std::cos(a);fumeCamera.up[2]=1;
+    drawFluidEffects(fumeCamera);bool closeFume=false;
+    for(auto &batch:smokeBatches)for(auto &v:batch.second)if(v.mode&MODE_MUZZLE_FUME)closeFume=true;
+    if(!closeFume)I_Error("Gun fumes lost their short camera-fade tag");
+    settings.fluidFiringSmoke=firing;settings.fluidHotSmoke=hot;
     room->ceilingpic=ceiling;settings.fluidIndoorSmoke=smoke;settings.fluidWeapons=fluid;settings.quakeRocketImpact=quake;
     indoorSmoke=std::move(oldSmoke);fluidParticles=std::move(oldFluid);fluidBursts=std::move(oldBursts);fluidMarks=std::move(oldMarks);
     quakeBlastParticles=std::move(oldQuake);impactRandom=random;
@@ -168,6 +184,7 @@ void wallImpact(line_t *line,int side,fixed_t fx,fixed_t fy,fixed_t fz) {
     float along=std::clamp(((x-span.a.x)*ex+(y-span.a.y)*ey)/len,0.0f,len);
     float now=leveltime/(float)TICRATE;
     shotWall(*line,side,section,along,x,y,z);
+    dentWall(int(line-lines),side,section,along,z-span.anchor,false);
     fluidBulletMark(int(line-lines),side,section,along,z-span.anchor);
     if(!settings.gunImpacts)return;
     if(!P_AnimatedWallProtected(int(line-lines),side)){
@@ -321,7 +338,7 @@ void craterCrumble(float x,float y,float z){
 }
 void barrelBlast(const mobj_t &thing,float x,float y,float z) {
     blastRoomSmoke(thing,x,y,z);
-    dropOldLevelImpacts();
+    dropOldLevelImpacts();dentFlat(int(thing.subsector->sector-sectors),false,x,y,true);
     environmentBlast(x,y,z+24,1);
     glassBlast(x,y,z+24,128);
     blastLights(x,y,z+24,128);
@@ -493,9 +510,10 @@ void buildImpacts(const Uniforms &camera) {
     dropOldLevelImpacts();
     float now=gameSeconds();
     drawDoorPanels(now);
+    buildImpactDents(camera);
     scorches.erase(std::remove_if(scorches.begin(),scorches.end(),[&](const Scorch &d){return now-d.born>60||now<d.born;}),scorches.end());
     const auto &blast=effectSprite(GAME_SPRITE_EXPLOSION);
-    if(blast.numframes>2&&!scorches.empty()) {
+    if(!dentsEnabled()&&blast.numframes>2&&!scorches.empty()) {
         // Scorches reuse a fireball frame's coverage, clipped to the sector floor.
         int lump=firstspritelump+blast.spriteframes[2].lump[0];Image &image=lumpImage(lump,false);
         for(const auto &d:scorches) {
@@ -572,7 +590,7 @@ float valueNoise(float x,float y,float cell,uint32_t seed) {
     float top=a+(b-a)*fx,bottom=c+(d-c)*fx;
     return top+(bottom-top)*fy;
 }
-void impactsShutdown() {resetEnvironment();smokeBatches.clear();quakeBlastParticles.clear();quakeBlastMesh.clear();fluidParticles.clear();fluidBursts.clear();fluidMarks.clear();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();impactParticles.clear();gunPuffs.clear();}
+void impactsShutdown() {clearImpactDents();resetEnvironment();smokeBatches.clear();quakeBlastParticles.clear();quakeBlastMesh.clear();fluidParticles.clear();fluidBursts.clear();fluidMarks.clear();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();impactParticles.clear();gunPuffs.clear();}
 } // namespace doom3d
 
 #ifdef DOOM_TEST_DRIVER
@@ -889,6 +907,7 @@ extern "C" void I_TestImpactOptions() {
 #include "../rewind_state.h"
 namespace doom3d {
 void rewindImpacts() {
+ doomrewind::vector(impactDents);
  doomrewind::vector(wallDecals);doomrewind::vector(flatDecals);doomrewind::vector(debris);doomrewind::vector(scorches);
  doomrewind::vector(doorPanels);doomrewind::vector(doorShields);
  doomrewind::object(detachedDoorEdges,detachedDoorEdges.size()*48);REWIND_STATE(doorSupportTic);REWIND_STATE(impactRandom);
