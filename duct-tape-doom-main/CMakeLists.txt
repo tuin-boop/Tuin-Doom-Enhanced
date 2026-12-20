@@ -551,7 +551,7 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics test.cfg -nosound -window)
             set_tests_properties(gpu-destruction2-save-load PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
                 TIMEOUT 90)
-            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsliding_doors 0\n")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsliding_doors 0\nbreakable_walls 1\nsecret_dissolve 0\n")
             add_test(NAME gpu-moving-door-damage COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-moving-door-damage PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data"
@@ -560,15 +560,17 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-destruction2-moving-door PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
                 TIMEOUT 90 ENVIRONMENT "DOOM_TEST_MOVING_DOOR=1" PASS_REGULAR_EXPRESSION "PASS moving door damage:")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-data/sliding.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\n")
             add_test(NAME gpu-sliding-doors COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
-                -solidmaps -nosound -window -rendercheck unused.png -rendertic 10000000)
+                -solidmaps -graphics sliding.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-sliding-doors PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_SLIDING_DOORS=1" PASS_REGULAR_EXPRESSION "PASS sliding doors native:")
             foreach(door_sector IN ITEMS 83 85)
                 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-${door_sector}")
+                file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-${door_sector}/sliding.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\n")
                 add_test(NAME gpu-sliding-door-${door_sector} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
-                    -solidmaps -nosound -window -rendercheck door.png -rendertic 10000000)
+                    -solidmaps -graphics sliding.cfg -nosound -window -rendercheck door.png -rendertic 10000000)
                 set_tests_properties(gpu-sliding-door-${door_sector} PROPERTIES
                     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sliding-door-${door_sector}" TIMEOUT 90
                     ENVIRONMENT "DOOM_TEST_SLIDING_DOORS=1;DOOM_TEST_SLIDING_SECTOR=${door_sector}"
@@ -619,13 +621,14 @@ if(DOOM_BUILD_SDL)
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/blood-stress-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_BLOOD_STRESS=1" PASS_REGULAR_EXPRESSION "PASS blood stress:")
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data/splats.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nhud_style 4\n")
             add_test(NAME gpu-doomretro-splats COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
-                -nosound -window -rendercheck retro-splat-view.png -rendertic 10000000)
+                -graphics splats.cfg -nosound -window -rendercheck retro-splat-view.png -rendertic 10000000)
             set_tests_properties(gpu-doomretro-splats PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_RETRO_SPLAT_VIEW=1" PASS_REGULAR_EXPRESSION "PASS Retro splat rendering:")
             add_test(NAME gpu-doomretro-splats-down COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
-                -nosound -window -rendercheck retro-splat-down.png -rendertic 10000000)
+                -graphics splats.cfg -nosound -window -rendercheck retro-splat-down.png -rendertic 10000000)
             set_tests_properties(gpu-doomretro-splats-down PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_RETRO_SPLAT_VIEW=1;DOOM_TEST_RETRO_SPLAT_LOOK=-1.05"

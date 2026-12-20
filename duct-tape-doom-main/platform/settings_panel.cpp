@@ -76,6 +76,7 @@ bool hasAuthored(const Settings&) {return Game_HasEffect(GAME_EFFECT_AUTHORED_EP
 }
 
 void fitGame(Settings &s) {
+    if(s.breakableWalls)s.impactDents=0;
     s.deathRagdoll=s.deathGuided=s.deathBlast=0; // Keep the existing, individually toggled death behavior.
     if(!Game_HasEffect(GAME_EFFECT_WINDOW_GLASS))s.windowGlass=0;
     if(!Game_HasEffect(GAME_EFFECT_SHOOTABLE_LIGHTS))s.shootableLights=0;
@@ -98,10 +99,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 slider("fov","Field of view",&s.fov,60,120,5,"Measured against the classic 4:3 view."),
                 check("widescreen","Widescreen",&s.widescreen,"Show more world at the sides rather than stretching it.")}},
             {"View",{
-                choice("hud_style","HUD style",&s.hudStyle,{"Classic","Modern compact","Modern tactical","Doom Retro minimal","Doom Retro widescreen"},{0,1,2,3,4},"Choose classic, modern panels, Doom Retro minimal icons, or a full widescreen status bar.",[](const Settings &d){return d.accelerated!=0;}),
-                choice("hud_face","Modern HUD face",&s.hudFace,{"Hidden","Left","Center"},{0,1,2},"Doomguy's face keeps its live damage, firing and pickup expressions.",[](const Settings &d){return d.accelerated&&(d.hudStyle==1||d.hudStyle==2);}),
-                slider("hud_scale","Modern HUD size",&s.hudScale,50,100,5,"Scale the modern HUD from 50 to 100 percent.",[](const Settings &d){return d.accelerated&&(d.hudStyle==1||d.hudStyle==2);}),
-                choice("hud_layout","Modern HUD layout",&s.hudLayout,{"Bottom corners","Bottom centered","Top corners"},{0,1,2},"Choose where the health, armor, ammo and face panels sit.",[](const Settings &d){return d.accelerated&&(d.hudStyle==1||d.hudStyle==2);}),
+                choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen"},{3,4},"Choose the minimal corner HUD or the full widescreen status bar. Press - or + during play to switch between them.",[](const Settings &d){return d.accelerated!=0;}),
                 check("look","Mouse look",&s.look,"Mouse look tilts the camera; combat keeps DOOM's automatic aiming."),
                 check("invert_look","Invert mouse look",&s.invertLook,"Moving the mouse forward tilts the view down, like a flight stick.",
                     [](const Settings &d){return d.look!=0;}),
@@ -157,9 +155,9 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("electrical_damage","Damaged machinery sputtering",&s.electricalDamage,"Broken powered panels and lights briefly sputter with sparks and local flashes. Requires Shootable lights and emissive lighting.",[](const Settings &d){return d.environmentEffects&&d.shootableLights&&d.emissive;})}}}},
         {"Effects",{
             {"Destruction and doors",{
-                check("secret_dissolve","Dissolving secret walls (experimental)",&s.secretDissolve,"Off by default. Conservatively recognises concealed unkeyed manual doors directly beside a secret sector, or through a tiny connector. The full wall fractures around its centre into textured pieces that tumble outward and vanish. Original door timing, collision, saves and rewind remain unchanged. Custom maps may be misidentified. Enabling requires confirmation."),
+                check("secret_dissolve","Heavy stone secret slabs (experimental)",&s.secretDissolve,"On by default. Conservatively recognises concealed unkeyed manual doors directly beside a secret sector, or through a tiny connector. A wall-textured slab shakes briefly, rises slowly, then accelerates with grinding and falling dust. Collision follows the actual opening; saves and rewind preserve the motion. Custom maps may be misidentified. Enabling requires confirmation."),
                 check("sliding_doors","Split sliding doors (experimental)",&s.slidingDoors,"Off by default. Supported rectangular doors split at the centre and slide into both sides. Walking and shooting use the widening gap. Unusual doors retain vertical motion. Local accelerated solid maps only; sliding panels cannot be excavated in this trial.",[](const Settings &d){return d.accelerated!=0;}),
-                check("impact_dents","Carved impact dents (cosmetic)",&s.impactDents,"QuakeVR-style fake craters distort the surface's own texture. Bullets, rockets and barrels leave recessed-looking dents; monster fireballs and similar projectiles leave smaller craters. No collision or geometry changes. Active with Breakable surfaces off; animated walls and liquids are excluded."),
+                check("impact_dents","Carved impact dents (cosmetic)",&s.impactDents,"QuakeVR-style fake craters distort the surface's own texture. Bullets, rockets and barrels leave recessed-looking dents; monster fireballs and similar projectiles leave smaller craters. No collision or geometry changes. On by default. Enabling Breakable surfaces switches this off; animated walls and liquids are excluded.",[](const Settings &d){return !d.breakableWalls;}),
                 check("breakable_walls","Breakable surfaces (experimental)",&s.breakableWalls,solidMapText("Rocket and barrel blasts excavate shared wall, floor and ceiling geometry. Off prevents new damage; existing passages remain until restarting the level. New solid-map saves retain damage.","Rocket impacts excavate walls, floors and ceilings. Wall depth stops before the next map boundary. Off restores original surfaces and collision; existing damage returns when enabled.")),
                 check("destruction2","Destruction 2.0 (experimental)",&s.destruction2,"Off by default. Material-specific crater interiors and resistance, cumulative door fatigue, frame support checks, larger unsupported fragments and bounded physical chunks that bounce against the map. Thin backing only breaks when the matching wall/door breach option permits it. Chunk bodies are cosmetic and do not block actors. Local accelerated solid maps only; saves and rewind retain fragment motion. Requires Breakable surfaces. Emergency Reset switches this off.",[](const Settings &d){return d.breakableWalls&&d.accelerated;}),
                 choice("wall_damage","Wall damage",&s.wallDamage,{"100%","150%","200%","250%","300%","350%","400%","450%","500%"},{100,150,200,250,300,350,400,450,500},solidMapText("Strength of new excavation: 100% is normal; 500% digs up to five times deeper per impact. Does not change damage to actors.","Excavation strength per hit against walls and doors. 100% is normal; 500% adds five times as much damage per hit, so breaches take fewer shots. Applies to new damage only. Monster damage and floor/ceiling craters are unchanged."),[](const Settings &d){return d.breakableWalls!=0;}),
@@ -598,6 +596,7 @@ template<class Visit> void eachOption(Settings &s,Visit visit) {
 static double oldDeath[4]={1,1,0,0},oldHit[2]={1,1},oldBlood[3]={1,1,1};   // varied, falls, ragdoll, blast; motion, flinch; blood, spray, shine
 static bool readOld[3],readNew[3];
 void readOption(Settings &s,const char *key,double value) {
+    if(!strcmp(key,"hud_style")&&value>=0&&value<3){s.hudStyle=3;return;}
     static const char *const olds[][4]={{"varied_deaths","death_falls","death_ragdoll","death_blast"},{"death_motion","hit_flinch"},{"blood","blood_spray","blood_shine"}};
     double *into[]={oldDeath,oldHit,oldBlood};
     static const char *const news[]={"deaths","hit_reactions","blood_level"};
@@ -614,6 +613,8 @@ void readOption(Settings &s,const char *key,double value) {
     });
 }
 void finishReading(Settings &s) {
+    if(s.breakableWalls)s.impactDents=0;
+    if(s.hudStyle!=3&&s.hudStyle!=4)s.hudStyle=3;
     // Migrate old Z/C peeking without stealing the rewind key or the other lean.
     if(s.peekLeft==SDL_SCANCODE_Z)s.peekLeft=s.peekRight==SDL_SCANCODE_X?SDL_SCANCODE_V:SDL_SCANCODE_X;
     if(s.peekRight==SDL_SCANCODE_Z)s.peekRight=s.peekLeft==SDL_SCANCODE_C?SDL_SCANCODE_V:SDL_SCANCODE_C;

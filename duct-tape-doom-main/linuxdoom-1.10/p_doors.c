@@ -174,7 +174,7 @@ void T_VerticalDoor (vldoor_t* door)
       case 1:
 	// UP
 	res = T_MovePlane(door->sector,
-			  door->speed,
+			  R_SecretDoorSpeed ? R_SecretDoorSpeed(door->sector, door->speed) : door->speed,
 			  door->topheight,
 			  false,1,door->direction);
     if (R_DoorMotion && door->sector->ceilingheight > oldheight)

@@ -10,6 +10,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [secret slabs and HUD switching update](docs/changes/RELEASE-2026-12-20-SECRET-SLABS-HUDS.md) adds heavy wall-textured secret slabs, secret discovery audio from a local Quake install (with a Doom fallback), and **- / +** switching between the two Retro HUDs. It fixes wall-crater colour and doubled seams. Secret slabs and cosmetic impacts now default on; real destruction and split sliding doors default off.
+
 The [crater wrapping and lighting update](docs/changes/RELEASE-2026-12-20-WRAPPED-CRATERS.md) extends blast craters across floor sectors, step faces and wall-to-ground edges. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. Crater textures now receive baked room lighting as well as dynamic and flashlight light; final darkening is 80% on floors and 50% on walls.
 
 The [carved impacts update](docs/changes/RELEASE-2026-12-20-CARVED-IMPACTS.md) adds optional [cosmetic impact dents](CARVED-IMPACT-DENTS.md), fixes Retro HUD detail and framing, and restores visible gun fumes. Enable **Carved impact dents (cosmetic)** in **F4 > Destruction** or the F1 guide, with **Breakable surfaces off**. Rocket craters follow the surface texture, continue across wall seams and corners, and respond to the flashlight. Bullet chips keep their own smaller profile.
@@ -30,9 +32,9 @@ The [December 19 release](docs/changes/RELEASE-2026-12-19-DESTRUCTION-PORTALS.md
 
 [Destruction 2.0](DESTRUCTION-2.0.md) is a separate, off-by-default experiment with material interiors and resistance, cumulative door fatigue, frame support checks and bounded physical chunks. F4 and the startup guide offer the same toggle; Emergency Reset disables it.
 
-The startup guide now includes **Emergency Reset**, which resets mod options after confirmation with destruction, door breaches and door experiments switched off. The existing small Romero portrait appears with “Don’t you worry, I got ya covered.” HUD size, fullscreen, saved games and recordings are kept.
+The startup guide now includes **Emergency Reset**, which resets mod options after confirmation with real destruction, door breaches and sliding doors switched off. Cosmetic impact dents and heavy secret slabs are on. The existing small Romero portrait appears with “Don’t you worry, I got ya covered.” HUD size, fullscreen, saved games and recordings are kept.
 
-An optional [secret-wall dissolve experiment](SECRET-WALL-DISSOLVE.md) breaks concealed walls apart from the centre into textured, tumbling fragments. It starts off and requires confirmation in F4 or the startup guide.
+[Heavy stone secret slabs](SECRET-WALL-DISSOLVE.md) are on by default: concealed walls shake briefly, rise slowly, then accelerate with grinding and dust. Split sliding doors remain off by default. [Cosmetic impact dents](CARVED-IMPACT-DENTS.md) start on; enabling real destruction switches them off.
 
 Nearby [teleporter previews](TELEPORTER-PREVIEWS.md) show the destination and arrival direction through a shimmering window. Toggle them in **F4 > Textures > Surface detail**. Only one visible entrance within 320 map units renders, at 15 updates per second.
 
@@ -178,7 +180,7 @@ Compatible classic/Boom map WADs are supported; arbitrary GZDoom/UDMF maps and g
 
 ### HUD and event messages
 
-- Classic, modern compact and modern tactical HUD choices, configurable scale/layout and animated-face placement.
+- Doom Retro minimal and widescreen HUDs; press - or + during play to switch and save the selection.
 - Widescreen edge anchoring for health/armor and ammo/keys; proportions are preserved.
 - Top-right **Kills / Secrets / Items** counters, with completed nonempty categories highlighted.
 - Corrected duplicate HUD statistics appearing through a rendering pass.

@@ -99,6 +99,12 @@ fixed_t I_SoundReach(int id);
 //
 //  MUSIC I/O
 //
+// Local, non-positional secret-discovery notification.
+void I_SecretFound(void);
+#ifdef DOOM_TEST_DRIVER
+unsigned I_TestSecretSoundRequests(void);
+#endif
+
 void I_InitMusic(void);
 void I_ShutdownMusic(void);
 // Volume.

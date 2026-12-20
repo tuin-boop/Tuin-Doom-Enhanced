@@ -13,6 +13,7 @@ extern "C" {
 #include "p_arena.h"
 }
 extern "C" int Menu_BrandOpen(void);
+extern "C" int (*M_CycleHUD)(void);
 extern "C" void M_StartControlPanel(void);
 /* The scene's public state, its lifecycle and the per-frame entry points
    (prepareFrame), plus the backend-independent I_Render3D calls. */
@@ -256,7 +257,9 @@ void applySettings() {
     if(gameWindow&&bool(SDL_GetWindowFlags(gameWindow)&SDL_WINDOW_FULLSCREEN)!=bool(settings.fullscreen))
         SDL_SetWindowFullscreen(gameWindow,settings.fullscreen!=0);
     R_AcceleratedView=settings.accelerated?acceleratedView:nullptr;
-    r_modernhud=settings.accelerated&&settings.hudStyle!=0;
+    if(settings.hudStyle!=3&&settings.hudStyle!=4)settings.hudStyle=3;
+    r_modernhud=settings.accelerated;
+    M_CycleHUD=settings.accelerated?I_Render3DCycleHUD:nullptr;
     st_helmet_style=settings.helmetFace;
     P_PeekOriginHook=I_Render3DPeekOrigin;
     R_BeforeTic=settings.accelerated?beforeTic:nullptr;
@@ -274,6 +277,7 @@ void applySettings() {
     R_RocketImpact=settings.accelerated?fluidProjectileImpact:nullptr;
     R_BFGHit=settings.accelerated?fluidBFGHit:nullptr;
     R_DoorMotion=settings.accelerated?doorMotion:nullptr;
+    R_SecretDoorSpeed=settings.accelerated?secretSlabSpeed:nullptr;
     R_CraterCrumble=settings.accelerated?craterCrumble:nullptr;
     R_SurfaceChip=settings.accelerated?surfaceChip:nullptr;
     R_RubbleImpact=settings.accelerated?rubbleImpact:nullptr;
@@ -340,7 +344,7 @@ void sceneShutdown() {
     toastyTexture.reset();toastyVisible=0;romeroTexture.reset();romeroAge=-1;
     commentaryTexture.reset();commentaryVisible=false;
     stopRelight();
-    R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
+    R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_SecretDoorSpeed=nullptr;M_CycleHUD=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
     lightBlockers.clear();flashes={};oldThings.clear();oldHeights.clear();
     vertexSections.clear();batches.clear();shadowBatches.clear();decalBatches.clear();effectBatches.clear();effectAddBatches.clear();mirrorBatches.clear();particleVertices.clear();
     mistVertices.clear();skyVertices.clear();shaftVertices.clear();heatVertices.clear();
@@ -1162,7 +1166,12 @@ void I_Render3DWheelStick(float x,float y) {
     wheelX=wheelY=0;
     I_Render3DWheelMove(x*144.f,y*120.f);
 }
-int I_Render3DModernHUD(void) {return settings.accelerated&&settings.hudStyle!=0;}
+int I_Render3DModernHUD(void) {return settings.accelerated;}
+int I_Render3DCycleHUD(void) {
+    if(!settings.accelerated)return 0;
+    settings.hudStyle=settings.hudStyle==3?4:3;
+    settingsChanged();return 1;
+}
 void I_Render3DFullscreenChanged(int enabled) {settings.fullscreen=enabled!=0;}
 void I_Render3DLook(float delta) {
     if(!settings.look||!settings.accelerated||demoplayback||P_RewindActive()||RunReplay_Playing())return;

@@ -115,6 +115,7 @@ extern void (*R_WeaponAux)(int alt, int reload, int use);
 extern void (*R_RocketImpact)(mobj_t *rocket);
 extern int (*R_DoorRocketImpact)(mobj_t *rocket);
 extern void (*R_DoorMotion)(sector_t *sector);
+extern fixed_t (*R_SecretDoorSpeed)(sector_t *sector, fixed_t speed);
 extern void (*R_CraterCrumble)(float x,float y,float z);
 extern void (*R_SurfaceChip)(float x,float y,float z,float nx,float ny,float nz);
 extern void (*R_RubbleImpact)(int type,float x,float y,float z,float nx,float ny,float nz);

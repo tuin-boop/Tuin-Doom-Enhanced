@@ -37,6 +37,7 @@ rcsid[] = "$Id: p_spec.c,v 1.6 1997/02/03 22:45:12 b1 Exp $";
 #include "doomstat.h"
 
 #include "i_system.h"
+#include "i_sound.h"
 #include "z_zone.h"
 #include "m_argv.h"
 #include "m_random.h"
@@ -1047,6 +1048,7 @@ void P_PlayerInSpecialSector (player_t* player)
       case 9:
 	// SECRET SECTOR
 	player->secretcount++;
+        if(player==&players[consoleplayer])I_SecretFound();
         P_Notice((int)(player-players),N_SECRET,0);
 	sector->special = 0;
 	break;

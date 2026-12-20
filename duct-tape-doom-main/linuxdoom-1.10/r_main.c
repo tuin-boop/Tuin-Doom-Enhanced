@@ -61,6 +61,7 @@ void (*R_WeaponAux)(int alt, int reload, int use);
 void (*R_RocketImpact)(mobj_t *rocket);
 int (*R_DoorRocketImpact)(mobj_t *rocket);
 void (*R_DoorMotion)(sector_t *sector);
+fixed_t (*R_SecretDoorSpeed)(sector_t *sector, fixed_t speed);
 void (*R_CraterCrumble)(float x,float y,float z);
 void (*R_SurfaceChip)(float x,float y,float z,float nx,float ny,float nz);
 void (*R_RubbleImpact)(int type,float x,float y,float z,float nx,float ny,float nz);

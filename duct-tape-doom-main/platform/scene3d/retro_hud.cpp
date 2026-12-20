@@ -2,6 +2,13 @@
 // Original layout: Brad Harding and contributors, GPL-3.0-or-later.
 #include "internal.h"
 #include "retro_hud.h"
+#ifdef DOOM_TEST_DRIVER
+#include "../settings_panel.h"
+extern "C" {
+#include "m_menu.h"
+extern int screenblocks;
+}
+#endif
 #include "../../assets/doomretro-hud/embedded.h"
 extern "C" int ST_FaceIndex(void);
 namespace doom3d {
@@ -133,6 +140,23 @@ void buildRetroWideHud(float uiWidth,int screenWidth){
 extern "C" int I_TestRetroHUD(){
  using namespace doom3d;
  auto saved=settings;auto player=players[displayplayer];auto &p=players[displayplayer];
+ Settings legacy;readOption(legacy,"hud_style",2);finishReading(legacy);
+ if(legacy.hudStyle!=3)I_Error("Old HUD setting did not migrate to minimal");
+ bool catalogue=false;
+ for(auto &tab:optionTabs(legacy))for(auto &section:tab.sections)for(auto &option:section.options){
+  if(!strcmp(option.key,"hud_style")){catalogue=true;if(option.values!=std::vector<int>{3,4})I_Error("Old HUD style remains in menu");}
+  if(!strcmp(option.key,"hud_face")||!strcmp(option.key,"hud_scale")||!strcmp(option.key,"hud_layout"))I_Error("Unused old HUD controls remain in menu");
+ }
+ if(!catalogue)I_Error("HUD style option missing");
+ auto wasMenu=menuactive,wasMap=automapactive;menuactive=automapactive=false;
+ settings.accelerated=1;settings.hudStyle=3;int oldBlocks=screenblocks;
+ for(int key:{KEY_EQUALS,KEY_MINUS,KEY_MINUS,KEY_EQUALS}){
+  int before=settings.hudStyle;event_t event={ev_keydown,key,0,0};
+  if(!M_Responder(&event)||settings.hudStyle==(before)||screenblocks!=oldBlocks)I_Error("HUD hotkey did not toggle without resizing view");
+ }
+ if(settings.hudStyle!=3)I_Error("HUD hotkey cycle lost selection");
+ menuactive=wasMenu;automapactive=wasMap;
+
  p.health=87;p.armorpoints=63;p.armortype=2;p.readyweapon=wp_pistol;p.ammo[am_clip]=123;
  auto count=[](const std::vector<unsigned>&v,int x,int y,int w,int h){int n=0;for(int yy=y*2;yy<(y+h)*2;++yy)for(int xx=x*2;xx<(x+w)*2;++xx)n+=v[yy*640+xx]!=0;return n;};
  for(int style:{3,4}){
@@ -172,7 +196,7 @@ extern "C" int I_TestRetroHUD(){
    buildRetroWideHud(960,1920);if(retroWideHudQuad.size()!=6||retroHudQuad.size()!=18||!retroWideHudTexture)I_Error("Wide HUD layers missing");
   }
  }
- settings=saved;players[displayplayer]=player;retroWideHudVisible=retroHudVisible=false;retroWideHudQuad.clear();retroHudQuad.clear();
- puts("PASS Retro HUDs: source-resolution face, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
+ settings=saved;settingsChanged();players[displayplayer]=player;retroWideHudVisible=retroHudVisible=false;retroWideHudQuad.clear();retroHudQuad.clear();
+ puts("PASS Retro HUDs: +/- keyboard cycle, old-HUD migration, two styles only, source-resolution face, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
 }
 #endif

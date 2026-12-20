@@ -43,6 +43,7 @@ void I_Render3DScreenshot(void);
 void I_Render3DToggleFlashlight(void);
 int I_Render3DIsAccelerated(void);
 int I_Render3DModernHUD(void);
+int I_Render3DCycleHUD(void);
 /* Frame profiling for the performance smoke test (tests/perf_smoke.c). While
    enabled, frames present without vsync and each waits for the GPU so its
    time can be read; the view stays level. skip leaves out lights of the kinds

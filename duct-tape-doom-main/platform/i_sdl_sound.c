@@ -137,6 +137,7 @@ static uint32_t little32(const byte *p)
 {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
+#include "audio/secret.h"
 /* How much of a sound reaches the listener from distance units away (DOOM's
    rough distance), 0-1. DOOM fades it in a straight line from 160 to 1200
    units. The natural falloff loses half its strength each time the distance
@@ -319,6 +320,7 @@ void I_InitSound(void)
         if (!size || size > (uint32_t)(length - 8)) continue;
         samples[i] = (sample_t){ data + 8, (int)size, (int)little16(data + 2) };
     }
+    secret_load();
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
     { fprintf(stderr, "Audio unavailable: %s\n", SDL_GetError()); return; }
     SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, OUTPUT_RATE };
@@ -345,6 +347,7 @@ void I_ShutdownSound(void)
     SDL_DestroyAudioStream(stream); stream = NULL;
     memset(channels,0,sizeof(channels));S_WeaponSound=NULL;ModSounds_Clear();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    free(secret_owned);secret_owned=NULL;memset(&secret_sample,0,sizeof(secret_sample));
 }
 static void play_at(const made_sample_t *sample, float x, float y, float z, float level, float reach);
 static void play_through(const made_sample_t *sample, float x, float y, float z, float level, float reach, float most, int personal);
@@ -509,6 +512,19 @@ int I_StartSound(int id,int volume,int separation,int pitch,int priority)
     if (channel) { channel->placed = placed; channel->z=next_z; channel->x = x; channel->y = y; channel->reach = reach; }
     SDL_UnlockAudioStream(stream);
     return handle;
+}
+#ifdef DOOM_TEST_DRIVER
+static unsigned secret_sound_requests;
+unsigned I_TestSecretSoundRequests(void){return secret_sound_requests;}
+#endif
+void I_SecretFound(void)
+{
+#ifdef DOOM_TEST_DRIVER
+    ++secret_sound_requests;
+#endif
+    sample_t sample=secret_sample.data?secret_sample:samples[sfx_itmbk];
+    int handle=start_sample(sample,snd_SfxVolume,128,128,OCCLUSION_OPEN_HZ,0,1,1,0x53454352u,1);
+    if(M_CheckParm("-modsoundtrace"))fprintf(stdout,"Secret sound (%s): handle %d, %d samples at %d Hz\n",secret_sample.data?"local Quake":"Doom fallback",handle,sample.length,sample.rate);
 }
 static int start_named_sound(const char *logical,float volume,int separation,double pitch,int priority)
 {

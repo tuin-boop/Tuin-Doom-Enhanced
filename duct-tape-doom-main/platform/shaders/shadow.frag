@@ -14,13 +14,16 @@ float shadowCoverage(vec2 uv) {
 }
 #ifdef DECAL
 layout(set=2,binding=1) uniform sampler2D dentPalette;
+layout(set=2,binding=2) uniform sampler2D dentScene;
+layout(set=2,binding=3) uniform sampler2D dentSceneDepth;
+layout(std140,set=3,binding=3) uniform DentScene {vec4 dentSceneInfo;vec4 dentViewport;};
 layout(std140,set=3,binding=0) uniform Camera CAMERA_BLOCK c;
 layout(std140,set=3,binding=1) uniform Lights FLASH_BLOCK;
 layout(std140,set=3,binding=2) uniform Fog FOG_BLOCK;
 #ifdef METAL
-#define DENT_BLOCKERS 3
+#define DENT_BLOCKERS 4
 #else
-#define DENT_BLOCKERS 2
+#define DENT_BLOCKERS 4
 #endif
 layout(std430,set=2,binding=DENT_BLOCKERS) readonly buffer Blockers {uvec4 lightWords[];};
 #define BLOCKERS

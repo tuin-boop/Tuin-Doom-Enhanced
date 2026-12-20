@@ -398,8 +398,8 @@ static int translate(SDL_Scancode key)
         case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: return KEY_RSHIFT;
         case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return KEY_RCTRL;
         case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT: return KEY_RALT;
-        case SDL_SCANCODE_EQUALS: return KEY_EQUALS;
-        case SDL_SCANCODE_MINUS: return KEY_MINUS;
+        case SDL_SCANCODE_EQUALS: case SDL_SCANCODE_KP_PLUS: return KEY_EQUALS;
+        case SDL_SCANCODE_MINUS: case SDL_SCANCODE_KP_MINUS: return KEY_MINUS;
         case SDL_SCANCODE_SPACE: return ' ';
         default:
             if (key >= SDL_SCANCODE_A && key <= SDL_SCANCODE_Z)

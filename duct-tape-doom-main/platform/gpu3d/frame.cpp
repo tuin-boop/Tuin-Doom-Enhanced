@@ -355,8 +355,18 @@ static void drawMistDepth(SDL_GPUCommandBuffer *render,const FrameView &view,con
     SDL_BindGPUFragmentSamplers(pass,0,&solid,1);drawVertices(pass,skyVertices);
     SDL_EndGPURenderPass(pass);
 }
+// The reference colour/depth passes run only for visible wall blast meshes.
+static bool wallCraterReferenceNeeded(){
+#ifdef DOOM_TEST_DRIVER
+    if(std::getenv("DOOM_TEST_DENT_SCENE_DISABLE"))return false;
+#endif
+    if(worldPending)for(const auto &batch:decalBatches)if(batch.first<0)for(const auto &v:batch.second)
+        if((v.mode&MODE_IMPACT_DENT)&&v.green>2)return true;
+    return false;
+}
 // The world, its shadows, decals, particles and heat haze.
-static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,const FrameView &view,const Uniforms &camera) {
+static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *&pass,const FrameView &view,const Uniforms &camera,
+                      bool captureWall,const SDL_GPUColorTargetInfo &finalColor,const SDL_GPUDepthStencilTargetInfo &finalDepth) {
     setView(pass,view.worldX,view.worldY,view.worldW,view.worldH);
     // Only fully covered textures use early depth writes. Cutouts and
     // sprites retain discard-aware shading after the sky background.
@@ -370,8 +380,25 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,const
     // The completed world depth hides shadows behind walls and enemies.
     SDL_BindGPUGraphicsPipeline(pass,shadowPipeline);
     for(const auto &batch:shadowBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
+    if(captureWall){
+        SDL_EndGPURenderPass(pass);
+        if(sampleCount==SDL_GPU_SAMPLECOUNT_1){
+            SDL_GPUBlitInfo copy={};copy.source={colorTexture,0,0,0,0,Uint32(width),Uint32(height)};
+            copy.destination={wallDentTexture,0,0,0,0,Uint32(width),Uint32(height)};
+            copy.load_op=SDL_GPU_LOADOP_DONT_CARE;copy.filter=SDL_GPU_FILTER_NEAREST;
+            SDL_BlitGPUTexture(render,&copy);
+        }
+        auto color=finalColor;auto depth=finalDepth;color.load_op=SDL_GPU_LOADOP_LOAD;depth.load_op=SDL_GPU_LOADOP_LOAD;
+        pass=SDL_BeginGPURenderPass(render,&color,1,&depth);
+        setView(pass,view.worldX,view.worldY,view.worldW,view.worldH);
+    }
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);
     pushWorldUniforms(render,camera);bindLightBlockers(pass);
+    const float sceneInfo[8]={1.f/width,1.f/height,captureWall?1.f:0.f,0,view.worldX,view.worldY,view.worldW,view.worldH};
+    SDL_PushGPUFragmentUniformData(render,3,sceneInfo,sizeof(sceneInfo));
+    SDL_GPUTextureSamplerBinding sourceWall[]={{wallDentTexture?wallDentTexture:paletteTexture,nearestClamp},
+                                             {sceneDepth?sceneDepth:paletteTexture,nearestClamp}};
+    SDL_BindGPUFragmentSamplers(pass,2,sourceWall,2);
     SDL_GPUTextureSamplerBinding dentColors={paletteTexture,nearestClamp};
     SDL_BindGPUFragmentSamplers(pass,1,&dentColors,1);
     for(const auto &batch:decalBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
@@ -455,9 +482,19 @@ static void drawMainView(SDL_GPUCommandBuffer *render,const FrameView &view,cons
     depth.texture=depthTexture;depth.clear_depth=1;depth.load_op=SDL_GPU_LOADOP_CLEAR;
     depth.store_op=(composite||r_photoactive)&&!msaa?SDL_GPU_STOREOP_STORE:SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;depth.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
-    SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(render,&color,1,&depth);
+    bool captureWall=wallCraterReferenceNeeded();
+    if(captureWall&&!wallDentTexture){
+        wallDentTexture=createTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,width,height,SDL_GPU_TEXTUREUSAGE_COLOR_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        if(!wallDentTexture)I_Error((char*)"Could not allocate wall impact colour snapshot");
+    }
+    auto firstColor=color;auto firstDepth=depth;
+    if(captureWall){
+        firstDepth.store_op=SDL_GPU_STOREOP_STORE;
+        if(msaa){firstColor.store_op=SDL_GPU_STOREOP_RESOLVE_AND_STORE;firstColor.resolve_texture=wallDentTexture;}
+    }
+    SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(render,&firstColor,1,&firstDepth);
     pushWorldUniforms(render,camera);
-    if(worldPending)drawScene(render,pass,view,camera);
+    if(worldPending)drawScene(render,pass,view,camera,captureWall,color,depth);
     if(composite) {
         SDL_EndGPURenderPass(pass);
         color.load_op=SDL_GPU_LOADOP_LOAD;
@@ -825,7 +862,12 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     captureGlassProbes(render,camera);
     glassReflected=drawGlassReflection(render,view,camera);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: glass complete.\n");fflush(stderr);}
-    if((drawMist||drawSmoke||r_photoactive)&&msaa)drawMistDepth(render,view,camera);
+    bool wallReference=wallCraterReferenceNeeded();
+    if(wallReference&&!sceneDepth){
+        sceneDepth=createTexture(depthFormat,width,height,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        if(!sceneDepth)I_Error((char*)"Could not allocate wall impact reference depth");
+    }
+    if(((drawMist||drawSmoke||r_photoactive)&&msaa)||wallReference)drawMistDepth(render,view,camera);
     drawMainView(render,view,camera,drawMist,drawSmoke,msaa,weapons,hud,cross);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: main view complete.\n");fflush(stderr);}
     if(camera.materials[1]>0)drawBloom(render,view,camera,weapons);

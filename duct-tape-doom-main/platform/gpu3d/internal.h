@@ -56,7 +56,7 @@ extern SDL_GPUGraphicsPipeline *opaquePipeline,*skyPipeline,*skySurfacePipeline,
     *reflectOpaquePipeline,*reflectSkyPipeline,*reflectWorldPipeline,*emissionPipeline,*rubbleEmissionPipeline,*blurPipeline,*presentPipeline,*depthPipeline,*prepassPipeline,*coveragePipeline,*cutoutPipeline,
     *settingsPipeline,*glassPipeline,*reflectPrepassPipeline,*videoWallPipeline,*pictureWallPipeline,*paintPipeline,*sprayerPipeline,*overlaySprayerPipeline,*flashlightPipeline,*overlayFlashlightPipeline;
 // Render targets at the render resolution (width x height); bloom at half.
-extern SDL_GPUTexture *multisampleTexture,*colorTexture,*depthTexture,*sceneDepth,*emissionTexture,*emissionDepth,*bloomScratch,*bloomTexture;
+extern SDL_GPUTexture *multisampleTexture,*wallDentTexture,*colorTexture,*depthTexture,*sceneDepth,*emissionTexture,*emissionDepth,*bloomScratch,*bloomTexture;
 extern int width,height;
 bool createPipelines();
 void releasePipelines();

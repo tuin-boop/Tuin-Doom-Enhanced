@@ -60,6 +60,37 @@ static unsigned dentBaked(float x,float y,float z,const sector_t *room){
     for(int c=0;c<3;++c)packed|=unsigned(std::clamp(int(rgb[c]*255+.5f),0,255))<<(c*8);
     return packed;
 }
+// Use the wall's directional bake instead of an omnidirectional actor sample.
+// This avoids bright decal patches on faces pointing away from a nearby lamp.
+static unsigned dentWallBaked(int line,int side,float along,float z,const sector_t *room,float x,float y){
+    size_t index=size_t(line)*2+side;
+    if(!bakedLightsActive||index>=bakeStrips.size())return dentBaked(x,y,z,room);
+    const auto &strip=bakeStrips[index];
+    if(strip.x<0||strip.width<1||strip.height<1||wallBakeCells.empty())return dentBaked(x,y,z,room);
+    float gx=std::clamp(along*strip.scale-.5f,0.f,float(strip.width-1));
+    float gy=std::clamp((z-strip.low)*strip.scale-.5f,0.f,float(strip.height-1));
+    int ix=int(gx),iy=int(gy);float fx=gx-ix,fy=gy-iy;
+    std::array<float,3> direct{},bounce{};
+    for(int k=0;k<4;++k){int ox=k&1,oy=k>>1;
+        int column=std::min(ix+ox,strip.width-1),row=std::min(iy+oy,strip.height-1);
+        size_t cell=size_t(strip.y+row)*atlasStride+strip.x+column;
+        float weight=(ox?fx:1-fx)*(oy?fy:1-fy);
+        size_t direction=(size_t(strip.y+row)*atlasWidth+strip.x+column)*4+3;
+        if(direction<wallDirectionCells.size()){
+            unsigned packed=wallDirectionCells[direction],group=packed>>4;
+            if(group)weight*=1-float(packed&15)/15*(1-groupFlicker(group));
+        }
+        for(int c=0;c<3;++c){
+            direct[c]+=wallBakeCells[cell*4+c]*(2.f/255)*weight;
+            if(settings.bounce)bounce[c]+=wallBakeCells[(cell+atlasWidth)*4+c]*(2.f/255)*weight;
+        }
+    }
+    fillHeadroom(direct.data(),lighting(room));
+    // Blend between the formerly unlit wall crater and the full wall bake.
+    // Ambient sector light and live flashlight/dynamic lights remain intact.
+    unsigned packed=0;for(int c=0;c<3;++c)packed|=unsigned(std::clamp(int((direct[c]+bounce[c]*bounceStrength)*.5f*255+.5f),0,255))<<(c*8);
+    return packed;
+}
 // Follow actual shared linedef endpoints. A single unwrapped coordinate is
 // carried across seams/corners; each receiving face keeps its own texture UVs.
 struct DentWallFace {int line,side,section;float base;WallSpan span;};
@@ -200,7 +231,7 @@ static int buildDentFlats(const ImpactDent &d,DentFlatFrame first){
                     float wdx=span.b.x-span.a.x,wdy=span.b.y-span.a.y;
                     float center=along*len,lo=std::max(0.f,center-extent),hi=std::min(len,center+extent);
                     float sample=(lo+hi)*.5f;
-                    unsigned baked=dentBaked(a.x+dx*sample/len+wdy/len,a.y+dy*sample/len-wdx/len,(low+high)*.5f,front);
+                    unsigned baked=dentWallBaked(li,ws,ws==side?sample:len-sample,(low+high)*.5f,front,a.x+dx*sample/len+wdy/len,a.y+dy*sample/len-wdx/len);
                     auto w=[&](float u,float zz){
                         float xx=a.x+dx*u/len,yy=a.y+dy*u/len;auto q=dentFlatQ(f,xx,yy);
                         q.x+=qnx*std::abs(zz-plane);q.y+=qny*std::abs(zz-plane);
@@ -258,7 +289,7 @@ static void buildImpactDents(const Uniforms &camera){
                 if(face.section==2)anchor=(line.flags&ML_DONTPEGBOTTOM)?ceilZ(front):floorZ(back);
                 anchor+=units(side.rowoffset);float offset=units(side.textureoffset),light=lighting(front);
                 float sample=(a+b)*.5f;
-                unsigned baked=dentBaked(span.a.x+dx*sample/len+dy/len,span.a.y+dy*sample/len-dx/len,(low+high)*.5f,front);
+                unsigned baked=d.depth>2?dentWallBaked(face.line,face.side,sample,(low+high)*.5f,front,span.a.x+dx*sample/len+dy/len,span.a.y+dy*sample/len-dx/len):dentBaked(xc+dy/len,yc-dx/len,zc,front);
                 Point start=dentJoinOffset(face,false,faces),end=dentJoinOffset(face,true,faces);
                 auto v=[&](float at,float z){
                     Point push=at<.001f?start:at>len-.001f?end:Point{dy/len*.08f,-dx/len*.08f};
@@ -288,6 +319,7 @@ static void buildImpactDents(const Uniforms &camera){
             }
         }
     }
+
 }
 
 #ifdef DOOM_TEST_DRIVER
@@ -327,7 +359,7 @@ extern "C" int I_TestImpactDents(int visual){
     settings.breakableWalls=0;settings.fluidWeapons=0;settings.gunImpacts=0;settings.shootableLights=0;
     float x=units(mo->x),y=units(mo->y),z=units(players[displayplayer].viewz);
     dropOldLevelImpacts();impactDents.clear();
-    if(!visual&&Settings{}.impactDents)I_Error("Cosmetic impact dents must default off");
+    if(!visual&&(!Settings{}.impactDents||Settings{}.breakableWalls))I_Error("Cosmetic impacts must default on, real destruction off");
     settings.impactDents=0;dentFlat(int(mo->subsector->sector-sectors),false,x,y,true);
     if(!impactDents.empty())I_Error("Disabled dents accepted a mark");
     settings.impactDents=1;
@@ -352,6 +384,16 @@ extern "C" int I_TestImpactDents(int visual){
     }
     int tested=0;
     if(visual){
+        if(std::getenv("DOOM_TEST_DENT_SAVED_VIEW")){
+            float angle=float(mo->angle*(2.0*doomPi/4294967296.0));WallHit hit;
+            if(!firstSolidWall(x,y,z,std::cos(angle),std::sin(angle),0,512,hit))I_Error("Saved view has no wall ahead");
+            WallSpan span;if(!wallSpan(lines[hit.line],hit.side,hit.section,span))I_Error("Saved view wall has no span");
+            float dx=span.b.x-span.a.x,dy=span.b.y-span.a.y,len=std::hypot(dx,dy);
+            float along=((x+std::cos(angle)*hit.t-span.a.x)*dx+(y+std::sin(angle)*hit.t-span.a.y)*dy)/len;
+            dentWall(hit.line,hit.side,hit.section,along,z-span.anchor,true);
+            printf("Saved crater: line %d side %d distance %.1f\n",hit.line,hit.side,hit.t);
+            return 1;
+        }
         if(std::getenv("DOOM_TEST_DENT_FLOOR_SEAM_VIEW")){
             for(int i=0;i<numlines;++i){auto &line=lines[i];
                 if(!line.frontsector||!line.backsector)continue;
@@ -371,9 +413,13 @@ extern "C" int I_TestImpactDents(int visual){
         if(std::getenv("DOOM_TEST_DENT_WALL_VIEW")){
             for(int i=0;i<numlines;++i)for(int side=0;side<2;++side){
                 WallSpan span;if(!wallSpan(lines[i],side,0,span)||span.texture<=0||P_AnimatedWallProtected(i,side)||span.top-span.bottom<96)continue;
-                if(span.texture!=R_TextureNumForName((char*)"STARTAN3")&&span.texture!=R_TextureNumForName((char*)"GRAY1"))continue;
+                bool redView=std::getenv("DOOM_TEST_DENT_RED_WALL_VIEW")!=nullptr;
+                if(redView){auto mean=averageColor(wallImage(texturetranslation[span.texture]));
+                    if(mean[0]<.15f||mean[0]<mean[1]*1.8f||mean[0]<mean[2]*1.8f)continue;
+                }else if(span.texture!=R_TextureNumForName((char*)"STARTAN3")&&span.texture!=R_TextureNumForName((char*)"GRAY1"))continue;
                 float dx=span.b.x-span.a.x,dy=span.b.y-span.a.y,len=std::hypot(dx,dy);if(len<96)continue;
                 float mx=(span.a.x+span.b.x)*.5f,my=(span.a.y+span.b.y)*.5f,px=mx+dy/len*80,py=my-dx/len*80;
+                if(redView){px+=dx/len*48;py+=dy/len*48;}
                 const bool seamView=std::getenv("DOOM_TEST_DENT_SEAM_VIEW")!=nullptr;
                 if(seamView){
                     ImpactDent probe{i,side,0,-1,false,len-6,units(players[displayplayer].viewz)-span.anchor,14,4,0};

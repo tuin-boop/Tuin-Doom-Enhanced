@@ -1,6 +1,6 @@
 # Carved impact dents
 
-Enable **F4 > Destruction > Carved impact dents (cosmetic)**, or use its F1 guide chapter. It starts off. **Breakable surfaces must be off**: real destruction and these fake craters are separate modes. This option never changes wall/floor geometry, collision, damage or navigation.
+Enable **F4 > Destruction > Carved impact dents (cosmetic)**, or use its F1 guide chapter. It starts on, with real destruction off. **Enabling Breakable surfaces automatically switches cosmetic impacts off**; they can be enabled again after real destruction is switched off. This option never changes wall/floor geometry, collision, damage or navigation.
 
 Bullets make small pits; rocket and barrel impacts make larger craters. The shader samples the struck surface's own texture with a view-dependent offset, a ragged bowl, raised lip and shading. Looking from another angle changes the apparent recess. It is not a painted hole and you cannot walk or shoot through it.
 
@@ -27,3 +27,9 @@ Blast craters continue across adjoining floor sectors and unfold over exposed st
 Blast craters now receive baked room illumination as well as dynamic and flashlight lighting. Each receiving wall section or clipped floor polygon samples its own nearby lighting, including wrapped steps. This fixes unlit crater patches in otherwise illuminated rooms without making the material emissive.
 
 Crater darkening uses 80% strength on flat surfaces and 50% on walls. The separate wall scorch mask uses 50% opacity. Texture distortion, rim highlights and lighting remain full strength; bullet chips are unchanged.
+
+The experimental shared world-material renderer was reverted after circular wall overlays and missing floor craters were reported. Blasts retain the working cosmetic decal renderer, floor/step wrapping, monster impacts and room/flashlight lighting. Wall material lighting uses the previously tested middle-ground adjustment; floor/wall darkening remains 80% / 50%.
+
+Wall-only colour sampling experiment: one scene snapshot is captured after the world and shadows and before impact decals, only when wall blast craters are present. Wall craters derive their appearance from that already-lit receiver and apply the existing texture displacement/scorch. They do not add their separately calculated room lighting, fog or exposure a second time. Floor craters and bullet chips keep their previous path. Single-sample and MSAA rendering are supported; a 24,000-pixel floor-region comparison was unchanged when wall sampling was enabled.
+
+Wall seam refinement: wall blasts now displace the rendered reference image directly, avoiding the doubled original/warped panel seams produced by the paint-ratio method. A separate depth reference rejects foreground objects and unrelated surfaces. Wall recess shading is slightly stronger (0.45 depth factor versus the flat surface's unchanged 0.35); crater radius, floor rendering and bullet chips are unchanged. Red panel walls, WALLTEST, floor/step reference comparisons and MSAA captures were checked.

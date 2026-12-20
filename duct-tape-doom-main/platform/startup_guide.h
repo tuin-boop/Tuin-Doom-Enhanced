@@ -140,10 +140,10 @@ static const GuidePage guidePages[]={
         "See the other side before stepping in: a nearby teleporter shows the actual exit and the direction you will face.",
         "The shimmering window stays close to the pad, at most 80 map units above its floor, and fits below low ceilings.",
         "Use the switch below to enable or disable previews. Only one nearby visible portal captures at 15 fps to limit GPU work."}}
-    ,{"SECRET WALL DISSOLVE",{
-        "Experimental, off by default. Concealed manual doors beside secret sectors can dissipate into glowing fragments.",
-        "The wall fractures around the centre into tumbling pieces that scatter and vanish. Door timing and the original collision gap stay unchanged.",
-        "Detection is conservative and may miss custom-map secrets. Enable below to try it; confirmation is required. Disable to restore normal artwork."}}
+    ,{"HEAVY STONE SECRET SLABS",{
+        "On by default. Concealed manual doors beside secret sectors can open as heavy stone slabs.",
+        "A wall-textured slab shakes first, rises slowly, then accelerates with grinding and falling dust. It follows the real opening and respects the sliding-door option.",
+        "Detection is conservative and may miss custom-map secrets. Use the switch below; re-enabling requires confirmation. Disable to restore normal artwork."}}
     ,{"DESTRUCTION 2.0",{
         "1.0 already breaks doors and has falling debris. 2.0 adds material-specific crater textures and resistance. Experimental, off by default; needs Breakable surfaces.",
         "Door strength now depends on material and panel size. Chunks bounce against the damaged world and settle (64 pieces maximum, 12 seconds).",
@@ -155,9 +155,9 @@ static const GuidePage guidePages[]={
     ,{"DOOM RETRO HUDS",{
         "F4 > Display > HUD style includes Doom Retro minimal and Doom Retro widescreen. Choose your style below.",
         "Minimal keeps a small face, health, armour, ammo and key icons at the bottom corners without panels.",
-        "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Existing HUD styles remain available."}}
+        "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Press - or + during play to switch between the two HUDs."}}
     ,{"CARVED IMPACT DENTS",{
-        "F4 > Destruction: Carved impact dents (cosmetic). Off by default. Switch Breakable surfaces off to use them.",
+        "F4 > Destruction: Carved impact dents (cosmetic). On by default. Enabling Breakable surfaces switches cosmetic dents off.",
         "Bullets leave small pits; rockets and barrels leave larger craters. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. They distort the surface's own texture with a recessed centre and raised rim.",
         "These are visual dents: collision stays solid. Animated walls and liquids are protected. At most 256 marks per level, with rewind support."}}
 

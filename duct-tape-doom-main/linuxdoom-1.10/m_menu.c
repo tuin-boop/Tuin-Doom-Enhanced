@@ -1237,8 +1237,10 @@ void M_ChangeDetail(int choice)
 
 
 
+int (*M_CycleHUD)(void);
 void M_SizeDisplay(int choice)
 {
+    if(M_CycleHUD&&M_CycleHUD())return;
     switch(choice)
     {
       case 0:

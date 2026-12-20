@@ -55,7 +55,7 @@ static const char *guideRelated[]={
  "boss_ammo|boss_health_bars", "boss_second_phases|boss_health_bars", "boss_second_phases", "timed_berserk", "run_replay_smooth|rewind|bullet_time",
  "run_replay_smooth", "", "", "", "", "", "breakable_walls|through_walls|door_blowout|breach_doors",
  "hit_flinch|death_motion|advanced_tactics|aggressive_ai", "baked_lights|window_glass|shootable_lights|flashlight_shadows",
- "sky_layers|weather|fog|outdoor_wall_finish", "room_acoustics|sound_output|ambience|footsteps", "romero_commentary", "hud_style|hud_scale|voxel_models|fps",
+ "sky_layers|weather|fog|outdoor_wall_finish", "room_acoustics|sound_output|ambience|footsteps", "romero_commentary", "hud_style|voxel_models|fps",
  "controller_auto_aim", "fps|scale|msaa|bake_only_lights", "teleporter_previews", "secret_dissolve", "breakable_walls|destruction2|through_walls|breach_doors", "quake_rocket_impact", "hud_style", "impact_dents|breakable_walls"};
 static_assert(sizeof(guideRelated)/sizeof(*guideRelated)==guidePageCount,"Every chapter needs a controls mapping");
 Option *guideFind(const std::string &key){for(auto &tab:guide.tabs)for(auto &section:tab.sections)for(auto &o:section.options)if(o.key&&key==o.key)return &o;return nullptr;}
@@ -100,7 +100,8 @@ void guideResetDefaults(){
  settings.breakableWalls=settings.throughWalls=settings.breachDoors=settings.deeperDig=0;
  settings.doorBlowout=settings.keyDoorShield=settings.switchDoorShield=0;
  settings.doorSparks=1; // Cosmetic default, independent of destruction.
- settings.slidingDoors=settings.secretDissolve=settings.destruction2=0;
+ settings.slidingDoors=settings.destruction2=0;
+ settings.secretDissolve=settings.impactDents=1;
  settings.playerSurfaceDamage=settings.monsterSurfaceDamage=settings.chainCollapses=settings.hangingFragments=0;
  guideSave();
  guide.tabs=optionTabs(settings);guide.options=false;guide.page=guide.category=guide.optionPage=guide.sideScroll=0;
@@ -234,12 +235,12 @@ void guideDraw(unsigned *pixels){
   if(guide.warning==4||guide.warning==5){
    bool done=guide.warning==5;guideText(done?"DEFAULTS RESTORED":"EMERGENCY RESET",204,74,done?gTeal:gRed,true);
    guideText("Don't you worry,",312,112,gGold,true);guideText("I got ya covered.",312,133,gGold,true);
-   int y=167;std::string message=done?"Reset complete. Destruction and door experiments off. HUD choices, fullscreen, saves and recordings kept.":"Reset options with destruction and door experiments off? Keep HUD choices, fullscreen, saves and recordings.";
+   int y=167;std::string message=done?"Reset complete. Destruction and sliding doors off. HUD choices, fullscreen, saves and recordings kept.":"Reset options with destruction and sliding doors off? Keep HUD choices, fullscreen, saves and recordings.";
    for(auto &line:guideWrap(message,292)){guideText(line,312,y);y+=14;}
    if(done){guideButton(222,240,268,"BACK TO THE GUIDE",-1,gTeal);guideText("ENTER / ESC: BACK",204,298,gMuted);}
    else{guideButton(222,240,122,"NO / CANCEL",-1);guideButton(360,240,130,"YES, RESET",-1,gRed);guideText("Y: RESET     N / ENTER / ESC: CANCEL",204,298,gMuted);}
   }else if(guide.warning){guideText(guide.warning==1?"HIGHLY EXPERIMENTAL":guide.warning==3?"EXPERIMENTAL SECRET WALLS":guide.warning==6?"DESTRUCTION 2.0":"HARDER MONSTER AI",204,74,gGold,true);
-   std::string warning=guide.warning==6?"Experimental material damage, door fatigue and physical chunks. Can affect performance and progression. Wall/door breach switches and shields remain independent. Enable Destruction 2.0?":guide.warning==3?"Automatic secret-door detection can be wrong on custom maps. This experimental visual effect keeps the original door movement and collision. Enable secret-wall dissolve?":guide.warning==1?"Outdoor wall finishing is visual only. It can cause incorrect walls, clipping and rendering glitches. Are you sure you want to enable it?":"This changes monster behaviour and can make combat very hard, especially with pistol starts. Enable this feature?";
+   std::string warning=guide.warning==6?"Experimental material damage, door fatigue and physical chunks. Can affect performance and progression. Wall/door breach switches and shields remain independent. Enable Destruction 2.0?":guide.warning==3?"Automatic secret-door detection can be wrong on custom maps. This experimental visual effect keeps the original door movement and collision. Enable heavy stone secret slabs?":guide.warning==1?"Outdoor wall finishing is visual only. It can cause incorrect walls, clipping and rendering glitches. Are you sure you want to enable it?":"This changes monster behaviour and can make combat very hard, especially with pistol starts. Enable this feature?";
    int y=118;for(auto &line:guideWrap(warning,390)){guideText(line,204,y);y+=16;}
    guideButton(222,240,122,"NO / CANCEL",-1);guideButton(360,240,130,"YES, ENABLE",-1,gRed);
    guideText("Y: ENABLE     N / ENTER / ESC: CANCEL",204,298,gMuted);

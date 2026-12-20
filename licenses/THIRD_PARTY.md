@@ -84,3 +84,11 @@ QuakeVR's `CarveRag`/`CarveProfile`/`CarveHeight` in `vr_glsl_world.h` at commit
 5187f3e5e01df56ee1350ef3f9425caf828cf390. Bullet/blast dimensions follow
 `vr_decals.cpp`'s impact shapes. Vittorio Romeo and contributors, GPL-2.0;
 see `licenses/QUAKEVR-GPL-2.0.txt` and `CARVED-IMPACT-DENTS.md`.
+
+## Optional Quake secret notification
+
+No Quake sound is bundled. The runtime can read `sound/misc/secret.wav` from
+user-owned Quake game data. That original recording remains copyright id
+Software, separate from the GPL engine. If it is unavailable, the user's Doom
+IWAD supplies the power-up cue. See
+`duct-tape-doom-main/assets/quake-secret/SOURCE.md` for local setup.

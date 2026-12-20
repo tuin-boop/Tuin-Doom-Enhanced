@@ -48,6 +48,7 @@ void I_NetCmd(void) { I_Error("Network commands are unavailable in the headless 
 #include "i_lan_unavailable.h"
 
 void I_InitSound(void) { }
+void I_SecretFound(void) { }
 void I_ShutdownSound(void) { }
 void I_UpdateSound(void) { }
 void I_SubmitSound(void) { }

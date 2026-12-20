@@ -13,6 +13,7 @@ static void arena_test_sound(int safe){if(safe)arena_safe_calls++;else arena_uns
 #include "d_main.h"
 #include "g_game.h"
 #include "i_system.h"
+#include "i_sound.h"
 #include "m_argv.h"
 #include "r_state.h"
 #include "r_main.h"
@@ -2108,18 +2109,23 @@ void I_TestFrame(void)
         if(supported==0)I_Error("Secret grounding: player does not fit open door");
         if(supported==1){m->floorz=floor;m->ceilingz=ceiling;m->z=floor;}
         int before=p->secretcount;
+        unsigned beforeSound=I_TestSecretSoundRequests();
         printf("Secret grounding: sector %d, floor delta %.6f, collision %d\n",sector,(m->z-s->floorheight)/(double)FRACUNIT,supported);
         P_PlayerInSpecialSector(p);
         if(p->secretcount!=before+1||s->special)I_Error("Grounded secret not credited at actual collision support");
+        if(I_TestSecretSoundRequests()!=beforeSound+1)I_Error("Grounded secret did not request its discovery sound");
         if(s->special)P_PlayerInSpecialSector(p);if(p->secretcount!=before+1)I_Error("Secret counted twice");
+        if(I_TestSecretSoundRequests()!=beforeSound+1)I_Error("Secret discovery sound repeated");
         s->special=9;m->floorz=s->floorheight+FRACUNIT/100;m->z=m->floorz+FRACUNIT;
         P_PlayerInSpecialSector(p);if(s->special!=9||p->secretcount!=before+1)I_Error("Airborne player awarded secret");
+        if(I_TestSecretSoundRequests()!=beforeSound+1)I_Error("Airborne player triggered secret audio");
         m->z=m->floorz;P_PlayerInSpecialSector(p);
         if(s->special||p->secretcount!=before+2)I_Error("Grounded sub-unit support lost secret");
         s->special=9;m->floorz=m->z=s->floorheight+8*FRACUNIT;
         P_PlayerInSpecialSector(p);if(s->special!=9)I_Error("Secret awarded from raised ledge");
         m->floorz=m->z=s->floorheight;P_PlayerInSpecialSector(p);
         if(s->special||p->secretcount!=before+3)I_Error("Exact classic secret floor changed");
+        if(I_TestSecretSoundRequests()!=beforeSound+3)I_Error("Secret sound count differs from discoveries");
         puts("PASS secret grounding: actual collision support, sub-unit tolerance, single award, airborne/ledge exclusions and classic floor");I_Quit();return;
     }
     if(getenv("DOOM_TEST_SECRET_SAVED")){

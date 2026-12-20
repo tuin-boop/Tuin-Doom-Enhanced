@@ -64,12 +64,12 @@ struct Settings {
     int skyLayers=1;
     int teleporterPreviews=1; // One nearby, visible destination at 15 Hz.
     int outdoorWallFinish=0;
-    int secretDissolve=0; // Experimental concealed manual doors; visual only.
+    int secretDissolve=1; // Concealed manual doors open as heavy slabs.
     int slidingDoors=0; // Experimental split doors; opt in, local accelerated solid maps.
     int monsterLightBlocks=1,flashRooms=1,gpuBakes=0,doorwayLight=1,soundOutput=0,roomTails=1,farRooms=3;
     int nearMissSounds=1;
     int fullscreen=0;
-    int hudStyle=0,hudFace=1,hudLayout=0;
+    int hudStyle=3,hudFace=1,hudLayout=0;
     float hudScale=100;
     int accelerated=1, widescreen=1, crosshair=1, look=1, retro=0, fps=1, scale=100;
     int controllerAimAssist=1;
@@ -178,9 +178,9 @@ struct Settings {
     int liveReadouts=1; // The LED readouts painted into computer textures change their cells now and then (doom_screen_readouts).
     int glowingEyes=1; // The eyes painted into monster artwork glow in the dark, with bloom (sprite_eyes.h).
     int windowGlass=1; // Windows found in the map get glass that reflects and shatters when shot through.
-    int impactDents=0; // Cosmetic QuakeVR-style carved decals, without geometry damage.
+    int impactDents=1; // Cosmetic QuakeVR-style carved decals, without geometry damage.
     int gunImpacts=1;
-    int breakableWalls=1;
+    int breakableWalls=0;
     int destruction2=0; // Experimental material-aware destruction and physical rubble.
     int throughWalls=0;
     int breachDoors=0;

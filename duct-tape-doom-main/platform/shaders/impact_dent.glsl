@@ -72,14 +72,17 @@ vec4 carvedImpact(){
         // The floor's original light direction, expressed in the surface's
         // texture frame: identical blast shading on walls, floors and ceilings.
         vec3 light=normalize(n-t*.4-b*.3);float base=max(.3,dot(n,light));
-        shade=clamp(max(.12,dot(bent,light))/base,.2,1.6);
+        shade=clamp(max(.12,dot(bent,light))/base,.2,abs(n.z)<.5?1.:1.15);
         // Keep the carved bowl/scorch shading, but illuminate its material
         // with the same occluded flashlight and dynamic lights as bullet chips.
-        shade*=1.-.35*deep;
+        shade*=1.-(abs(n.z)<.5?.45:.35)*deep;
         // Surface-specific black shading keeps floors stronger and walls lighter. Preserve the
         // distorted material, raised-lip highlights and full light response.
         if(shade<1.)shade=mix(1.,shade,abs(n.z)<.5?.50:.80);
         illumination=dentIllumination(n,bent);
+        // A conservative wall-material response keeps the distorted texture
+        // from reading as a pale patch against the surrounding shaded face.
+        if(abs(n.z)<.5)illumination*=.75;
     }else{
         // Bullet chips need material on their sides and a black puncture,
         // rather than the whole footprint darkening without room lighting.
@@ -95,5 +98,36 @@ vec4 carvedImpact(){
     float alpha=1.-smoothstep(1.25,1.6,length(q)/radius);
     // Blend only the actual recess/rim, not a circular stain around it.
     if(mod(shape,2.)>.5)alpha*=clamp(abs(h)/depth*8.+length(slope)*2.,0.,1.);
-    return vec4(color*illumination*shade,alpha);
+    vec3 result=color*illumination*shade;
+    bool sampledWall=shape>1.5&&abs(n.z)<.5&&dentSceneInfo.z>.5;
+    if(sampledWall){
+        // Distort the rendered image itself. Multiplying a shifted paint
+        // sample by the unshifted image leaves the original dark panel seam
+        // visible, producing doubled seams on multi-part walls.
+        vec2 centreUV=gl_FragCoord.xy*dentSceneInfo.xy;
+        vec3 receiver=textureLod(dentScene,centreUV,0).rgb;
+        vec2 shift=at-q;vec3 displaced=vWorld+t*shift.x+b*shift.y;
+        vec3 delta=displaced-c.eye.xyz;float viewZ=dot(delta,c.forward.xyz);
+        vec2 projected=vec2(dot(delta,c.right.xyz)*c.projection.x,-dot(delta,c.up.xyz)*c.projection.y)/max(viewZ,.01);
+        vec2 pixel=dentViewport.xy+(projected*.5+.5)*dentViewport.zw;
+        bool inside=all(greaterThanEqual(pixel,dentViewport.xy))&&all(lessThan(pixel,dentViewport.xy+dentViewport.zw));
+        float valid=0.;vec3 warped=receiver;
+        if(inside&&viewZ>c.projection.z){
+            vec2 sourceUV=pixel*dentSceneInfo.xy;
+            float z=textureLod(dentSceneDepth,sourceUV,0).r;
+            float surfaceZ=c.projection.z*c.projection.w/(c.projection.w-z*(c.projection.w-c.projection.z));
+            float tolerance=max(1.5,viewZ*.015);
+            valid=1.-smoothstep(tolerance,tolerance*2.,abs(surfaceZ-viewZ));
+            warped=textureLod(dentScene,sourceUV,0).rgb;
+        }
+        result=mix(receiver,warped,valid)*shade;
+    }
+    // Decals are drawn after the world, so they must receive its fog and
+    // exposure here too, or they stand out as the surrounding room dims.
+    if(shape>1.5&&!sampledWall){
+        vec4 fog=fogAlong(vWorld);result=result*fog.a+fog.rgb;
+        if(c.effects.z==0.)result*=c.fx.x;
+        if(c.effects.z==32.)result=1.-result;
+    }
+    return vec4(result,alpha);
 }

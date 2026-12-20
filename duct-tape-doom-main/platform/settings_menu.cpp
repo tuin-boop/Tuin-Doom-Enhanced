@@ -559,6 +559,7 @@ void changeOption(int direction) {
             S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;
         }
         *option.flag=!*option.flag;
+        if(panel.draft.breakableWalls)panel.draft.impactDents=0;
         if(*option.flag){
             if(option.flag==&panel.draft.advancedTactics)panel.aiWarning=1;
             else if(option.flag==&panel.draft.aggressiveAI)panel.aiWarning=2;
@@ -574,6 +575,7 @@ void changeOption(int direction) {
 
 void confirmWallFinish(bool enable) {
     if(enable){if(panel.d2Warning)panel.draft.destruction2=1;else if(panel.secretWarning)panel.draft.secretDissolve=1;else panel.draft.outdoorWallFinish=1;}
+    if(panel.draft.breakableWalls)panel.draft.impactDents=0;
     panel.wallWarning=false;panel.wallWarningYes=false;
     S_StartSound(NULL,Game_MenuSound(enable?GAME_MENU_CHANGE:GAME_MENU_CLOSE));
 }
@@ -1073,7 +1075,7 @@ extern "C" int I_TestStartupGuide(void){
     // until explicitly confirmed. Defaults use the same game adaptation as F4.
     guideOpen();guide.options=true;guideRefresh();guide.details=true;
     settings.secretDissolve=settings.slidingDoors=settings.outdoorWallFinish=1;settings.startupGuide=0;settings.peekLeft=SDL_SCANCODE_V;settings.bulletTimeSpeed=25;
-    settings.fullscreen=1;settings.hudScale=65;settings.hudStyle=2;settings.hudFace=2;settings.hudLayout=1;settings.helmetFace=3;settings.destruction2=1;
+    settings.fullscreen=1;settings.hudScale=65;settings.hudStyle=4;settings.hudFace=2;settings.hudLayout=1;settings.helmetFace=3;settings.destruction2=1;
     settings.breakableWalls=settings.throughWalls=settings.breachDoors=settings.deeperDig=1;
     settings.doorBlowout=settings.keyDoorShield=settings.switchDoorShield=settings.doorSparks=1;
     settings.playerSurfaceDamage=settings.monsterSurfaceDamage=settings.chainCollapses=settings.hangingFragments=1;
@@ -1092,12 +1094,14 @@ extern "C" int I_TestStartupGuide(void){
     I_Render3DSettingsClick(420,252,1);
     if(guide.warning!=5||guide.options||!guide.open||!paused)return fail("emergency success stays in guide");
     Settings expectedDefaults;fitGame(expectedDefaults);
+    expectedDefaults.secretDissolve=expectedDefaults.impactDents=1;
+    expectedDefaults.slidingDoors=0;
     expectedDefaults.breakableWalls=expectedDefaults.throughWalls=expectedDefaults.breachDoors=expectedDefaults.deeperDig=0;
     expectedDefaults.doorBlowout=expectedDefaults.keyDoorShield=expectedDefaults.switchDoorShield=0;
     expectedDefaults.doorSparks=1;
     expectedDefaults.playerSurfaceDamage=expectedDefaults.monsterSurfaceDamage=expectedDefaults.chainCollapses=expectedDefaults.hangingFragments=0;
-    expectedDefaults.fullscreen=1;expectedDefaults.hudScale=65;expectedDefaults.hudStyle=2;expectedDefaults.hudFace=2;expectedDefaults.hudLayout=1;expectedDefaults.helmetFace=3;
-    if(settings.fullscreen!=1||settings.hudScale!=65||settings.hudStyle!=2||settings.hudFace!=2||settings.hudLayout!=1||settings.helmetFace!=3)return fail("emergency reset changed fullscreen or HUD preferences");
+    expectedDefaults.fullscreen=1;expectedDefaults.hudScale=65;expectedDefaults.hudStyle=4;expectedDefaults.hudFace=2;expectedDefaults.hudLayout=1;expectedDefaults.helmetFace=3;
+    if(settings.fullscreen!=1||settings.hudScale!=65||settings.hudStyle!=4||settings.hudFace!=2||settings.hudLayout!=1||settings.helmetFace!=3)return fail("emergency reset changed fullscreen or HUD preferences");
 #ifdef DOOM_TEST_DRIVER
     if(p_breakablewalls||p_throughwalls||p_breachdoors||p_sidewaysdoors||p_destruction2)return fail("emergency reset left native destruction or doors active");
 #endif
@@ -1115,8 +1119,8 @@ extern "C" int I_TestStartupGuide(void){
     I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);if(guide.warning||!guide.open)return fail("emergency success dismissal");
     if(!I_Render3DGuidePortrait(&portrait,&portraitW,&portraitH,portraitRect)||portraitW!=256)return fail("normal portrait restoration");
     Settings resetParsed;f=fopen(path,"r");if(!f)return fail("reset config file");while(fscanf(f,"%63s %lf",key,&value)==2)readOption(resetParsed,key,value);fclose(f);finishReading(resetParsed);
-    if(resetParsed.secretDissolve||resetParsed.slidingDoors||resetParsed.outdoorWallFinish||resetParsed.peekLeft!=expectedDefaults.peekLeft||resetParsed.bulletTimeSpeed!=expectedDefaults.bulletTimeSpeed||!resetParsed.startupGuide)return fail("reset defaults were not saved");
-    if(resetParsed.fullscreen!=1||resetParsed.hudScale!=65||resetParsed.hudStyle!=2||resetParsed.hudFace!=2||resetParsed.hudLayout!=1||resetParsed.helmetFace!=3)return fail("preserved fullscreen or HUD preferences were not saved");
+    if(!resetParsed.secretDissolve||!resetParsed.impactDents||resetParsed.slidingDoors||resetParsed.outdoorWallFinish||resetParsed.peekLeft!=expectedDefaults.peekLeft||resetParsed.bulletTimeSpeed!=expectedDefaults.bulletTimeSpeed||!resetParsed.startupGuide)return fail("reset defaults were not saved");
+    if(resetParsed.fullscreen!=1||resetParsed.hudStyle!=4||resetParsed.helmetFace!=3)return fail("preserved fullscreen or HUD preferences were not saved");
     if(resetParsed.destruction2||resetParsed.breakableWalls||resetParsed.throughWalls||resetParsed.breachDoors||resetParsed.doorBlowout||resetParsed.keyDoorShield||resetParsed.switchDoorShield||!resetParsed.doorSparks||resetParsed.playerSurfaceDamage||resetParsed.monsterSurfaceDamage||resetParsed.chainCollapses||resetParsed.hangingFragments||resetParsed.deeperDig)return fail("recovery must disable destruction and retain cosmetic door sparks");
     guideClose();settings=saved;settingsChanged();
     fprintf(stderr,"Guide catalogue: %d options, %d illustrated chapters; Lucida %s.\n",actual,guidePageCount,guideLucida?"yes":"fallback");
@@ -1237,6 +1241,18 @@ extern "C" int I_TestSettingsControls(void) {
     for(int key:{SDL_SCANCODE_HOME,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_RIGHT,SDL_SCANCODE_R})I_Render3DSettingsKey(key,0);
     if(panel.selected!=-1)return 0;
     I_Render3DSettingsClick(leftColumn*cellWidth+4,cellHeight+4,1);
+    I_Render3DSettingsKey(SDL_SCANCODE_DELETE,0);I_Render3DSettingsText("breakable_walls");
+    if(panel.selected<0||std::string(selectedOption().key)!="breakable_walls")return 0;
+    panel.draft.breakableWalls=0;panel.draft.impactDents=1;
+    I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);
+    if(!panel.draft.breakableWalls||panel.draft.impactDents)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);
+    if(panel.draft.breakableWalls||panel.draft.impactDents)return 0;
+    Settings defaults;
+    if(!defaults.secretDissolve||!defaults.impactDents||defaults.slidingDoors||defaults.breakableWalls)return 0;
+    readOption(defaults,"breakable_walls",1);readOption(defaults,"impact_dents",1);finishReading(defaults);
+    if(defaults.impactDents)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_SLASH,0);
     I_Render3DSettingsKey(SDL_SCANCODE_DELETE,0);I_Render3DSettingsText("destruction2");
     if(panel.selected<0||std::string(selectedOption().key)!="destruction2")return 0;
     panel.draft.breakableWalls=1;panel.draft.destruction2=0;
