@@ -573,9 +573,9 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     bool self=thing==players[displayplayer].mo&&!director_view_active;
     if(thing->type==MT_BLOOD&&settings.bloodStyle==1&&settings.blood&&settings.bloodSpray)return;
     if((self&&!mirror)||thing->sprite<0||thing->sprite>=numsprites) return;
-    if(customGunPuff(thing)||liquidProjectileHidden(thing))return;
-    // Keep Doom's impact (including a loaded voxel replacement) underneath
-    // the optional QuakeVR fireballs, smoke and debris.
+    if(customGunPuff(thing)||liquidProjectileHidden(thing)||quakeRocketImpactHidden(thing))return;
+    // QuakeVR replaces the player rocket blast, including voxel replacements.
+    // The flying rocket and its gameplay actor remain intact.
     DeathView death={thing->sprite,thing->frame,thing->angle,false,1,0,{}};
     bool directed=!self&&settings.deathDirector&&deathView(*thing,fraction,death);
     if(death.sprite<0||death.sprite>=numsprites)return;

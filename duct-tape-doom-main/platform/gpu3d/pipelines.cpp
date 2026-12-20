@@ -7,7 +7,7 @@ namespace gpu3d {
 SDL_GPUSampleCount sampleCount=SDL_GPU_SAMPLECOUNT_1;
 SDL_GPUGraphicsPipeline *smokePipeline;
 static SDL_GPUShader *worldVertexShader,*reflectVertexShader,*screenVertexShader,*skyVertexShader;
-SDL_GPUGraphicsPipeline *opaquePipeline,*skyPipeline,*skySurfacePipeline,*reflectSkySurfacePipeline,*worldPipeline,*shadowPipeline,*decalPipeline,*effectAddPipeline,*particlePipeline,*crestPipeline,*heatPipeline,
+SDL_GPUGraphicsPipeline *opaquePipeline,*skyPipeline,*skySurfacePipeline,*reflectSkySurfacePipeline,*worldPipeline,*shadowPipeline,*decalPipeline,*modulateDecalPipeline,*effectAddPipeline,*particlePipeline,*crestPipeline,*heatPipeline,
     *weaponPipeline,*weaponAddPipeline,*hudPipeline,*solidPipeline,*mistPipeline,*shaftPipeline,*overlayWeaponPipeline,*overlayWeaponAddPipeline,*overlayHudPipeline,*overlaySolidPipeline,
     *reflectOpaquePipeline,*reflectSkyPipeline,*reflectWorldPipeline,*emissionPipeline,*rubbleEmissionPipeline,*blurPipeline,*presentPipeline,*depthPipeline,*prepassPipeline,*coveragePipeline,*cutoutPipeline,
     *settingsPipeline,*glassPipeline,*reflectPrepassPipeline,*videoWallPipeline,*pictureWallPipeline,*paintPipeline,*sprayerPipeline,*overlaySprayerPipeline,*flashlightPipeline,*overlayFlashlightPipeline;
@@ -29,7 +29,7 @@ static SDL_GPUShader *shader(const ShaderCode &code,SDL_GPUShaderStage stage,Uin
 #define VERTEX_SHADER(name,uniforms) shader(SHADER_CODE(name),SDL_GPU_SHADERSTAGE_VERTEX,0,0,uniforms)
 #define FRAGMENT_SHADER(name,samplers,storage,uniforms) shader(SHADER_CODE(name),SDL_GPU_SHADERSTAGE_FRAGMENT,samplers,storage,uniforms)
 // heatBlend writes only alpha, keeping the lowest (hottest) value.
-enum Blend { opaqueBlend, alphaBlend, heatBlend, addBlend, mirrorBlend, depthBlend, brightenBlend };
+enum Blend { opaqueBlend, alphaBlend, heatBlend, addBlend, mirrorBlend, depthBlend, brightenBlend, modulateBlend };
 enum Depth { noDepth, depthWrite, depthTest, depthAlways, depthOnly };
 // Geometry pipelines read the 64-byte Vertex; screen and sky passes have no vertex input.
 static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUShader *vertex,SDL_GPUShader *fragment,Blend blend,Depth depth,
@@ -58,6 +58,12 @@ static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUShader *vertex,SDL_GPUShader *fr
         auto &b=target.blend_state;b.enable_blend=true;
         b.src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA;b.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         b.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;b.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        b.color_blend_op=b.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
+    } else if(blend==modulateBlend) {
+        // QuakeVR marks: dst * (encoded RGB + 1 - alpha).
+        auto &b=target.blend_state;b.enable_blend=true;
+        b.src_color_blendfactor=SDL_GPU_BLENDFACTOR_DST_COLOR;b.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        b.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ZERO;b.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
         b.color_blend_op=b.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
     } else if(blend==mirrorBlend) {
         // Blended like alphaBlend, but the target's alpha (the reflection's
@@ -123,6 +129,7 @@ bool createPipelines() {
     worldPipeline=pipeline(wv,world,alphaBlend,depthWrite,msaa,color);
     shadowPipeline=pipeline(wv,shadow,alphaBlend,depthTest,msaa,color);
     decalPipeline=pipeline(wv,decal,alphaBlend,depthTest,msaa,color);
+    modulateDecalPipeline=pipeline(wv,decal,modulateBlend,depthTest,msaa,color);
     effectAddPipeline=pipeline(wv,decal,addBlend,depthTest,msaa,color);
     smokePipeline=pipeline(wv,smoke,alphaBlend,noDepth,msaa,color);
     particlePipeline=pipeline(wv,particle,alphaBlend,depthTest,msaa,color);
@@ -162,7 +169,7 @@ bool createPipelines() {
         if(s)SDL_ReleaseGPUShader(device,s);
     for(SDL_GPUShader **s:{&worldVertexShader,&reflectVertexShader,&screenVertexShader,&skyVertexShader})
         if(*s) {SDL_ReleaseGPUShader(device,*s);*s=nullptr;}
-    for(auto *p:{opaquePipeline,skyPipeline,skySurfacePipeline,reflectSkySurfacePipeline,worldPipeline,shadowPipeline,decalPipeline,effectAddPipeline,particlePipeline,crestPipeline,heatPipeline,weaponPipeline,weaponAddPipeline,overlayWeaponAddPipeline,hudPipeline,
+    for(auto *p:{opaquePipeline,skyPipeline,skySurfacePipeline,reflectSkySurfacePipeline,worldPipeline,shadowPipeline,decalPipeline,modulateDecalPipeline,effectAddPipeline,particlePipeline,crestPipeline,heatPipeline,weaponPipeline,weaponAddPipeline,overlayWeaponAddPipeline,hudPipeline,
                  solidPipeline,mistPipeline,shaftPipeline,overlayWeaponPipeline,overlayHudPipeline,overlaySolidPipeline,reflectOpaquePipeline,
                  reflectSkyPipeline,reflectWorldPipeline,emissionPipeline,rubbleEmissionPipeline,blurPipeline,presentPipeline,depthPipeline,prepassPipeline,coveragePipeline,cutoutPipeline,settingsPipeline,glassPipeline,reflectPrepassPipeline})
         if(!p)return false;
@@ -175,7 +182,7 @@ void releasePipelines() {
     release(pictureWallPipeline);
     release(paintPipeline);release(sprayerPipeline);release(overlaySprayerPipeline);
     release(flashlightPipeline);release(overlayFlashlightPipeline);
-    for(SDL_GPUGraphicsPipeline **p:{&opaquePipeline,&skyPipeline,&skySurfacePipeline,&reflectSkySurfacePipeline,&worldPipeline,&shadowPipeline,&decalPipeline,&effectAddPipeline,&particlePipeline,&crestPipeline,&heatPipeline,
+    for(SDL_GPUGraphicsPipeline **p:{&opaquePipeline,&skyPipeline,&skySurfacePipeline,&reflectSkySurfacePipeline,&worldPipeline,&shadowPipeline,&decalPipeline,&modulateDecalPipeline,&effectAddPipeline,&particlePipeline,&crestPipeline,&heatPipeline,
             &weaponPipeline,&hudPipeline,&solidPipeline,&mistPipeline,&shaftPipeline,&overlayWeaponPipeline,&overlayHudPipeline,&overlaySolidPipeline,
             &reflectOpaquePipeline,&reflectSkyPipeline,&reflectWorldPipeline,&emissionPipeline,&rubbleEmissionPipeline,&blurPipeline,&presentPipeline,&depthPipeline,&prepassPipeline,&coveragePipeline,&cutoutPipeline,
             &settingsPipeline,&glassPipeline,&reflectPrepassPipeline})

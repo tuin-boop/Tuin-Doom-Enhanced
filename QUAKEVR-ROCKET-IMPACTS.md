@@ -9,7 +9,7 @@ skins. The burst emits 256 ramping embers, 64 sparks, 48 small rock sprites,
 six growing fireballs, three rising smoke clouds and up to twelve tumbling
 molten chunks. Moving chunks leave flame and smoke, with up to eight nearby
 orange lights. Doom's original impact animation, including a loaded voxel
-replacement, stays visible alongside these effects. The Fluid impact particle
+replacement, is hidden while this option is enabled. The Fluid impact particle
 burst is replaced; the existing rocket flight plume remains.
 Indoor smoke buildup defaults to on and also receives these rocket impacts,
 so repeated indoor explosions leave a haze after the immediate smoke clears.
@@ -36,3 +36,5 @@ state is captured by rewind. Pools are limited to 1536 particles and 96
 molten chunks; toggling off or loading a level clears the effect.
 
 See the asset README for provenance and regeneration instructions.
+
+When enabled, the QuakeVR blast replaces the original player-rocket explosion sprite or voxel. Flying rockets, damage and other projectiles keep their normal behavior. Switching the option off restores the original blast.

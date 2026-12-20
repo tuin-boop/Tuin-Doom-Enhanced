@@ -2,7 +2,7 @@
 
 Enable **F4 > Destruction > Carved impact dents (cosmetic)**, or use its F1 guide chapter. It starts on, with real destruction off. **Enabling Breakable surfaces automatically switches cosmetic impacts off**; they can be enabled again after real destruction is switched off. This option never changes wall/floor geometry, collision, damage or navigation.
 
-Bullets make small pits; rocket and barrel impacts make larger craters. The shader samples the struck surface's own texture with a view-dependent offset, a ragged bowl, raised lip and shading. Looking from another angle changes the apparent recess. It is not a painted hole and you cannot walk or shoot through it.
+Bullets use QuakeVR-style chip decals with shaded pits, jagged cracks, a light dust halo and debris flecks. Rocket and barrel impacts make larger craters with QuakeVR scorch decals. The shader samples the struck surface's own texture with a view-dependent offset, a ragged bowl, raised lip and shading. Looking from another angle changes the apparent recess. It is not a painted hole and you cannot walk or shoot through it.
 
 Marks are clipped to the original wall section or sector floor/ceiling polygons. Vertical doors follow their current heights. Animated/scrolled walls, sky surfaces and liquids are excluded. At most 256 marks are retained per level (192 bullets and 64 blasts); older marks are replaced. Repeated nearby hits replace a mark instead of stacking extra shader layers. Only marks within 1024 units draw. Rewind restores their exact state. Cosmetic marks clear on level/load transitions.
 
@@ -10,7 +10,7 @@ The bowl/rim profile adapts QuakeVR's `CarveRag`, `CarveProfile` and `CarveHeigh
 
 Gun fumes: weapon-emitted smoke now uses a short 1–5 unit near-camera fade. The general 4–32 unit fade was nearly hiding muzzle smoke emitted 5 units ahead and barrel smoke emitted 10 units ahead. Wall/ceiling depth fading stays in place. Small-arms room haze still lasts 25 seconds (30 for shotguns) after the last nearby shot and builds through repeated fire.
 
-Wall, floor and ceiling rocket impacts now use the same profile ID, radius, depth, outline fade and texture-relative shading. No wall-only stretching or perimeter variation is applied. The approved bullet profile and lighting are unchanged.
+Wall, floor and ceiling rocket impacts now use the same profile ID, radius, depth, outline fade and texture-relative shading. No wall-only stretching or perimeter variation is applied. Bullet marks use the separate QuakeVR chip generator.
 
 Wall rocket craters continue across adjoining solid linedefs, including corners. One continuous crater coordinate and seed span the connected faces; each face samples its own texture with its original offsets and pegging. Shared corner offsets avoid hairline gaps. Empty openings and protected animated surfaces do not receive fragments. Traversal is bounded to 64 connected faces per crater.
 
@@ -33,3 +33,9 @@ The experimental shared world-material renderer was reverted after circular wall
 Wall-only colour sampling experiment: one scene snapshot is captured after the world and shadows and before impact decals, only when wall blast craters are present. Wall craters derive their appearance from that already-lit receiver and apply the existing texture displacement/scorch. They do not add their separately calculated room lighting, fog or exposure a second time. Floor craters and bullet chips keep their previous path. Single-sample and MSAA rendering are supported; a 24,000-pixel floor-region comparison was unchanged when wall sampling was enabled.
 
 Wall seam refinement: wall blasts now displace the rendered reference image directly, avoiding the doubled original/warped panel seams produced by the paint-ratio method. A separate depth reference rejects foreground objects and unrelated surfaces. Wall recess shading is slightly stronger (0.45 depth factor versus the flat surface's unchanged 0.35); crater radius, floor rendering and bullet chips are unchanged. Red panel walls, WALLTEST, floor/step reference comparisons and MSAA captures were checked.
+
+Blast craters on floors and ceilings also receive the irregular black rocket-scorch mask at 80% maximum opacity. It shares the crater coordinates across sector joins and steps; exposed step faces use the wall strength of 50%. Bullet marks use their own QuakeVR pit/crack/dust cells.
+
+The three scorch and five bullet-chip variants are generated from the QuakeVR `vr_decals.cpp` algorithms once per texture cache. Their modulating blend multiplies the receiving surface rather than painting a fixed colour, preserving the underlying material, lighting and flashlight response.
+
+Projectile hits on actors also mark nearby solid ground, including lethal hits. The impact centre must be within 64 map units of the floor for rockets (48 for smaller monster projectiles). The actual collision position is recorded before damage moves or kills the victim, and the same explosion does not stamp an unrelated wall behind it. Liquid/sky exclusions and the real-destruction guard still apply.

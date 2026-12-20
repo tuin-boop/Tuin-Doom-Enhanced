@@ -5,6 +5,7 @@ extern "C" float I_PhotoFlash(void);
    glass reflections, depth for the mist, the main view with mist and overlays,
    bloom), then presented with the HUD and the settings panel. */
 #include "internal.h"
+#include "../impact_mark_ids.h"
 #include "../video_player.h"
 #include "../scene3d/video_wall.h"
 #include "../scene3d/teleporter_preview.h"
@@ -401,7 +402,10 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *&pass,cons
     SDL_BindGPUFragmentSamplers(pass,2,sourceWall,2);
     SDL_GPUTextureSamplerBinding dentColors={paletteTexture,nearestClamp};
     SDL_BindGPUFragmentSamplers(pass,1,&dentColors,1);
-    for(const auto &batch:decalBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
+    for(const auto &batch:decalBatches) {
+        SDL_BindGPUGraphicsPipeline(pass,quakeMarkMaterial(batch.first)?modulateDecalPipeline:decalPipeline);
+        bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);
+    }
     SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,particleVertices);
     drawVertices(pass,handheldFlashlightBeam);
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);

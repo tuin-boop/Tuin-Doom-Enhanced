@@ -1644,6 +1644,33 @@ void I_TestFrame(void)
         if(phase==1&&gametic-start>=24){extern void I_TestScrollingDamage(int);I_TestScrollingDamage(1);phase=2;I_Render3DScreenshotTo("scrolling-wall.png");return;}
         if(phase==2)I_Quit();return;
     }
+    if(getenv("DOOM_TEST_NETMODE_RESPAWN")){
+        extern void P_DeathThink(player_t*),G_DoReborn(int);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(g_localrespawn||netgame||deathmatch)I_Error("Netmode must start as local/off");
+        player_t *p=&players[0];fixed_t sx=(fixed_t)playerstarts[0].x*FRACUNIT,sy=(fixed_t)playerstarts[0].y*FRACUNIT;
+        unsigned serial=r_levelserial;int time=leveltime,room=numsectors-1;
+        sectors[room].lightlevel^=1;int light=sectors[room].lightlevel;
+        g_localrespawn=1;p->cards[it_bluecard]=true;p->cards[it_redskull]=true;
+        for(int blocked=0;blocked<2;++blocked){
+            mobj_t *old=p->mo;P_UnsetThingPosition(old);old->x=sx+96*FRACUNIT;old->y=sy;P_SetThingPosition(old);
+            P_DamageMobj(old,NULL,NULL,10000);
+            if(p->playerstate!=PST_DEAD)I_Error("Netmode fixture did not die");
+            mobj_t *blocker=blocked?P_SpawnMobj(sx,sy,ONFLOORZ,MT_TROOP):NULL;
+            int kills=p->killcount,items=p->itemcount,secrets=p->secretcount;
+            p->cmd.buttons=BT_USE;P_DeathThink(p);
+            if(p->playerstate!=PST_REBORN)I_Error("Use did not request netmode respawn");
+            G_DoReborn(0);
+            if(gameaction!=ga_nothing||r_levelserial!=serial||leveltime!=time||sectors[room].lightlevel!=light)I_Error("Netmode reloaded/reset the world");
+            if(netgame||deathmatch||p->mo==old||old->player||p->playerstate!=PST_LIVE||p->health!=100||p->readyweapon!=wp_pistol)I_Error("Netmode did not create a fresh local player");
+            if(p->mo->x!=sx||p->mo->y!=sy||!p->cards[it_bluecard]||!p->cards[it_redskull])I_Error("Netmode lost the map start or collected keys");
+            if(p->itemcount!=items||p->secretcount!=secrets||p->killcount!=kills+(blocked?1:0))I_Error("Netmode reset level progress");
+            if(blocker&&blocker->health>0)I_Error("Monster camping the spawn was not cleared");
+        }
+        g_localrespawn=0;P_DamageMobj(p->mo,NULL,NULL,10000);p->cmd.buttons=BT_USE;P_DeathThink(p);G_DoReborn(0);
+        if(gameaction!=ga_loadlevel)I_Error("Netmode off did not restore normal restart");
+        puts("PASS netmode respawn: actual death and Use, original map start, persistent world/progress/keys, fresh player, occupied start, no networking and normal off behavior");I_Quit();return;
+    }
     if(getenv("DOOM_TEST_CONSOLE")){
         static int frame=0;if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
         if(++frame==1){extern int I_TestConsoleControls(void);if(!I_TestConsoleControls())I_Error("Console controls regression");puts("PASS SDL console toggle, text, Tab commands, history, cheats, guards, clear, close and pause restoration");I_Render3DConsoleToggle();I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}

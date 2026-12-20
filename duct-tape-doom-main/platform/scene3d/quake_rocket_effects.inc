@@ -58,6 +58,9 @@ static void quakeParticle(int kind,float x,float y,float z,float vx,float vy,flo
     quakeBlastParticles.push_back({p,kind,randomRange(0,4),randomRange(0,2*doomPi),randomRange(0,1)<.5f?-1.f:1.f});
 }
 static bool quakeRocketOwner(const mobj_t *mo){return settings.quakeRocketImpact&&mo&&mo->type==MT_ROCKET&&mo->target&&mo->target->player;}
+bool quakeRocketImpactHidden(const mobj_t *mo){
+    return quakeRocketOwner(mo)&&!(mo->flags&MF_MISSILE);
+}
 static void quakeRocketImpact(mobj_t *mo){
     resetQuakeBlasts();if(!quakeRocketOwner(mo))return;
     float vx=units(mo->momx),vy=units(mo->momy),vz=units(mo->momz),len=std::sqrt(vx*vx+vy*vy+vz*vz);
@@ -174,7 +177,15 @@ extern "C" int I_TestQuakeRocketImpact(){
     rocket.z=players[displayplayer].viewz;rocket.height=8*FRACUNIT;rocket.momx=20*FRACUNIT;rocket.momy=rocket.momz=0;
     settings.quakeRocketImpact=0;quakeRocketImpact(&rocket);
     if(!quakeBlastParticles.empty())I_Error("Disabled Quake explosion emitted effects");
-    settings.quakeRocketImpact=1;settings.fluidWeapons=0;quakeRocketImpact(&rocket);
+    if(quakeRocketImpactHidden(&rocket))I_Error("Disabled Quake option hid a Doom impact");
+    settings.quakeRocketImpact=1;settings.fluidWeapons=0;
+    rocket.flags|=MF_MISSILE;if(quakeRocketImpactHidden(&rocket))I_Error("Quake option hid a flying rocket");
+    rocket.flags&=~MF_MISSILE;if(!quakeRocketImpactHidden(&rocket))I_Error("Quake explosion left the original sprite/voxel blast visible");
+    mobj_t enemy=*player;enemy.player=nullptr;rocket.target=&enemy;
+    if(quakeRocketImpactHidden(&rocket))I_Error("Quake option hid a monster rocket impact");
+    rocket.target=player;rocket.type=MT_PLASMA;
+    if(quakeRocketImpactHidden(&rocket))I_Error("Quake option hid another projectile impact");
+    rocket.type=MT_ROCKET;quakeRocketImpact(&rocket);
     auto count=[](int kind){return std::count_if(quakeBlastParticles.begin(),quakeBlastParticles.end(),[&](const auto &p){return p.kind==kind;});};
     if(count(0)!=256||count(1)!=64||count(2)!=48||count(3)!=6||count(4)!=3||count(6)!=12)
         I_Error("Incomplete Quake explosion preset without Fluid weapons");

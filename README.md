@@ -10,6 +10,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [QuakeVR marks and netmode update](docs/changes/RELEASE-2026-12-20-QUAKE-MARKS-NETMODE.md) adds texture-preserving scorch marks and bullet chips with cracks, dust halos and debris flecks. Hits on monsters can leave nearby ground craters, and the optional new rocket explosion replaces the old sprite/voxel blast. Type **netmode** in the console for local respawning at the map start while keeping world progress.
+
 The [secret slabs and HUD switching update](docs/changes/RELEASE-2026-12-20-SECRET-SLABS-HUDS.md) adds heavy wall-textured secret slabs, secret discovery audio from a local Quake install (with a Doom fallback), and **- / +** switching between the two Retro HUDs. It fixes wall-crater colour and doubled seams. Secret slabs and cosmetic impacts now default on; real destruction and split sliding doors default off.
 
 The [crater wrapping and lighting update](docs/changes/RELEASE-2026-12-20-WRAPPED-CRATERS.md) extends blast craters across floor sectors, step faces and wall-to-ground edges. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. Crater textures now receive baked room lighting as well as dynamic and flashlight light; final darkening is 80% on floors and 50% on walls.
@@ -177,6 +179,10 @@ Compatible classic/Boom map WADs are supported; arbitrary GZDoom/UDMF maps and g
 - Sky lighting excludes nearby local glow through the corrected fog path, preventing that source of sky pulsing.
 - Shorter settled-corpse shadow footprints.
 - Removed unwanted bloom from ordinary pickups while retaining intended special-item glow.
+
+### Local respawn command
+
+Open the console with **~** and type **netmode** (or `netmode on`) to enable local cooperative-style respawning. After death, press **Use** to return to the original map start with fresh health and a pistol. The world, collected keys and level progress remain intact; no network session or extra players are created. `netmode off` restores the ordinary level restart. It starts off for a new game and remains a session setting rather than changing save formats. Actual multiplayer, vanilla demos and scored Arcade runs reject the command.
 
 ### HUD and event messages
 

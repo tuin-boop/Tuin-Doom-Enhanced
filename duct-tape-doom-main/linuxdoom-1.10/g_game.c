@@ -198,6 +198,7 @@ int             starttime;          	// for comparative timing purposes
 boolean         viewactive;
 
 boolean         deathmatch;           	// only if started as net death
+int g_localrespawn;
 boolean         netgame;                // only true if packets are broadcast
 boolean         playeringame[MAXPLAYERS];
 int p_runaux=0;
@@ -1067,6 +1068,23 @@ void G_DoReborn (int playernum)
 {
     int                             i;
 
+    if(!netgame&&g_localrespawn&&!demoplayback&&!demorecording&&!arcade_active)
+    {
+        // Preserve the live world. Keys must survive because local key pickups
+        // are consumed, unlike real cooperative multiplayer pickups.
+        boolean cards[NUMCARDS];
+        int clear;
+        memcpy(cards,players[playernum].cards,sizeof(cards));
+        players[playernum].mo->player=NULL;
+        clear=G_CheckSpot(playernum,&playerstarts[playernum]);
+        P_SpawnPlayer(&playerstarts[playernum]);
+        // A monster camping the start must not trap a newly spawned player.
+        if(!clear)P_TeleportMove(players[playernum].mo,players[playernum].mo->x,players[playernum].mo->y);
+        memcpy(players[playernum].cards,cards,sizeof(cards));
+        return;
+    }
+
+
     if (!netgame)
     {
 	// reload the level from scratch
@@ -1582,6 +1600,7 @@ boolean G_StepMap (int step, int* episode, int* map)
 
 void G_DoNewGame (void)
 {
+    g_localrespawn=0;
     demoplayback = false;
     netdemo = false;
     netgame = false;
@@ -1959,5 +1978,5 @@ boolean G_CheckDemoStatus (void)
 /* Session-local rewind state; existing disk save formats stay unchanged. */
 #include "p_rewind.h"
 void G_RewindState(void) {
- REWIND_STATE(bodyque);REWIND_STATE(bodyqueslot);REWIND_STATE(secretexit);
+ REWIND_STATE(bodyque);REWIND_STATE(bodyqueslot);REWIND_STATE(secretexit);REWIND_STATE(g_localrespawn);
 }

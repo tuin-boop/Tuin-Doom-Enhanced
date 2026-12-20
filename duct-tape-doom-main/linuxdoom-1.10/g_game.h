@@ -33,6 +33,7 @@
 // GAME
 //
 void G_DeathMatchSpawnPlayer (int playernum);
+extern int g_localrespawn; // Console netmode: local coop-style respawns, no networking.
 
 void G_InitNew (skill_t skill, int episode, int map);
 

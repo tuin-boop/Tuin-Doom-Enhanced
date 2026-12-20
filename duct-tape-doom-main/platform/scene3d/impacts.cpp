@@ -1,6 +1,7 @@
 /* Bullet impacts and explosions: wall and floor decals, scorches and
    debris. */
 #include "internal.h"
+#include "../impact_mark_ids.h"
 #include "smoke.h"
 #include "p_digwall.h"
 extern "C" {
@@ -11,6 +12,9 @@ extern "C" {
 #include "../../../map_world.h"
 extern const lab::MapWorld *SV_MapWorld();
 extern "C" int prndindex;
+#ifdef DOOM_TEST_DRIVER
+extern "C" void P_ExplodeMissile(mobj_t*);
+#endif
 
 namespace doom3d {
 std::map<int,std::vector<Vertex>> smokeBatches;
@@ -85,7 +89,7 @@ bool wallSpan(const line_t &line,int side,int section,WallSpan &span) {
     return span.top>span.bottom;
 }
 #include "impact_dents.inc"
-static void clearImpactDents(){impactDents.clear();}
+static void clearImpactDents(){impactDents.clear();actorDentContacts.clear();}
 #include "impact_particles.inc"
 #include "surface_glow.inc"
 #include "quake_rocket_effects.inc"

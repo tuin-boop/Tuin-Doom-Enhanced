@@ -26,15 +26,41 @@ static void dentFlatScaled(int sector,bool ceiling,float x,float y,bool blast,fl
     keepDent({-1,0,blast?2:0,sector,ceiling,x,y,(blast?14.f:1.8f)*scale,(blast?4.f:.9f)*scale,0});
 }
 void dentFlat(int sector,bool ceiling,float x,float y,bool blast){dentFlatScaled(sector,ceiling,x,y,blast,1);}
+static float projectileDentScale(mobjtype_t type){
+    switch(type){
+        case MT_ROCKET:return 1;
+        case MT_TROOPSHOT:case MT_HEADSHOT:case MT_BRUISERSHOT:
+        case MT_FATSHOT:case MT_TRACER:case MT_ARACHPLAZ:return .75f;
+        default:return 0;
+    }
+}
+// Only spans the synchronous collision/damage/explosion call, not save state.
+static std::vector<const mobj_t*> actorDentContacts;
+static unsigned actorDentSerial=~0u;static int actorDentTic=-1;
+static void syncActorDentContacts(){
+    if(actorDentSerial!=r_levelserial||actorDentTic!=gametic){actorDentContacts.clear();actorDentSerial=r_levelserial;actorDentTic=gametic;}
+}
+void projectileActorImpact(mobj_t *mo,mobj_t *victim,fixed_t hitX,fixed_t hitY){
+    if(!dentsEnabled()||!mo||!victim)return;
+    float scale=projectileDentScale(mo->type);if(!scale)return;
+    dropOldLevelImpacts();syncActorDentContacts();
+    if(actorDentContacts.size()>=64)actorDentContacts.erase(actorDentContacts.begin());
+    actorDentContacts.push_back(mo);
+    float x=units(hitX),y=units(hitY),z=units(mo->z)+units(mo->height)*.5f;
+    auto *room=R_PointInSubsector(hitX,hitY)->sector;float floor=units(room->floorheight),height=z-floor;
+    if(height<0||height>64*scale)return;
+    // Do not project through an intervening solid wall, even if the native
+    // blockmap found an actor bounding box first.
+    float dx=x-units(mo->x),dy=y-units(mo->y),reach=std::hypot(dx,dy);WallHit wall;
+    if(reach>.1f&&firstSolidWall(units(mo->x),units(mo->y),z,dx/reach,dy/reach,0,reach-.1f,wall))return;
+    dentFlatScaled(int(room-sectors),false,x,y,true,scale);
+}
 static void dentProjectile(const mobj_t *mo){
     if(!dentsEnabled()||!mo||!mo->subsector)return;
-    float scale;
-    switch(mo->type){
-        case MT_ROCKET:scale=1;break;
-        case MT_TROOPSHOT:case MT_HEADSHOT:case MT_BRUISERSHOT:
-        case MT_FATSHOT:case MT_TRACER:case MT_ARACHPLAZ:scale=.75f;break;
-        default:return;
-    }
+    float scale=projectileDentScale(mo->type);if(!scale)return;
+    syncActorDentContacts();
+    auto actor=std::find(actorDentContacts.begin(),actorDentContacts.end(),mo);
+    if(actor!=actorDentContacts.end()){actorDentContacts.erase(actor);return;}
     dropOldLevelImpacts();
     float x=units(mo->x),y=units(mo->y),z=units(mo->z),h=units(mo->height);
     bool ceiling=z+h>=units(mo->ceilingz)-2;
@@ -157,16 +183,14 @@ static Point dentJoinOffset(const DentWallFace &face,bool end,const std::vector<
 #ifdef DOOM_TEST_DRIVER
 static Uniforms dentCaptureCamera;
 #endif
-static int fluidImage(int mask);
-// Reuse the existing rocket scorch mask over wall blasts. Its coordinates
-// follow the same unwrapped crater space, including adjoining linedefs.
-static Vertex dentScorchVertex(Vertex p,const ImpactDent &d,float nx,float ny){
-    p.x+=nx*.02f;p.y+=ny*.02f;
-    float extent=d.radius*1.65f;
-    float u=.5f+p.sunU/(extent*2),v=.5f+p.sunV/(extent*2);
-    p.u=((d.seed&1)?1-u:u)*78;p.v=v*84;
-    p.mode=0;p.light=.5f;p.red=p.green=p.blue=0;
-    return p;
+#include "quake_impact_marks.inc"
+// The same QuakeVR cell follows a mark across connected surface polygons.
+static float dentMarkExtent(const ImpactDent &d){return d.radius*(d.depth>2?1.65f:1.81f);}
+static Vertex dentScorchVertex(Vertex p,const ImpactDent &d,float nx,float ny,float nz=0,float opacity=.5f){
+    p.x+=nx*.02f;p.y+=ny*.02f;p.z+=nz*.02f;
+    float extent=dentMarkExtent(d),u=.5f+p.sunU/(extent*2),v=.5f+p.sunV/(extent*2);
+    p.u=((d.seed&1)?1-u:u)*quakeMarkSize;p.v=v*quakeMarkSize;
+    p.mode=MODE_RGBA_EFFECT;p.light=opacity;p.red=p.green=p.blue=opacity;return p;
 }
 // An unfolded floor frame: q = dot(world XY, axis) + offset. Crossing a
 // step adds its vertical length before continuing onto the neighbouring flat.
@@ -197,7 +221,10 @@ static int buildDentFlats(const ImpactDent &d,DentFlatFrame first){
             if(poly.size()<3)continue;
             Point sample{};for(auto p:poly){sample.x+=p.x;sample.y+=p.y;}
             baked=dentBaked(sample.x/poly.size(),sample.y/poly.size(),z+(d.ceiling?-1:1),&room);
-            for(size_t k=1;k+1<poly.size();++k)for(auto p:{poly[0],poly[k],poly[k+1]})decalBatches[lump].push_back(v(p));
+            for(size_t k=1;k+1<poly.size();++k)for(auto p:{poly[0],poly[k],poly[k+1]}){
+                auto vertex=v(p);decalBatches[lump].push_back(vertex);
+                if(d.depth>2)decalBatches[quakeMark::image(d)].push_back(dentScorchVertex(vertex,d,0,0,d.ceiling?-1.f:1.f,.8f));
+            }
         }
         if(d.depth<=2)continue;
         for(int k=0;k<room.linecount;++k){
@@ -239,6 +266,8 @@ static int buildDentFlats(const ImpactDent &d,DentFlatFrame first){
                         return dentVertex(xx+wdy/len*.08f,yy-wdx/len*.08f,zz,units(s.textureoffset)+wu,anchor-zz,q.x,q.y,d,lighting(front),baked);
                     };
                     quad(decalBatches[-1-texture],w(lo,high),w(hi,high),w(hi,low),w(lo,low));
+                    auto soot=[&](float u,float zz){return dentScorchVertex(w(u,zz),d,wdy/len,-wdx/len);};
+                    quad(decalBatches[quakeMark::image(d)],soot(lo,high),soot(hi,high),soot(hi,low),soot(lo,low));
                 }
             }
             if(!other||pending.size()>=64||height>extent||visited.count(int(other-sectors))||!dentFlatAllowed(int(other-sectors),d.ceiling))continue;
@@ -257,8 +286,9 @@ static void buildImpactDents(const Uniforms &camera){
     dentCaptureCamera=camera;
 #endif
     if(!dentsEnabled())return;
+    quakeMark::prepare();
     for(const auto &d:impactDents){
-        float extent=d.radius*1.65f;
+        float extent=dentMarkExtent(d);
         if(d.line>=0){
             if(d.line>=numlines)continue;
             WallSpan root;if(!wallSpan(lines[d.line],d.side,d.section,root))continue;
@@ -296,10 +326,14 @@ static void buildImpactDents(const Uniforms &camera){
                     return dentVertex(span.a.x+dx*at/len+push.x,span.a.y+dy*at/len+push.y,z,
                         offset+at,anchor-z,at+face.base-d.u,zc-z,d,light,baked);
                 };
-                quad(decalBatches[-1-texture],v(a,high),v(b,high),v(b,low),v(a,low));
+                if(d.depth>2)quad(decalBatches[-1-texture],v(a,high),v(b,high),v(b,low),v(a,low));
+                else{
+                    auto chip=[&](float at,float z){return dentScorchVertex(v(at,z),d,dy/len,-dx/len,0,1);};
+                    quad(decalBatches[quakeMark::image(d)],chip(a,high),chip(b,high),chip(b,low),chip(a,low));
+                }
                 if(d.depth>2){
                     auto soot=[&](float at,float z){return dentScorchVertex(v(at,z),d,dy/len,-dx/len);};
-                    quad(decalBatches[fluidImage(5)],soot(a,high),soot(b,high),soot(b,low),soot(a,low));
+                    quad(decalBatches[quakeMark::image(d)],soot(a,high),soot(b,high),soot(b,low),soot(a,low));
                 }
             }
         }else{
@@ -315,7 +349,7 @@ static void buildImpactDents(const Uniforms &camera){
             for(int leaf:sectorFloors[d.sector]){
                 auto &bounds=floorBounds[leaf];if(bounds[2]<d.u-extent||bounds[0]>d.u+extent||bounds[3]<d.v-extent||bounds[1]>d.v+extent)continue;
                 auto poly=floors[leaf];for(size_t n=0;n<4&&!poly.empty();++n){Point a=square[n],b=square[(n+1)%4];poly=clip(poly,a,{b.x-a.x,b.y-a.y},false);}
-                for(size_t n=1;n+1<poly.size();++n)for(auto p:{poly[0],poly[n],poly[n+1]})decalBatches[lump].push_back(v(p));
+                for(size_t n=1;n+1<poly.size();++n)for(auto p:{poly[0],poly[n],poly[n+1]})decalBatches[quakeMark::image(d)].push_back(dentScorchVertex(v(p),d,0,0,d.ceiling?-1.f:1.f,1));
             }
         }
     }
@@ -364,6 +398,22 @@ extern "C" int I_TestImpactDents(int visual){
     if(!impactDents.empty())I_Error("Disabled dents accepted a mark");
     settings.impactDents=1;
     if(!visual){
+        quakeMark::prepare();
+        for(int cell=0;cell<quakeMarkScorches+quakeMarkChips;++cell){
+            const auto &pixels=images.at(-1-quakeMark::image(cell)).pixels;
+            if(pixels.size()!=size_t(quakeMarkSize*quakeMarkSize*4))I_Error("Quake mark has wrong dimensions");
+            int dark=0,bright=0,flecks=0;
+            for(int y=0;y<quakeMarkSize;++y)for(int x=0;x<quakeMarkSize;++x){size_t at=(y*quakeMarkSize+x)*4;
+                float factor=1+(int(pixels[at+1])-int(pixels[at+3]))/255.f;
+                float radius=std::hypot((x+.5f)/quakeMarkSize*2-1,(y+.5f)/quakeMarkSize*2-1);
+                if(factor<.7f)++dark;if(factor>1.015f)++bright;
+                if(radius>.3f&&radius<.8f&&factor<.93f)++flecks;
+                if((x==0||y==0||x==quakeMarkSize-1||y==quakeMarkSize-1)&&(pixels[at]||pixels[at+1]||pixels[at+2]||pixels[at+3]))I_Error("Quake mark has a visible square border");
+            }
+            if(!dark||(cell>=quakeMarkScorches&&(!bright||!flecks)))I_Error("Quake mark is missing its pit, dust halo or debris flecks");
+        }
+        if(quakeMark::pixels(3)!=images.at(-1-quakeMark::image(3)).pixels)I_Error("Quake chip generation is not deterministic");
+        printf("PASS Quake impact marks: three scorches, five chip variants, cracks, dust halo/flecks, neutral borders and deterministic generation\n");
         auto source=*mo;source.z=source.floorz;
         for(int type:{MT_ROCKET,MT_TROOPSHOT,MT_HEADSHOT,MT_BRUISERSHOT,MT_FATSHOT,MT_TRACER,MT_ARACHPLAZ}){
             impactDents.clear();source.type=mobjtype_t(type);dentProjectile(&source);
@@ -375,6 +425,40 @@ extern "C" int I_TestImpactDents(int visual){
             impactDents.clear();source.type=mobjtype_t(type);dentProjectile(&source);
             if(!impactDents.empty())I_Error("Unsupported projectile received monster crater");
         }
+        // A pre-damage actor contact projects onto nearby ground, then consumes
+        // the explosion notification so it cannot also mark a wall behind it.
+        auto victim=*mo;source=*mo;source.height=8*FRACUNIT;source.target=mo;
+        for(int type:{MT_ROCKET,MT_TROOPSHOT,MT_HEADSHOT,MT_BRUISERSHOT,MT_FATSHOT,MT_TRACER,MT_ARACHPLAZ}){
+            source.type=mobjtype_t(type);source.z=source.floorz+32*FRACUNIT;impactDents.clear();
+            projectileActorImpact(&source,&victim,source.x,source.y);dentProjectile(&source);
+            if(impactDents.size()!=1||impactDents[0].line!=-1||impactDents[0].ceiling)I_Error("Low actor hit did not produce exactly one ground crater");
+            source.z=source.floorz+96*FRACUNIT;impactDents.clear();
+            projectileActorImpact(&source,&victim,source.x,source.y);dentProjectile(&source);
+            if(!impactDents.empty())I_Error("High actor hit projected a crater onto a distant surface");
+        }
+        // Exercise the real blockmap collision, a lethal hit, and explosion.
+        mobj_t *target=P_SpawnMobj(mo->x,mo->y,mo->floorz,MT_TROOP);bool spot=false;float nx=0,ny=0;
+        for(int i=0;i<16&&!spot;++i){float a=i*float(doomPi)*2/16;nx=std::cos(a);ny=std::sin(a);
+            fixed_t xx=mo->x+fixed_t(nx*64*FRACUNIT),yy=mo->y+fixed_t(ny*64*FRACUNIT);
+            auto *room=R_PointInSubsector(xx,yy)->sector;WallHit wall;
+            if(room->ceilingheight-room->floorheight<64*FRACUNIT||!P_CheckPosition(target,xx,yy)||
+               firstSolidWall(units(mo->x),units(mo->y),units(room->floorheight)+36,nx,ny,0,64,wall))continue;
+            P_UnsetThingPosition(target);target->x=xx;target->y=yy;target->z=room->floorheight;P_SetThingPosition(target);spot=true;
+        }
+        if(!spot)I_Error("No clear actor-impact fixture near map start");
+        target->health=1;int oldCheats=players[displayplayer].cheats,oldKills=players[displayplayer].killcount;
+        players[displayplayer].cheats|=CF_GODMODE;
+        auto *rocket=P_SpawnMobj(target->x-fixed_t(nx*32*FRACUNIT),target->y-fixed_t(ny*32*FRACUNIT),target->z+32*FRACUNIT,MT_ROCKET);
+        rocket->target=mo;rocket->momx=fixed_t(nx*20*FRACUNIT);rocket->momy=fixed_t(ny*20*FRACUNIT);
+        impactDents.clear();
+        if(P_TryMove(rocket,target->x,target->y)||target->health>0)I_Error("Real projectile did not lethally hit the monster");
+        if(impactDents.size()!=1||impactDents[0].line!=-1)I_Error("Lethal actor collision lost its ground crater");
+        P_ExplodeMissile(rocket);
+        if(impactDents.size()!=1||impactDents[0].line!=-1)I_Error("Actor explosion duplicated the ground crater or marked a wall behind it");
+        P_RemoveMobj(rocket);P_RemoveMobj(target);players[displayplayer].cheats=oldCheats;players[displayplayer].killcount=oldKills;
+        gameplayRandom=::prndindex; // The fixture's intentional damage/explosion uses gameplay RNG.
+        impactDents.clear();
+        puts("PASS actor ground craters: close and high hits, seven projectile types, lethal native collision and no phantom wall crater");
         settings.impactDents=0;source.type=MT_TROOPSHOT;dentProjectile(&source);
         if(!impactDents.empty())I_Error("Disabled monster cosmetic craters still active");
         settings.impactDents=1;settings.breakableWalls=1;dentProjectile(&source);
@@ -465,8 +549,8 @@ extern "C" int I_TestImpactDents(int visual){
         Uniforms camera{};float dx=span.b.x-span.a.x,dy=span.b.y-span.a.y,len=std::hypot(dx,dy);
         camera.eye[0]=fx+dy/len*32;camera.eye[1]=fy-dx/len*32;camera.eye[2]=fz;
         for(auto &b:decalBatches)b.second.clear();buildImpactDents(camera);
-        bool found=false;for(auto &b:decalBatches)for(auto &v:b.second)if(v.mode&MODE_IMPACT_DENT){
-            if(b.first!=-1-texturetranslation[span.texture])I_Error("Dent did not sample its parent wall texture");found=true;
+        bool found=false;for(auto &b:decalBatches)for(auto &v:b.second)if(quakeMarkMaterial(b.first)){
+            if(b.first!=quakeMark::image(impactDents.back())||v.mode!=MODE_RGBA_EFFECT)I_Error("Bullet did not use the QuakeVR material-modulating chip");found=true;
         }
         if(!found)I_Error("Wall dent geometry missing");tested=1;
     }
@@ -488,7 +572,7 @@ extern "C" int I_TestImpactDents(int visual){
         }
         auto sootA=dentScorchVertex(dentVertex(0,0,0,0,0,3,-2,probe,1,0),probe,1,0);
         auto sootB=dentScorchVertex(dentVertex(10,20,0,40,50,3,-2,probe,1,0),probe,0,1);
-        if(sootA.u!=sootB.u||sootA.v!=sootB.v||sootA.mode||sootA.light!=.5f)
+        if(sootA.u!=sootB.u||sootA.v!=sootB.v||sootA.mode!=MODE_RGBA_EFFECT||sootA.light!=.5f)
             I_Error("Wall scorch lost continuous crater coordinates or partial opacity");
         probe.depth=.9f;probe.radius=1.8f;if(dentWallFaces(probe,z,3).size()!=1)I_Error("Bullet rendering changed by rocket seam fix");
         auto wallBlast=probe;wallBlast.depth=4;auto floorBlast=wallBlast;floorBlast.line=-1;
@@ -506,10 +590,18 @@ extern "C" int I_TestImpactDents(int visual){
         int count=buildDentFlats(probe,{room,1,0,0,-1,-x,y});
         if(count<2)I_Error("Floor crater stopped at open neighbouring sector %d",i);
         ++flatSeams;
+        bool wall=false;
         if(height>0){
-            bool wall=false;for(auto &batch:decalBatches)if(batch.first<0&&!batch.second.empty())wall=true;
+            for(auto &batch:decalBatches)if(batch.first<0&&!batch.second.empty())wall=true;
             if(wall)++steps;
         }
+        auto soot=decalBatches.find(quakeMark::image(probe));int flats=0,risers=0;
+        if(soot==decalBatches.end())I_Error("Floor crater has no scorch layer");
+        for(const auto &v:soot->second){
+            if(v.mode!=MODE_RGBA_EFFECT||v.red!=v.light||v.green!=v.light||v.blue!=v.light)I_Error("Scorch lost its texture-preserving modulation strength");
+            if(v.light==.8f)++flats;else if(v.light==.5f)++risers;else I_Error("Scorch opacity differs from floor/wall settings");
+        }
+        if(!flats||(height>0&&wall&& !risers))I_Error("Scorch did not wrap over a floor or exposed step");
         if(count>64)I_Error("Floor crater traversal exceeded cap");
     }
     if(!flatSeams||!steps)I_Error("Floor crater tests missed sector joins or step faces");

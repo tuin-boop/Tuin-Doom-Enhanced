@@ -92,3 +92,5 @@ user-owned Quake game data. That original recording remains copyright id
 Software, separate from the GPL engine. If it is unavailable, the user's Doom
 IWAD supplies the power-up cue. See
 `duct-tape-doom-main/assets/quake-secret/SOURCE.md` for local setup.
+
+The procedural scorch and bullet-chip cells (including cracks, dust halos and debris flecks) adapt QuakeVR `vr_decals.cpp`, under the same GPL-2.0 licence. See `platform/scene3d/quake_impact_marks.inc` in the engine source. They contain no Quake game textures.

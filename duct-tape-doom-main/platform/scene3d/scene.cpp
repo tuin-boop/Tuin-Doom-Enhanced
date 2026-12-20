@@ -28,6 +28,8 @@ extern "C" int menu_brand_hires;
 #include "video_wall.h"
 #include "teleporter_preview.h"
 #include "secret_dissolve.h"
+extern "C" void (*R_ProjectileActorImpact)(mobj_t*,mobj_t*,fixed_t,fixed_t);
+namespace doom3d {void projectileActorImpact(mobj_t*,mobj_t*,fixed_t,fixed_t);}
 #include "picture_wall.h"
 #include "graffiti.h"
 #include "../shaders/feature_flags.h"
@@ -275,6 +277,7 @@ void applySettings() {
     p_keydoorshield=settings.breakableWalls&&settings.keyDoorShield;p_switchdoorshield=settings.breakableWalls&&settings.switchDoorShield;
     R_DoorRocketImpact=settings.accelerated?rocketDoorImpact:nullptr;
     R_RocketImpact=settings.accelerated?fluidProjectileImpact:nullptr;
+    R_ProjectileActorImpact=settings.accelerated?projectileActorImpact:nullptr;
     R_BFGHit=settings.accelerated?fluidBFGHit:nullptr;
     R_DoorMotion=settings.accelerated?doorMotion:nullptr;
     R_SecretDoorSpeed=settings.accelerated?secretSlabSpeed:nullptr;
@@ -344,7 +347,7 @@ void sceneShutdown() {
     toastyTexture.reset();toastyVisible=0;romeroTexture.reset();romeroAge=-1;
     commentaryTexture.reset();commentaryVisible=false;
     stopRelight();
-    R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_SecretDoorSpeed=nullptr;M_CycleHUD=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
+    R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_ProjectileActorImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_SecretDoorSpeed=nullptr;M_CycleHUD=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
     lightBlockers.clear();flashes={};oldThings.clear();oldHeights.clear();
     vertexSections.clear();batches.clear();shadowBatches.clear();decalBatches.clear();effectBatches.clear();effectAddBatches.clear();mirrorBatches.clear();particleVertices.clear();
     mistVertices.clear();skyVertices.clear();shaftVertices.clear();heatVertices.clear();

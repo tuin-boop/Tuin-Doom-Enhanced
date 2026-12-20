@@ -494,6 +494,12 @@ if(DOOM_BUILD_SDL)
             TIMEOUT 30 LABELS game)
         if(DOOM_TEST_GPU)
             doom_add_smoke(doom-gpu-smoke doom_game ON tests/native_smoke.c)
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/netmode-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/netmode-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\nbreakable_walls 0\nimpact_dents 0\n")
+            add_test(NAME gpu-netmode-respawn COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-netmode-respawn PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/netmode-data"
+                ENVIRONMENT "DOOM_TEST_NETMODE_RESPAWN=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS netmode respawn:")
             add_test(NAME gpu-corner-peek-keyboard COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-corner-peek-keyboard PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

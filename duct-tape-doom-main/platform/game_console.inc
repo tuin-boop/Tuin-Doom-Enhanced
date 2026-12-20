@@ -10,6 +10,7 @@ static const ConsoleCommand consoleCommands[]={
     {"god","iddqd","Toggle god mode"},{"giveall","idkfa","Weapons, ammo, armor and keys"},
     {"noclip","idclip","Walk through walls"},{"notarget","notarget","Monsters ignore you"},
     {"fly","idfly","Toggle flight"},
+    {"netmode",nullptr,"Local respawns at map start; netmode on/off"},
     {"johnromeroboomstick","johnromeroboomstick","Give and equip the super shotgun"},
     {"johnromerogod","johnromerogod","Toggle Romero rockets"},
     {"iddqd","iddqd","Same as god"},{"idkfa","idkfa","Same as giveall"},
@@ -59,11 +60,24 @@ void consoleExecute(std::string input){
     if(input=="help"||input=="commands"){consoleList();return;}
     if(input=="clear"){console.lines.clear();return;}
     if(input=="close"){consoleClose();return;}
+    bool isNetmode=input=="netmode"||input.rfind("netmode ",0)==0||input.rfind("netmode\t",0)==0;
+    std::string netArg;
+    if(isNetmode&&input.size()>7){auto at=input.find_first_not_of(" \t",7);if(at!=std::string::npos)netArg=input.substr(at);}
+    std::string name=isNetmode?"netmode":input;
     const ConsoleCommand *command=nullptr;
-    for(auto &candidate:consoleCommands)if(input==candidate.name){command=&candidate;break;}
+    for(auto &candidate:consoleCommands)if(name==candidate.name){command=&candidate;break;}
     if(!command){consoleLog("Unknown command. Press Tab for the command list.");return;}
     if(gamestate!=GS_LEVEL||!players[consoleplayer].mo){consoleLog("Start or load a game first.");return;}
     if(netgame||demoplayback||demorecording||arcade_active){consoleLog("Cheats are unavailable in multiplayer, demos and scored Arcade runs.");return;}
+    if(isNetmode){
+        if(RunReplay_Playing()){consoleLog("Netmode cannot change during clean-run playback.");return;}
+        if(!netArg.empty()&&netArg!="on"&&netArg!="off"&&netArg!="1"&&netArg!="0"){
+            consoleLog("Usage: netmode [on/off]");return;
+        }
+        g_localrespawn=netArg.empty()?!g_localrespawn:(netArg=="on"||netArg=="1");
+        consoleLog(g_localrespawn?"NETMODE ON - Use after death to respawn at map start. World progress and keys stay; fresh health and pistol.":"NETMODE OFF - Normal single-player death behavior restored.");
+        return;
+    }
     if(players[consoleplayer].health<=0){consoleLog("Load a game or respawn first.");return;}
     event_t key={ev_keydown,0,0,0};ST_Responder(&key);
     for(const char *p=command->cheat;*p;++p){key.data1=*p;ST_Responder(&key);}

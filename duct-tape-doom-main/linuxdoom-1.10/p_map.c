@@ -70,6 +70,8 @@ fixed_t		tmdropoffz;
 // so missiles don't explode against sky hack walls
 line_t*		ceilingline;
 int p_missile_hit_actor=0;
+// Optional cosmetic observer; called before damage can kill or move the victim.
+void (*R_ProjectileActorImpact)(mobj_t*,mobj_t*,fixed_t,fixed_t);
 
 // keep track of special lines as they are hit,
 // but don't process them until the move is proven valid
@@ -420,6 +422,7 @@ boolean PIT_CheckThing (mobj_t* thing)
 	
 	// Record the actual actor impact for nearby surface blast damage.
         p_missile_hit_actor=1;
+        if(R_ProjectileActorImpact)R_ProjectileActorImpact(tmthing,thing,tmx,tmy);
         P_GlobalDigMonsterContact(tmthing,tmx,tmy);
         SV_MonsterContact(tmthing,thing);
 	// damage / explode

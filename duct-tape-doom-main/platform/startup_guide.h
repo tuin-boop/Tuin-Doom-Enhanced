@@ -23,7 +23,7 @@ static const GuidePage guidePages[]={
     {"MENUS AND SHORTCUTS",{
         "F4 opens settings. Click Search or press / to find relevant options across categories. Enter browses results; Escape clears search. F10 discards edits.",
         "F5 opens cheats and test tools. F7 takes a screenshot, F8 opens photo mode, and F11 toggles fullscreen.",
-        "Press ~ for the console; Tab lists commands such as god, giveall, noclip and notarget. Up/Down browses command history; Escape closes it."}},
+        "Press ~ for the console; Tab lists commands such as god, giveall, noclip, notarget and netmode (local respawns). Up/Down browses command history; Escape closes it."}},
     {"REWIND WITH Z",{
         "Hold Z to rewind up to 20 seconds within this level. Release Z and continue from that earlier moment.",
         "Player, monsters, pickups, projectiles, doors, destruction and visual effects go back together.",

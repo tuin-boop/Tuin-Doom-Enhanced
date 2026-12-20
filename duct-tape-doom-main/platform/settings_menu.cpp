@@ -1150,6 +1150,14 @@ extern "C" int I_TestConsoleControls(){
     if(P_SuperShotgunAvailable()!=bool(p.weaponowned[wp_supershotgun]))return 0;
     int romero=p.cheats&CF_ROMERO;command("johnromerogod");if((p.cheats&CF_ROMERO)==romero)return 0;
     int flags=p.cheats;netgame=true;command("god");netgame=false;if(p.cheats!=flags)return 0;
+    int previousNetmode=g_localrespawn;g_localrespawn=0;
+    command("netmode");if(!g_localrespawn||netgame||deathmatch)return 0;
+    command("netmode off");if(g_localrespawn)return 0;
+    int liveHealth=p.health;p.health=0;command("netmode on");p.health=liveHealth;
+    if(!g_localrespawn)return 0;
+    netgame=true;command("netmode off");netgame=false;if(!g_localrespawn)return 0;
+    command("netmode banana");if(!g_localrespawn||console.lines.back().find("Usage:")==std::string::npos)return 0;
+    command("netmode 0");if(g_localrespawn)return 0;g_localrespawn=previousNetmode;
     command("not-a-command");if(console.lines.back().find("Unknown command")==std::string::npos)return 0;
     command("clear");if(!console.lines.empty())return 0;
     key(SDL_SCANCODE_GRAVE);if(console.open||paused!=oldPaused)return 0;
