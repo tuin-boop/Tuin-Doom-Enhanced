@@ -613,6 +613,7 @@ void tickImpactParticles();
 void fluidProjectileFlight(const mobj_t &thing);
 void fluidRocketLaunch(mobj_t *source);
 void fluidProjectileImpact(mobj_t *thing);
+void quakeRocketLights(const Uniforms &camera);
 void tickFluidEffects();
 void fluidBulletFlat(int sector,bool ceiling,float x,float y);
 void fluidBFGHit(mobj_t *ball,mobj_t *victim);

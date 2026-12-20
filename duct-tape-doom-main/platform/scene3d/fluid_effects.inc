@@ -268,28 +268,32 @@ int rocketDoorImpact(mobj_t *mo) {
     return 0;
 }
 // Room haze is render-only and bounded; never spawn gameplay actors.
-static void rocketRoomSmoke(mobj_t *mo){
-    if(!settings.fluidIndoorSmoke||!settings.fluidWeapons||!mo||mo->type!=MT_ROCKET)return;
-    auto *room=mo->subsector->sector;if(room->ceilingpic==skyflatnum)return;
+static void blastRoomSmoke(const mobj_t &mo,float x,float y,float originZ){
+    if(!settings.fluidIndoorSmoke)return;
+    auto *room=mo.subsector->sector;if(room->ceilingpic==skyflatnum)return;
     resetFluidEffects();
-    float x=units(mo->x),y=units(mo->y),floor=units(room->floorheight),ceiling=units(room->ceilingheight);
+    float floor=units(room->floorheight),ceiling=units(room->ceilingheight);
     if(ceiling-floor<16)return;
     for(int i=0;i<9;++i){
         float cx=x+randomRange(-100,100),cy=y+randomRange(-100,100);
         if(R_PointInSubsector(fixed_t(cx*FRACUNIT),fixed_t(cy*FRACUNIT))->sector!=room)continue;
-        float z=std::clamp(units(mo->z)+randomRange(16,64),floor+8,ceiling-8);
+        float z=std::clamp(originZ+randomRange(16,64),floor+8,ceiling-8);
         bool merged=false;
         for(auto &p:indoorSmoke)if(std::hypot(p.x-cx,p.y-cy)<56&&std::abs(p.z-z)<40){
             p.alpha=std::min(.48f,p.alpha*std::max(0.f,1-p.age/p.life)+.10f);
-            p.age=0;p.life=525;p.size=std::min(220.f,p.size+20);merged=true;break;
+            p.age=0;p.life=std::max(p.life,525.f);p.size=std::min(220.f,p.size+20);merged=true;break;
         }
         if(!merged&&indoorSmoke.size()<48)
             indoorSmoke.push_back({cx,cy,z,0,0,0,0,140,0,.12f,0,525,13,false,{.42f,.42f,.44f}});
     }
 }
+static void rocketRoomSmoke(mobj_t *mo){
+    if(mo&&mo->type==MT_ROCKET)blastRoomSmoke(*mo,units(mo->x),units(mo->y),units(mo->z));
+}
 void fluidProjectileImpact(mobj_t *mo) {
     if(liquidProjectileImpact(mo))return;
     rocketRoomSmoke(mo);
+    quakeRocketImpact(mo);
     if(mo&&mo->type==MT_ROCKET&&p_diglastchanged>0){
         dropOldLevelImpacts();
         float dx=units(mo->momx),dy=units(mo->momy),len=std::max(.01f,std::hypot(dx,dy));
@@ -305,7 +309,7 @@ void fluidProjectileImpact(mobj_t *mo) {
     if(mo->type!=MT_ROCKET&&mo->type!=MT_PLASMA&&mo->type!=MT_BFG)return;
     resetFluidEffects();
     float x=units(mo->x),y=units(mo->y),z=units(mo->z);
-    if(fluidBursts.size()<128)fluidBursts.push_back({x,y,z,mo->type,0});
+    if(!quakeRocketOwner(mo)&&fluidBursts.size()<128)fluidBursts.push_back({x,y,z,mo->type,0});
     int sector=int(mo->subsector->sector-sectors),line=-1,side=0,section=0;
     bool ceiling=z+units(mo->height)>=units(mo->ceilingz)-1;
     bool plane=ceiling||z<=units(mo->floorz)+1;
@@ -372,16 +376,48 @@ void fluidProjectileFlight(const mobj_t &mo) {
 // second world-space trail at the muzzle (it produces an oversized fire disc).
 void fluidRocketLaunch(mobj_t *) {}
 void fluidIndoorSmoke(mobj_t*source,int weapon){
-    if(!settings.fluidIndoorSmoke||!source||weapon==wp_fist||weapon==wp_chainsaw)return;
+    if(!settings.fluidIndoorSmoke||!source||!source->player||weapon<0||weapon>=NUMWEAPONS||weapon==wp_fist||weapon==wp_chainsaw)return;
     resetFluidEffects();auto *sec=source->subsector->sector;if(sec->ceilingpic==skyflatnum)return;
-    float x=units(source->x),y=units(source->y),z=std::max(units(sec->floorheight)+8,std::min(units(sec->ceilingheight)-30,units(source->z)+100));
-    for(auto &p:indoorSmoke)if(std::hypot(p.x-x,p.y-y)<60&&std::abs(p.z-z)<24){p.age=0;p.alpha=std::min(.25f,p.alpha+.015f);return;}
+    // Lighter muzzle haze than an impact cloud. Shotguns leave a noticeable
+    // whiff; rapid-fire weapons add less per shot to avoid an instant fog bank.
+    float amount=.018f,cap=.12f,size=52,life=210;
+    switch(weapon){
+        case wp_shotgun:amount=.055f;cap=.22f;size=76;life=280;break;
+        case wp_supershotgun:amount=.075f;cap=.25f;size=88;life=315;break;
+        case wp_chaingun:amount=.012f;cap=.14f;size=48;life=175;break;
+        case wp_plasma:amount=.012f;size=52;life=175;break;
+        case wp_bfg:amount=.06f;cap=.22f;size=96;life=280;break;
+        case wp_missile:amount=.035f;cap=.18f;size=72;life=210;break;
+        default:break;
+    }
+    amount*=1.3f;cap*=1.3f;
+    bool smallArms=weapon==wp_pistol||weapon==wp_shotgun||weapon==wp_supershotgun||weapon==wp_chaingun;
+    if(smallArms){
+        // Keep individual shots light, but let repeated fire accumulate into
+        // a persistent room haze instead of reaching a thin cap immediately.
+        life=(weapon==wp_shotgun||weapon==wp_supershotgun?30.f:25.f)*TICRATE;
+        cap=.45f;
+    }
+    float low=units(sec->floorheight)+6,high=units(sec->ceilingheight)-8;if(high<=low)return;
+    float angle=float(source->angle*(2.0*doomPi/4294967296.0)),pitch=source==players[displayplayer].mo?tourpitch:0;
+    float fx=std::cos(angle)*std::cos(pitch),fy=std::sin(angle)*std::cos(pitch),fz=std::sin(pitch);
+    float x=units(source->x),y=units(source->y),z=std::clamp(units(source->player->viewz)-3,low,high),distance=24;
+    WallHit hit;if(firstSolidWall(x,y,z,fx,fy,fz,distance,hit))distance=std::max(2.f,hit.t-4);
+    x+=fx*distance;y+=fy*distance;z=std::clamp(z+fz*distance+4,low,high);
+    for(auto &p:indoorSmoke)if(std::hypot(p.x-x,p.y-y)<36&&std::abs(p.z-z)<24){
+        float current=p.alpha*std::max(0.f,1-p.age/p.life);
+        // A gun must never reduce a denser rocket cloud to its own lower cap.
+        p.alpha=std::min(std::max(cap,current),current+amount);p.age=0;
+        p.size=std::max(p.size,size);p.life=std::max(p.life,life);return;
+    }
     if(indoorSmoke.size()>=24)return;
-    indoorSmoke.push_back({x,y,z,0,0,0,0,100,0,.04f,0,350,13,false,{.4f,.4f,.43f}});
+    indoorSmoke.push_back({x,y,z,0,0,0,0,size,0,amount,0,life,13,false,{.5f,.5f,.53f}});
+    indoorSmoke.back().roll=randomRange(0,2*doomPi);
 }
 void tickFluidEffects() {
+    tickQuakeBlasts();
     resetFluidEffects();tickRubbleEffects();
-    if(!settings.fluidIndoorSmoke||!settings.fluidWeapons)indoorSmoke.clear();
+    if(!settings.fluidIndoorSmoke)indoorSmoke.clear();
     for(auto &p:indoorSmoke){
         ++p.age;
         auto *room=R_PointInSubsector(fixed_t(p.x*FRACUNIT),fixed_t(p.y*FRACUNIT))->sector;
@@ -430,7 +466,18 @@ void tickFluidEffects() {
     fluidBursts.erase(std::remove_if(fluidBursts.begin(),fluidBursts.end(),[](const auto &b){return b.tic>=(b.type==MT_ROCKET?7:21);}),fluidBursts.end());
 }
 static void drawFluidEffects(const Uniforms &camera) {
+#ifdef DOOM_TEST_DRIVER
+    static unsigned smokeCapture=~0u;
+    if(M_CheckParm((char*)"-rendersmokeseam")&&leveltime>=16&&smokeCapture!=r_levelserial){
+        smokeCapture=r_levelserial;resetFluidEffects();settings.fluidIndoorSmoke=settings.fluidWeapons=1;
+        for(int i=0;i<4;++i){float d=35+i*22.f;
+            indoorSmoke.push_back({camera.eye[0]+camera.forward[0]*d,camera.eye[1]+camera.forward[1]*d,camera.eye[2]+10,0,0,0,0,180,0,.24f,0,525,13,false,{.42f,.42f,.44f}});
+        }
+        fprintf(stderr,"SMOKE fixture: eye %.1f %.1f %.1f, forward %.2f %.2f %.2f, %zu clouds\n",camera.eye[0],camera.eye[1],camera.eye[2],camera.forward[0],camera.forward[1],camera.forward[2],indoorSmoke.size());
+    }
+#endif
     resetFluidEffects();for(auto &b:effectBatches)b.second.clear();for(auto &b:effectAddBatches)b.second.clear();
+    for(auto &b:smokeBatches)b.second.clear();
     float now=gameSeconds();
     fluidMarks.erase(std::remove_if(fluidMarks.begin(),fluidMarks.end(),[&](const auto &m){return now-m.born>=m.life||now<m.born||(m.line>=0&&P_AnimatedWallProtected(m.line,m.side));}),fluidMarks.end());
     for(auto &m:fluidMarks){int lump=fluidImage(m.mask);const auto &im=fluidMasks[m.mask];
@@ -469,15 +516,20 @@ static void drawFluidEffects(const Uniforms &camera) {
                 for(size_t k=1;k+1<polygon.size();++k)for(Point p:{polygon[0],polygon[k],polygon[k+1]})out.push_back(v(p));}
         }
     }
-    std::vector<const FluidParticle*> sorted;for(const auto&p:indoorSmoke)sorted.push_back(&p);for(const auto &p:fluidParticles)sorted.push_back(&p);for(const auto &p:rubbleParticles)sorted.push_back(&p);
+    struct DrawParticle{const FluidParticle *p;bool room;};
+    std::vector<DrawParticle> sorted;for(const auto&p:indoorSmoke)sorted.push_back({&p,true});for(const auto &p:fluidParticles)sorted.push_back({&p,false});for(const auto &p:rubbleParticles)sorted.push_back({&p,false});
     auto depth=[&](const auto *p){return (p->x-camera.eye[0])*camera.forward[0]+(p->y-camera.eye[1])*camera.forward[1]+(p->z-camera.eye[2])*camera.forward[2];};
-    std::sort(sorted.begin(),sorted.end(),[&](auto a,auto b){return depth(a)>depth(b);});
-    for(auto ptr:sorted){const auto &p=*ptr;if(depth(ptr)<1)continue;int lump=fluidImage(p.mask);const auto &im=fluidMasks[p.mask];
+    std::sort(sorted.begin(),sorted.end(),[&](auto a,auto b){return depth(a.p)>depth(b.p);});
+    for(auto draw:sorted){auto ptr=draw.p;const auto &p=*ptr;if(depth(ptr)<1)continue;
+        bool softSmoke=!p.add&&(draw.room||p.mask==13||p.mask==16||p.mask==17||p.mask==18);
+        if(draw.room)quakeBlastAssets();
+        int lump=draw.room?quakeTextureBase+1:fluidImage(p.mask);
+        float tw=draw.room?float(qvr_smoke_w):float(fluidMasks[p.mask].w),th=draw.room?float(qvr_smoke_h):float(fluidMasks[p.mask].h);
         float f=renderFraction-1,x=p.x+p.vx*f,y=p.y+p.vy*f,z=p.z+p.vz*f,h=std::max(.1f,p.size+p.growth*f)*p.halfSize,alpha=p.alpha*(p.fadeTics<0?1:std::clamp(1-(p.age+f)/(p.fadeTics>0?p.fadeTics:p.life),0.f,1.f));
         // Effects are billboards. Without MODE_SPRITE, the stippled-fire bit
         // (4096) aliases MODE_SCENERY_RETURN in world.vert: depth is moved to
         // the sky curtain and the fire tint is zeroed, producing a black square.
-        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|((p.mask==14||p.fullBright)?4096u:0u)};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
-        auto &out=p.add?effectAddBatches[lump]:effectBatches[lump];quad(out,v(-h,h,0,0),v(h,h,im.w,0),v(h,-h,im.w,im.h),v(-h,-h,0,im.h));
+        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|(draw.room?MODE_RGBA_EFFECT:0u)|((p.mask==14||p.fullBright)?4096u:0u)};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
+        auto &out=softSmoke?smokeBatches[lump]:p.add?effectAddBatches[lump]:effectBatches[lump];quad(out,v(-h,h,0,0),v(h,h,tw,0),v(h,-h,tw,th),v(-h,-h,0,th));
     }
 }

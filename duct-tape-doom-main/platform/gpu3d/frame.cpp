@@ -10,6 +10,7 @@ extern "C" float I_PhotoFlash(void);
 #include "../scene3d/teleporter_preview.h"
 #include "../scene3d/picture_wall.h"
 #include "../scene3d/graffiti.h"
+#include "../scene3d/smoke.h"
 #include "../scene3d/romero_portrait.h"
 extern "C" int Arcade_PodiumRect(float*);
 extern "C" int Arcade_MenuOpen(void);
@@ -42,7 +43,7 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
     info.texture=target;info.load_op=SDL_GPU_LOADOP_DONT_CARE;info.store_op=SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(command,&info,1,nullptr);
     SDL_BindGPUGraphicsPipeline(pass,presentPipeline);
-    float hudRect[8]={view.uiX/width,view.uiY/height,view.uiWidth/width,view.uiHeight/height,settings.hudLayout==1?0.f:1.f,0,0,0};
+    float hudRect[8]={view.uiX/width,view.uiY/height,view.uiWidth/width,view.uiHeight/height,(settings.hudStyle==4||(settings.hudStyle<3&&settings.hudLayout==1))?0.f:1.f,0,0,0};
     SDL_PushGPUFragmentUniformData(command,0,hudRect,sizeof(hudRect));
     SDL_PushGPUFragmentUniformData(command,1,&view.camera,sizeof(view.camera));
     float photo[8]={(float)r_photoactive,(float)r_photodof,r_photofocus,(float)r_photostyle,I_PhotoFlash(),0,0,0};
@@ -372,6 +373,7 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,const
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);
     for(const auto &batch:decalBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,particleVertices);
+    drawVertices(pass,handheldFlashlightBeam);
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);
     for(const auto &batch:effectBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,effectAddPipeline);
@@ -438,31 +440,40 @@ static void drawMistPass(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,co
     }
 }
 // The scene with mist and the overlays on top, into colorTexture.
-static void drawMainView(SDL_GPUCommandBuffer *render,const FrameView &view,const Uniforms &camera,bool drawMist,bool msaa,
+static void drawMainView(SDL_GPUCommandBuffer *render,const FrameView &view,const Uniforms &camera,bool drawMist,bool drawSmoke,bool msaa,
                   const std::vector<SpriteDraw> &weapons,const std::vector<Vertex> &hud,const std::vector<Vertex> &cross) {
     SDL_GPUColorTargetInfo color={};
     color.texture=msaa?multisampleTexture:colorTexture;color.clear_color={0.025f,0.025f,0.03f,1};
     color.load_op=SDL_GPU_LOADOP_CLEAR;
-    color.store_op=msaa&&!drawMist?SDL_GPU_STOREOP_RESOLVE:SDL_GPU_STOREOP_STORE;
-    color.resolve_texture=msaa&&!drawMist?colorTexture:nullptr;
+    bool composite=drawMist||drawSmoke;
+    color.store_op=msaa&&!composite?SDL_GPU_STOREOP_RESOLVE:SDL_GPU_STOREOP_STORE;
+    color.resolve_texture=msaa&&!composite?colorTexture:nullptr;
     SDL_GPUDepthStencilTargetInfo depth={};
     depth.texture=depthTexture;depth.clear_depth=1;depth.load_op=SDL_GPU_LOADOP_CLEAR;
-    depth.store_op=(drawMist||r_photoactive)&&!msaa?SDL_GPU_STOREOP_STORE:SDL_GPU_STOREOP_DONT_CARE;
+    depth.store_op=(composite||r_photoactive)&&!msaa?SDL_GPU_STOREOP_STORE:SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;depth.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(render,&color,1,&depth);
     pushWorldUniforms(render,camera);
     if(worldPending)drawScene(render,pass,view,camera);
-    if(drawMist) {
+    if(composite) {
         SDL_EndGPURenderPass(pass);
         color.load_op=SDL_GPU_LOADOP_LOAD;
         color.store_op=msaa?SDL_GPU_STOREOP_RESOLVE:SDL_GPU_STOREOP_STORE;
         color.resolve_texture=msaa?colorTexture:nullptr;
         pass=SDL_BeginGPURenderPass(render,&color,1,nullptr);
         setView(pass,view.worldX,view.worldY,view.worldW,view.worldH);
-        drawMistPass(render,pass,camera,msaa);
+        if(drawSmoke){
+            SDL_BindGPUGraphicsPipeline(pass,smokePipeline);
+            SDL_PushGPUVertexUniformData(render,0,&camera,sizeof(camera));
+            SDL_PushGPUFragmentUniformData(render,0,&camera,sizeof(camera));
+            SDL_GPUTextureSamplerBinding depthImage={msaa?sceneDepth:depthTexture,nearestClamp};
+            SDL_BindGPUFragmentSamplers(pass,1,&depthImage,1);
+            for(const auto &batch:smokeBatches){bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
+        }
+        if(drawMist)drawMistPass(render,pass,camera,msaa);
         pushWorldUniforms(render,camera);
     }
-    drawOverlays(render,pass,view,weapons,hud,cross,!drawMist);
+    drawOverlays(render,pass,view,weapons,hud,cross,!composite);
     SDL_EndGPURenderPass(pass);
 }
 // Bloom: emissive texels drawn at half resolution, then blurred.
@@ -590,6 +601,11 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     FrameView view=prepareFrame(w,h);Uniforms &camera=view.camera;
     stage(1);
     bool drawMist=!mistVertices.empty()||!shaftVertices.empty();
+    bool drawSmoke=worldPending&&std::any_of(smokeBatches.begin(),smokeBatches.end(),[](const auto &b){return !b.second.empty();});
+#ifdef DOOM_TEST_DRIVER
+    static bool smokeLogged=false;
+    if(drawSmoke&&!smokeLogged&&M_CheckParm((char*)"-rendersmokeseam")){size_t count=0;for(auto &b:smokeBatches)count+=b.second.size();fprintf(stderr,"SMOKE pass: %zu vertices, MSAA %d\n",count,int(sampleCount));smokeLogged=true;}
+#endif
     bool msaa=sampleCount!=SDL_GPU_SAMPLECOUNT_1;
     // Transient quads join the frame upload; textures created while drawing
     // go through the upload command buffer, which is submitted first.
@@ -603,13 +619,14 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     // stretching lettering or shifting menus, notices, or the weapon wheel.
     const float edges[]={0,136,202,320};
     for(int group=0;group<3;++group) {
-        float shift=settings.hudLayout==1?0.f:(group==0?-view.uiX:group==2?width-view.uiX-view.uiWidth+scanPopupSlide*view.uiWidth/320:0.f);
+        float shift=settings.hudStyle==4||(settings.hudStyle<3&&settings.hudLayout==1)?0.f:(group==0?-view.uiX:group==2?width-view.uiX-view.uiWidth+(settings.hudStyle<3?scanPopupSlide*view.uiWidth/320:0):0.f);
         screenQuad(hud,-1+2*edges[group]/320+2*shift/view.uiWidth,1,
             2*(edges[group+1]-edges[group])/320,2,edges[group]/320,.5f,edges[group+1]/320,1);
     }
     for(auto &v:hud)v.x=(v.x*view.uiWidth+2*view.uiX+view.uiWidth-width)/width;
     std::vector<Vertex> cross;if(!director_view_active&&!pdaActive)cross=crosshairVertices(view.worldW,view.worldH);
-    std::vector<const std::vector<Vertex>*> transient={&hud,&cross};
+    buildRetroWideHud(view.uiWidth,width);
+    std::vector<const std::vector<Vertex>*> transient={&hud,&cross,&retroWideHudQuad};
     if(teleporterPreview.active){
         transient.push_back(&teleporterPreview.surface);transient.push_back(&teleporterPreview.rim);
         for(const auto &batch:teleporterPreview.sprites)transient.push_back(&batch.second);
@@ -667,6 +684,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     for(const auto &paint:graffitiDraws)transient.push_back(&paint.vertices);
     transient.push_back(&graffitiMist);
     transient.push_back(&graffitiCan);
+    transient.push_back(&handheldFlashlightVertices);transient.push_back(&handheldFlashlightBeam);
     pictureWallBuild(camera);
     for(const auto &picture:pictureWallDraws)transient.push_back(&picture.vertices);
     int pngWidth=0,pngHeight=0;bool pngFull=false;
@@ -709,7 +727,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         screenQuad(videoQuad,2*x/drawableWidth-1,1-2*y/drawableHeight,2*vw/drawableWidth,2*vh/drawableHeight,0,0,1,1);
         transient.push_back(&videoQuad);
     }
-    const float scanShift=scanPanelVisible&&!pdaActive?width-view.uiX-view.uiWidth+scanPopupSlide*view.uiWidth/320:0.f;
+    const float scanShift=scanPanelVisible&&!pdaActive?width-view.uiX-view.uiWidth+(settings.hudStyle<3?scanPopupSlide*view.uiWidth/320:0):0.f;
     scanPanelQuad.clear();
     if(scanPanelVisible&&!pdaActive){screenQuad(scanPanelQuad,2*(view.uiX+scanShift)/width-1,1-2*view.uiY/height,2*view.uiWidth/width,2*view.uiHeight/height,0,0,1,1);for(auto &v:scanPanelQuad)v.light=scanPopupAlpha;transient.push_back(&scanPanelQuad);}
     scanQuad.clear();
@@ -804,8 +822,8 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     captureGlassProbes(render,camera);
     glassReflected=drawGlassReflection(render,view,camera);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: glass complete.\n");fflush(stderr);}
-    if((drawMist||r_photoactive)&&msaa)drawMistDepth(render,view,camera);
-    drawMainView(render,view,camera,drawMist,msaa,weapons,hud,cross);
+    if((drawMist||drawSmoke||r_photoactive)&&msaa)drawMistDepth(render,view,camera);
+    drawMainView(render,view,camera,drawMist,drawSmoke,msaa,weapons,hud,cross);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: main view complete.\n");fflush(stderr);}
     if(camera.materials[1]>0)drawBloom(render,view,camera,weapons);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: bloom complete.\n");fflush(stderr);}

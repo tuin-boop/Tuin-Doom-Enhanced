@@ -301,6 +301,7 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/bake_lights.cpp
         platform/scene3d/bake_sun.cpp
         platform/scene3d/glass_light.cpp
+        platform/scene3d/retro_hud.cpp
         platform/scene3d/blood.cpp
         platform/scene3d/spray.cpp
         platform/scene3d/body_motion.cpp
@@ -328,6 +329,7 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/scene.cpp
         platform/scene3d/secret_dissolve.cpp
         platform/scene3d/teleporter_preview.cpp
+        platform/scene3d/handheld_flashlight.cpp
         platform/scene3d/video_wall.cpp
         platform/scene3d/picture_wall.cpp
         platform/scene3d/graffiti.cpp
@@ -701,6 +703,36 @@ if(DOOM_BUILD_SDL)
                     PASS_REGULAR_EXPRESSION "PASS teleporter preview:")
             endforeach()
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/guide-data")
+            add_test(NAME gpu-handheld-flashlight COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics preview.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-handheld-flashlight PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 60
+                ENVIRONMENT "DOOM_TEST_HANDHELD_FLASHLIGHT=1"
+                PASS_REGULAR_EXPRESSION "PASS handheld flashlight:")
+            add_test(NAME gpu-handheld-flashlight-replay COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics preview.cfg -nosound -window)
+            set_tests_properties(gpu-handheld-flashlight-replay PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_RUN_REPLAY=1;DOOM_TEST_FLASHLIGHT_REPLAY=1"
+                PASS_REGULAR_EXPRESSION "PASS clean run:")
+            add_test(NAME gpu-quake-rocket-impact COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics preview.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-quake-rocket-impact PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_QUAKE_ROCKET=1"
+                PASS_REGULAR_EXPRESSION "PASS Quake rocket explosions:")
+            add_test(NAME gpu-retro-huds COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics preview.cfg -nosound -window)
+            set_tests_properties(gpu-retro-huds PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_RETRO_HUD=1"
+                PASS_REGULAR_EXPRESSION "PASS Retro HUDs:")
+            add_test(NAME gpu-hit-blood-colours COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics preview.cfg -nosound -window)
+            set_tests_properties(gpu-hit-blood-colours PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/teleporter-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_HIT_BLOOD_COLOURS=1"
+                PASS_REGULAR_EXPRESSION "PASS hit blood colours:")
             file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/guide-data/guide.cfg"
                 "startup_guide 1\nbullet_time 1\nrewind 1\naccelerated 1\nfullscreen 0\n")
             add_test(NAME gpu-startup-guide COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
@@ -748,6 +780,11 @@ if(DOOM_BUILD_SDL)
             set_tests_properties(gpu-full-rewind PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_REWIND=1")
+            add_test(NAME gpu-quake-explosion-rewind COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window)
+            set_tests_properties(gpu-quake-explosion-rewind PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_REWIND=1;DOOM_TEST_QUAKE_EFFECT_REWIND=1"
+                PASS_REGULAR_EXPRESSION "PASS Quake explosion rewind:")
             add_test(NAME gpu-weapon-interpolation-save-load COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -weaponinterpolation)
             set_tests_properties(gpu-weapon-interpolation-save-load PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data" TIMEOUT 60)

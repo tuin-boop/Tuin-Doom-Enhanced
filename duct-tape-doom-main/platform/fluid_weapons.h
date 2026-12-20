@@ -133,7 +133,7 @@ public:
     const char* ambientSound()const{return weapon==3&&std::abs(spinSpeed)>.1f?"ChaingunSpin":weapon==6&&bfgIdle?"BFGCharge":"";}
     float ambientLevel()const{return weapon==3?std::clamp(std::abs(spinSpeed)/30.f,0.f,1.f):1.f;}
     void reset(int weapon);
-    void switchWeapon(int weapon);
+    void switchWeapon(int weapon,bool force=false);
     std::vector<FireEmitter> takeFireSmoke(){auto out=std::move(fireSmoke);fireSmoke.clear();return out;}
     void adoptSwitchPose(const std::vector<Layer>& layers);
     void shot(int weapon,float shotPower=.5f);

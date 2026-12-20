@@ -31,7 +31,7 @@ static const GuidePage guidePages[]={
     {"BULLET TIME AND FLASHLIGHT",{
         "Tap F to toggle bullet time. Hold F for 0.3 seconds to toggle the flashlight without also slowing time.",
         "F4 > Gameplay > Time controls sets speed from 10 to 100 percent; the default is 30. Aiming stays responsive.",
-        "Switch bullet time off below or in F4. The flashlight hold remains available. Time assists are single-player."}},
+        "The held flashlight lowers your weapon and blocks firing and tricks until put away. Tune its weighted sway in F4 > Lighting."}},
     {"WEAPONS AND BUNDLED MODS",{
         "F4 > Bundled mods switches Fluid Weapons, weapon sounds and FluidMonsters independently.",
         "The native Fluid Weapons port covers the nine classic weapons, with animated parts, hands, recoil and flashes.",
@@ -148,6 +148,15 @@ static const GuidePage guidePages[]={
         "1.0 already breaks doors and has falling debris. 2.0 adds material-specific crater textures and resistance. Experimental, off by default; needs Breakable surfaces.",
         "Door strength now depends on material and panel size. Chunks bounce against the damaged world and settle (64 pieces maximum, 12 seconds).",
         "Explosion craters and moving-door damage build in the background, then appear with their collision after two ticks. Holes retain the wall colour. Breaches stay separate. Emergency Reset turns this off."}}
+    ,{"QUAKEVR ROCKET EXPLOSIONS",{
+        "F4 > Environment > Blasts and rubble: QuakeVR rocket explosions. Optional and off by default.",
+        "Player rockets burst into textured fireballs, sparks, rock fragments and rising smoke. Molten chunks trail fire and smoke.",
+        "Original QuakeVR art and debris mesh, adapted to Tuin. Cosmetic only; damage stays the same. Bounded effects support rewind."}}
+    ,{"DOOM RETRO HUDS",{
+        "F4 > Display > HUD style includes Doom Retro minimal and Doom Retro widescreen. Choose your style below.",
+        "Minimal keeps a small face, health, armour, ammo and key icons at the bottom corners without panels.",
+        "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Existing HUD styles remain available."}}
+
 };
 constexpr int guidePageCount=sizeof(guidePages)/sizeof(guidePages[0]);
 

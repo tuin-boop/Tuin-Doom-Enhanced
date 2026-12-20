@@ -5,11 +5,12 @@
 
 namespace gpu3d {
 SDL_GPUSampleCount sampleCount=SDL_GPU_SAMPLECOUNT_1;
+SDL_GPUGraphicsPipeline *smokePipeline;
 static SDL_GPUShader *worldVertexShader,*reflectVertexShader,*screenVertexShader,*skyVertexShader;
 SDL_GPUGraphicsPipeline *opaquePipeline,*skyPipeline,*skySurfacePipeline,*reflectSkySurfacePipeline,*worldPipeline,*shadowPipeline,*decalPipeline,*effectAddPipeline,*particlePipeline,*crestPipeline,*heatPipeline,
     *weaponPipeline,*weaponAddPipeline,*hudPipeline,*solidPipeline,*mistPipeline,*shaftPipeline,*overlayWeaponPipeline,*overlayWeaponAddPipeline,*overlayHudPipeline,*overlaySolidPipeline,
     *reflectOpaquePipeline,*reflectSkyPipeline,*reflectWorldPipeline,*emissionPipeline,*rubbleEmissionPipeline,*blurPipeline,*presentPipeline,*depthPipeline,*prepassPipeline,*coveragePipeline,*cutoutPipeline,
-    *settingsPipeline,*glassPipeline,*reflectPrepassPipeline,*videoWallPipeline,*pictureWallPipeline,*paintPipeline,*sprayerPipeline,*overlaySprayerPipeline;
+    *settingsPipeline,*glassPipeline,*reflectPrepassPipeline,*videoWallPipeline,*pictureWallPipeline,*paintPipeline,*sprayerPipeline,*overlaySprayerPipeline,*flashlightPipeline,*overlayFlashlightPipeline;
 SDL_GPUTexture *multisampleTexture,*colorTexture,*depthTexture,*sceneDepth,*emissionTexture,*emissionDepth,*bloomScratch,*bloomTexture;
 int width,height;
 struct ShaderCode { const unsigned char *spirv; size_t spirvSize; const unsigned char *msl; size_t mslSize; };
@@ -109,6 +110,7 @@ bool createPipelines() {
     SDL_GPUShader *emission=FRAGMENT_SHADER(emission_frag,5,1,2),*blur=FRAGMENT_SHADER(blur_frag,1,0,1);
     SDL_GPUShader *mist=FRAGMENT_SHADER(mist_frag,2,0,1),*present=FRAGMENT_SHADER(present_frag,5,0,3),*depth=FRAGMENT_SHADER(depth_frag,1,0,0);
     SDL_GPUShader *paint=FRAGMENT_SHADER(paint_frag,1,0,0);
+    SDL_GPUShader *smoke=FRAGMENT_SHADER(smoke_frag,2,0,1);
     const auto color=SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,glow=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
     const auto one=SDL_GPU_SAMPLECOUNT_1,msaa=sampleCount;
     SDL_GPUShader *wv=worldVertexShader,*rv=reflectVertexShader,*sv=screenVertexShader,*kv=skyVertexShader;
@@ -122,6 +124,7 @@ bool createPipelines() {
     shadowPipeline=pipeline(wv,shadow,alphaBlend,depthTest,msaa,color);
     decalPipeline=pipeline(wv,decal,alphaBlend,depthTest,msaa,color);
     effectAddPipeline=pipeline(wv,decal,addBlend,depthTest,msaa,color);
+    smokePipeline=pipeline(wv,smoke,alphaBlend,noDepth,msaa,color);
     particlePipeline=pipeline(wv,particle,alphaBlend,depthTest,msaa,color);
     crestPipeline=pipeline(wv,particle,brightenBlend,depthTest,msaa,color);
     heatPipeline=pipeline(wv,heat,heatBlend,depthTest,msaa,color);
@@ -150,10 +153,12 @@ bool createPipelines() {
     videoWallPipeline=pipeline(wv,hud,opaqueBlend,depthTest,msaa,color);
     pictureWallPipeline=pipeline(wv,hud,alphaBlend,depthTest,msaa,color);
     paintPipeline=pipeline(wv,paint,alphaBlend,depthTest,msaa,color);
+    flashlightPipeline=pipeline(wv,paint,opaqueBlend,depthAlways,msaa,color);
+    overlayFlashlightPipeline=pipeline(wv,paint,opaqueBlend,noDepth,msaa,color);
     sprayerPipeline=pipeline(wv,particle,opaqueBlend,depthAlways,msaa,color);
     overlaySprayerPipeline=pipeline(wv,particle,opaqueBlend,noDepth,msaa,color);
     depthPipeline=pipeline(wv,depth,opaqueBlend,depthOnly,one,color);
-    for(SDL_GPUShader *s:{paint,world,opaque,cutout,coverage,sky,skySurface,shadow,decal,particle,heat,glass,solid,hud,emission,blur,mist,present,depth})
+    for(SDL_GPUShader *s:{smoke,paint,world,opaque,cutout,coverage,sky,skySurface,shadow,decal,particle,heat,glass,solid,hud,emission,blur,mist,present,depth})
         if(s)SDL_ReleaseGPUShader(device,s);
     for(SDL_GPUShader **s:{&worldVertexShader,&reflectVertexShader,&screenVertexShader,&skyVertexShader})
         if(*s) {SDL_ReleaseGPUShader(device,*s);*s=nullptr;}
@@ -161,13 +166,15 @@ bool createPipelines() {
                  solidPipeline,mistPipeline,shaftPipeline,overlayWeaponPipeline,overlayHudPipeline,overlaySolidPipeline,reflectOpaquePipeline,
                  reflectSkyPipeline,reflectWorldPipeline,emissionPipeline,rubbleEmissionPipeline,blurPipeline,presentPipeline,depthPipeline,prepassPipeline,coveragePipeline,cutoutPipeline,settingsPipeline,glassPipeline,reflectPrepassPipeline})
         if(!p)return false;
-    if(!videoWallPipeline||!pictureWallPipeline||!paintPipeline||!sprayerPipeline||!overlaySprayerPipeline)return false;
+    if(!smokePipeline||!videoWallPipeline||!pictureWallPipeline||!paintPipeline||!sprayerPipeline||!overlaySprayerPipeline||!flashlightPipeline||!overlayFlashlightPipeline)return false;
     return true;
 }
 void releasePipelines() {
+    release(smokePipeline);
     release(videoWallPipeline);
     release(pictureWallPipeline);
     release(paintPipeline);release(sprayerPipeline);release(overlaySprayerPipeline);
+    release(flashlightPipeline);release(overlayFlashlightPipeline);
     for(SDL_GPUGraphicsPipeline **p:{&opaquePipeline,&skyPipeline,&skySurfacePipeline,&reflectSkySurfacePipeline,&worldPipeline,&shadowPipeline,&decalPipeline,&effectAddPipeline,&particlePipeline,&crestPipeline,&heatPipeline,
             &weaponPipeline,&hudPipeline,&solidPipeline,&mistPipeline,&shaftPipeline,&overlayWeaponPipeline,&overlayHudPipeline,&overlaySolidPipeline,
             &reflectOpaquePipeline,&reflectSkyPipeline,&reflectWorldPipeline,&emissionPipeline,&rubbleEmissionPipeline,&blurPipeline,&presentPipeline,&depthPipeline,&prepassPipeline,&coveragePipeline,&cutoutPipeline,

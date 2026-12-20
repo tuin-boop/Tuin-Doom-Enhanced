@@ -8,6 +8,7 @@ comes from elsewhere, and its license.
 | Part | Where | License |
 | --- | --- | --- |
 | Doom Retro blood and corpse-gib routines and artwork, Brad Harding | `platform/scene3d/doomretro_blood.inc`, `linuxdoom-1.10/p_inter.c`, `assets/doomretro-blood/`; see [port notes](../DOOM-RETRO-BLOOD.md) | [GPL 3 or later](DOOM-RETRO-GPL-3.0.md) |
+| Doom Retro HUD layouts and widescreen status-bar artwork, Brad Harding and contributors | `platform/scene3d/retro_hud.cpp`, `assets/doomretro-hud/`; see [HUD notes](../DOOM-RETRO-HUDS.md) | [GPL 3 or later](DOOM-RETRO-GPL-3.0.md) |
 | DOOM source code, id Software | `linuxdoom-1.10/`, the base of the engine | GPL 2 or later, used here under GPL 3 |
 | [SDL](https://libsdl.org/) 3.4.18 | downloaded by `CMakeLists.txt`, linked into the program | zlib, with the notices in [`third_party/SDL3-NOTICES.txt`](third_party/SDL3-NOTICES.txt) |
 | [Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3), Nuke.YKT | downloaded by `CMakeLists.txt`, linked into the program | GNU LGPL 2.1 or later |
@@ -56,3 +57,22 @@ Additional vendored libraries are miniz 3.1.0, stb_image/stb_vorbis (commit
 2c980bb59875b0d32144a71867fbdebb2f77cd20), and dr_mp3 (commit
 dfe8377631000664666519fdb83da193fd8037f4). Their source and licenses are in
 third_party. dr_mp3 provides streaming playback of SIGIL's MP3 music.
+
+## QuakeVR rocket explosion assets and adaptation
+
+Original explosion, smoke, spark, rock and fire textures, molten debris MDL
+and palette are from QuakeVR by Vittorio Romeo and contributors, under its
+GPL-2.0 licence (QUAKEVR-GPL-2.0.txt). Assets and provenance are retained in
+`duct-tape-doom-main/assets/quakevr-explosions`. The native effect adapts the
+upstream explosion preset, debris, trails and lights to Tuin's renderer.
+
+## Handheld flashlight assets
+
+The flashlight MDL and full-colour skin are from QuakeVR by Vittorio Romeo
+and contributors, under its upstream GPL-2.0 licence. The editable Blender
+source and embedded originals are retained in
+`duct-tape-doom-main/assets/flashlight`; see that directory's README and
+`licenses/QUAKEVR-GPL-2.0.txt`. Upstream source:
+https://github.com/vittorioromeo/quakevr . Tuin's model adapter, mouse-follow
+pose and lighting integration are implemented natively; no Quake game data
+or OpenXR runtime is required.

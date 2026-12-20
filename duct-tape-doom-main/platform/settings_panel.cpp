@@ -98,10 +98,10 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 slider("fov","Field of view",&s.fov,60,120,5,"Measured against the classic 4:3 view."),
                 check("widescreen","Widescreen",&s.widescreen,"Show more world at the sides rather than stretching it.")}},
             {"View",{
-                choice("hud_style","HUD style",&s.hudStyle,{"Classic","Modern compact","Modern tactical"},{0,1,2},"Modern layouts show health, armor, ammo and keys over the full view.",[](const Settings &d){return d.accelerated!=0;}),
-                choice("hud_face","Modern HUD face",&s.hudFace,{"Hidden","Left","Center"},{0,1,2},"Doomguy's face keeps its live damage, firing and pickup expressions.",[](const Settings &d){return d.accelerated&&d.hudStyle!=0;}),
-                slider("hud_scale","Modern HUD size",&s.hudScale,50,100,5,"Scale the modern HUD from 50 to 100 percent.",[](const Settings &d){return d.accelerated&&d.hudStyle!=0;}),
-                choice("hud_layout","Modern HUD layout",&s.hudLayout,{"Bottom corners","Bottom centered","Top corners"},{0,1,2},"Choose where the health, armor, ammo and face panels sit.",[](const Settings &d){return d.accelerated&&d.hudStyle!=0;}),
+                choice("hud_style","HUD style",&s.hudStyle,{"Classic","Modern compact","Modern tactical","Doom Retro minimal","Doom Retro widescreen"},{0,1,2,3,4},"Choose classic, modern panels, Doom Retro minimal icons, or a full widescreen status bar.",[](const Settings &d){return d.accelerated!=0;}),
+                choice("hud_face","Modern HUD face",&s.hudFace,{"Hidden","Left","Center"},{0,1,2},"Doomguy's face keeps its live damage, firing and pickup expressions.",[](const Settings &d){return d.accelerated&&(d.hudStyle==1||d.hudStyle==2);}),
+                slider("hud_scale","Modern HUD size",&s.hudScale,50,100,5,"Scale the modern HUD from 50 to 100 percent.",[](const Settings &d){return d.accelerated&&(d.hudStyle==1||d.hudStyle==2);}),
+                choice("hud_layout","Modern HUD layout",&s.hudLayout,{"Bottom corners","Bottom centered","Top corners"},{0,1,2},"Choose where the health, armor, ammo and face panels sit.",[](const Settings &d){return d.accelerated&&(d.hudStyle==1||d.hudStyle==2);}),
                 check("look","Mouse look",&s.look,"Mouse look tilts the camera; combat keeps DOOM's automatic aiming."),
                 check("invert_look","Invert mouse look",&s.invertLook,"Moving the mouse forward tilts the view down, like a flight stick.",
                     [](const Settings &d){return d.look!=0;}),
@@ -145,6 +145,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("environment_effects","Environmental reactions",&s.environmentEffects,"Master switch for pressure dust, settling dust, debris splashes and electrical sputtering. Collapse gameplay has separate controls under Destruction."),
                 choice("environment_budget","Particle budget",&s.effectBudget,{"Low","Balanced","High"},{64,128,256},"Maximum active environmental dust particles. Existing weapon and liquid effects retain their own caps.",[](const Settings &d){return d.environmentEffects!=0;})}},
             {"Blasts and rubble",{
+                check("quake_rocket_impact","QuakeVR rocket explosions",&s.quakeRocketImpact,"Original QuakeVR fireball, smoke, spark and rock textures plus molten debris model, adapted to Tuin. Adds effects alongside the original player rocket impact, including voxel replacements; glowing fragments trail fire and smoke. Cosmetic only, bounded particles and lights. Off by default."),
                 check("rocket_chunks","Rocket voxel chunks",&s.rocketChunks,"Rocket impacts throw up to six wall-colored tumbling chunks. Cosmetic, with a shared cap of 48 pieces."),
                 check("pressure_waves","Blast pressure waves",&s.pressureWaves,"Blasts push loose debris and throw out a ground dust wave. Cosmetic: does not push actors.",[](const Settings &d){return d.environmentEffects!=0;}),
                 check("settling_dust","Destruction dust and settling",&s.settlingDust,"Short dust clouds settle into fading specks near damaged surfaces.",[](const Settings &d){return d.environmentEffects!=0;}),
@@ -299,7 +300,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "Scales heat gained per shot. Default 2x; shotgun heat is capped to prevent prolonged fumes after repeated shots. Does not enlarge particles.",
                     [](const Settings &d){return d.fluidWeapons&&d.fluidHotSmoke;}),
                 check("fluid_smoke_bio","Original Bio smoke texture",&s.fluidSmokeBio,"Fluid Weapons optional flowing smoke texture."),
-                check("fluid_indoor_smoke","Indoor smoke buildup",&s.fluidIndoorSmoke,"Lingering indoor smoke. Repeated rocket explosions build a haze that clears over time."),
+                check("fluid_indoor_smoke","Indoor smoke buildup",&s.fluidIndoorSmoke,"On by default. Rockets and barrels build room haze. Small-arms smoke lingers for 25-30 seconds after the last shot; repeated fire makes it thicker, up to a bounded density. Individual shots stay light. Works with classic and Fluid weapons and QuakeVR impacts."),
                 check("fluid_saw_smoke","Chainsaw exhaust",&s.fluidSawSmoke,"Exhaust smoke while the chainsaw runs."),
                 check("fluid_saw_blood","Chainsaw blade blood",&s.fluidSawBlood,"Blood on the blade after cutting a bleeding enemy. Fades over time."),
                 check("fluid_idle_gestures","Idle gestures",&s.fluidIdleGestures,"Automatic idle gestures. R handles/fidgets the equipped weapon; Use+R inspects heavy weapons. Right-click uses alternate handling.")}},
@@ -364,6 +365,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     [](const Settings &d){return d.bakedLights!=0||d.sun!=0;}),
                 check("eye_adaptation","Eye adaptation",&s.eyeAdaptation,"Brief stepped over- or underexposure when you move between bright and dark areas.")}},
             {"Flashlight and shadows",{
+                slider("flashlight_sway","Handheld flashlight sway",&s.flashlightSway,0,200,25,"Weight and loose follow of the held flashlight. Hold F to equip it; tap F still toggles bullet time. 0% follows tightly; 100% has a loose, weighted follow. The model and beam share the same aim.",hasFlashlight),
                 slider("flashlight_tint","Flashlight tint",&s.flashlightTintGain,0,2,0.5,"Subtle target-color tint: left is off, middle is the default, right is stronger.",hasFlashlight),
                 check("classic_flashlight","Classic flashlight",&s.classicFlashlight,
                     "A shorter, warmer beam that works like Doom's own light levels: it brightens what it hits in "

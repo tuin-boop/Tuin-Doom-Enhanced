@@ -90,6 +90,7 @@ struct Settings {
     int paletteMips=0; // Palette-snapped mip levels for distant walls and floors when smooth or sharp.
     float fov=90;
     float flashlightTintGain=1;
+    float flashlightSway=100;
     int emissive=1, fog=1, palette=0;
     int voxelModels=1,voxelEyes=1;
     int monsterScanner=0;
@@ -142,6 +143,7 @@ struct Settings {
     int eyeAdaptation=1; // Brief stepped over/underexposure when the light changes.
     int splashes=1; // Ripple rings where things land or walk in liquids, spouts where shots hit them; bubbles and sinking in thick ones.
     int environmentEffects=1,pressureWaves=1,settlingDust=1,debrisLiquids=1,liquidRunoff=0,electricalDamage=1,rocketChunks=1;
+    int quakeRocketImpact=0;
     int hangingFragments=1,chainCollapses=1,collapseSize=12,effectBudget=128;
     int outdoorWind=1;
     float outdoorWindDensity=1;
@@ -202,7 +204,7 @@ struct Settings {
     int combatNotices=1;
     int fluidWeapons=1,fluidSounds=1,fluidMonsters=1;
     int fluidRocketFire=1;
-    int fluidFiringSmoke=1,fluidReloadSmoke=1,fluidHotSmoke=1,fluidSmokeBio=0,fluidIndoorSmoke=0;
+    int fluidFiringSmoke=1,fluidReloadSmoke=1,fluidHotSmoke=1,fluidSmokeBio=0,fluidIndoorSmoke=1;
     float fluidSmokeDuration=2;
     int fluidSawSmoke=1,fluidSawBlood=1,fluidIdleGestures=1;
     int materialRubble=1;
@@ -225,7 +227,7 @@ struct Settings {
     int ambience=1; // Lamps, machines, liquids, fire and wind sound where the map's textures show them.
     int alternativeComputerSounds=0; // Machine hum, hard-drive seeks and relay chatter in place of the computer bleeps.
     float ambienceAmount=1; // How loud the ambience is next to the effects (0-2).
-    int footsteps=1; // The player's footsteps by floor, splashes in liquids, monsters splashing as they wade.
+    int footsteps=0; // Opt-in player footsteps and liquid splashes.
     // Performance: cheaper stand-ins for per-frame light work.
     int bakeOnlyLights=0; // Static lights only in the bake, with its light direction and flicker groups; pools as area lights.
     int gridSpriteLight=0; // Things take static light and their shadow light from a grid baked at level load.

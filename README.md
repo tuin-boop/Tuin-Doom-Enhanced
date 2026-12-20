@@ -10,11 +10,23 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [December 20 release](docs/changes/RELEASE-2026-12-20-FLASHLIGHT-SMOKE.md) adds a [handheld flashlight](HANDHELD-FLASHLIGHT.md), optional [QuakeVR rocket effects](QUAKEVR-ROCKET-IMPACTS.md), and softer, longer-lasting indoor smoke.
+
+**Hold F** to equip or put away the flashlight; **tap F** still toggles bullet time. The weapon lowers while the light is out. A weapon number key puts the light away and selects that weapon. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.
+
+Enable **QuakeVR rocket explosions** in **F4 > Environment > Blasts and rubble** for textured fireballs, sparks, glowing debris and smoke. The original impact animation, including a loaded voxel replacement, stays visible. **Indoor smoke buildup** defaults on: rockets and barrels fill rooms, while repeated small-arms fire builds a lighter haze that lingers for 25-30 seconds. Smoke fades softly against walls and ceilings. Footsteps now default off.
+
+Teleporter preview rims are now green and pixelated, with drifting green particles; the destination picture stays unchanged. All new options are included in the F1 guide.
+
+Both [Doom Retro HUD styles](DOOM-RETRO-HUDS.md) are selectable in F4 and the F1 guide: a minimal corner layout and a full widescreen status bar. Cacodemon hit blood is blue and Baron/Hell Knight hit blood green, including voxel replacements.
+
+## Previous updates
+
 The [December 19 release](docs/changes/RELEASE-2026-12-19-DESTRUCTION-PORTALS.md) brings Destruction 2.0, teleporter destination previews, secret-wall breakup, F4 search, an in-game console, and the latest door and rewind performance fixes.
 
 [Destruction 2.0](DESTRUCTION-2.0.md) is a separate, off-by-default experiment with material interiors and resistance, cumulative door fatigue, frame support checks and bounded physical chunks. F4 and the startup guide offer the same toggle; Emergency Reset disables it.
 
-The startup guide now includes **Emergency Reset**, which resets mod options after confirmation with destruction, door breaches and door experiments switched off. The existing small Romero portrait appears with ìDonít you worry, I got ya covered.î HUD size, fullscreen, saved games and recordings are kept.
+The startup guide now includes **Emergency Reset**, which resets mod options after confirmation with destruction, door breaches and door experiments switched off. The existing small Romero portrait appears with ‚ÄúDon‚Äôt you worry, I got ya covered.‚Äù HUD size, fullscreen, saved games and recordings are kept.
 
 An optional [secret-wall dissolve experiment](SECRET-WALL-DISSOLVE.md) breaks concealed walls apart from the centre into textured, tumbling fragments. It starts off and requires confirmation in F4 or the startup guide.
 
@@ -63,7 +75,7 @@ you kept. Includes aim height, bullet time and level transitions. See
 
 The Windows launcher includes the engine and the supplied FluidWeapons, FluidWeapons SFX add-on, and FluidMonsters packages. You do not need to add those three manually. **Commercial game IWADs are not included.** A Vulkan-capable graphics driver and Windows x64 with .NET Framework 4.5+ are required.
 
-## Latest update
+## Earlier feature highlights
 
 [Destruction 2.0](DESTRUCTION-2.0.md) is a separate, off-by-default experiment with material interiors and resistance, cumulative door fatigue, frame support checks and bounded physical chunks. F4 and the startup guide offer the same toggle; Emergency Reset disables it.
 
@@ -210,6 +222,7 @@ This is targeted native support for the supplied mod versions, **not a general Z
 - **Duct-Tape DOOM ‚Äî https://github.com/robongrui/duct-tape-doom** ‚Äî original engine and renderer by Robert Heidenreich. Its lighting, reflections and environmental systems are the foundation of this build, not newly invented features of this fork.
 - DOOM source by **id Software**; original notices are retained.
 - **MR's Fluid Weapons** by mickromash and contributors, its SFX add-on, and **FluidMonsters**: original bundled archives and their credits/notices are retained in [launcher/mods](launcher/mods).
+- **QuakeVR** by Vittorio Romeo and contributors: original flashlight model/skin and explosion art/debris, adapted natively for Tuin. Asset provenance and GPL notices are retained in [flashlight assets](duct-tape-doom-main/assets/flashlight) and [explosion assets](duct-tape-doom-main/assets/quakevr-explosions).
 - Two focused liquid-light/distant-water ideas were adapted from the supplied DERP 0.5.0; this is not a wholesale merge of that version.
 - SDL3, Nuked OPL3, TinySoundFont and other dependencies retain their licenses in [licenses](licenses) and their source trees.
 - The supplied Toasty portrait/audio are separate media assets; the engine's GPL does not relicense those assets.

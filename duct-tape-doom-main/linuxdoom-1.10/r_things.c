@@ -41,6 +41,7 @@ rcsid[] = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Exp $";
 #include "r_local.h"
 
 #include "doomstat.h"
+#include "blood_translation.h"
 
 
 
@@ -424,8 +425,14 @@ R_DrawVisSprite
     }
     else if (vis->mobjflags & MF_TRANSLATION)
     {
+	int blood=0,f;
+	/* Only the blood sprite uses these saved tags as blue/green blood.
+	 * Player-uniform translations retain their original meaning. */
+	for(f=0;SPR_BLUD<numsprites&&f<sprites[SPR_BLUD].numframes;++f)
+	    if(sprites[SPR_BLUD].spriteframes[f].lump[0]==vis->patch){blood=1;break;}
 	colfunc = R_DrawTranslatedColumn;
-	dc_translation = translationtables - 256 +
+	if(blood)dc_translation=(byte*)DoomBloodTranslation(W_CacheLumpName("PLAYPAL",PU_CACHE),(vis->mobjflags&MF_TRANSLATION)>>MF_TRANSSHIFT);
+	else dc_translation = translationtables - 256 +
 	    ( (vis->mobjflags & MF_TRANSLATION) >> (MF_TRANSSHIFT-8) );
     }
 	

@@ -1,0 +1,36 @@
+# Handheld flashlight
+
+**Hold F** to toggle the held flashlight. **Tap F** still toggles bullet time.
+Normal mouse-look aims the model and light together, with a loose weighted
+follow, walking bob and slight idle movement. The flashlight sits low on the
+right with its handle tucked below the view. The weapon lowers while the
+flashlight is on; firing, reloads and gestures are blocked, including delayed
+shots already winding up. Hold F again to put the flashlight away and raise
+the weapon. A weapon number key also puts the flashlight away and selects
+that weapon through the normal controls. Movement and door use remain available.
+
+Mouse turns and strafing gently rotate the barrel in both directions.
+It follows a briefly retained viewing direction and eases back without spring
+bounce. Leftward angular sway is shorter than rightward sway. Visible turn
+speed is capped at 30 degrees per second, so quick mouse flicks
+cannot snap it across the screen. The head stays
+inside the view in both poses, with the handle below the screen. Motion uses
+continuous render time, freezes with the menu/pause, and resets on rewind or
+a level jump. The lens and light follow the same model pose.
+
+Adjust **F4 > Lighting > Flashlight and shadows > Handheld flashlight sway**:
+0% is a tight follow, 100% is the default weighted setting, and 200% is looser.
+This setting also appears in the F1 guide's All options catalogue.
+
+The actual QuakeVR model and full-colour skin are embedded in the EXE. The
+light originates at its lens, with a bright core, softer outer beam and faint
+wide spill. Tuin's wall/monster shadows and bounce lighting remain active.
+A faint, depth-tested air cone stops at the wall ahead. Classic flashlight
+retains its warmer, shorter light. The model stays out of camera-director
+and photo-mode captures.
+
+This is a native mouse-look adaptation, with no VR runtime or Quake game data
+required. See the [asset provenance and licence](duct-tape-doom-main/assets/flashlight/README.md).
+
+New clean replays record weapon suppression in an unused auxiliary input bit.
+Older recordings leave this bit clear and keep their original shooting rules.

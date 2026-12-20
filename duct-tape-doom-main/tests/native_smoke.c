@@ -1057,6 +1057,7 @@ static void test_rewind(void) {
     door->type=normal;door->direction=1;door->speed=FRACUNIT;
     door->topheight=sectors[sector].ceilingheight+128*FRACUNIT;door->topwait=150;
     sectors[sector].specialdata=door;P_AddThinker(&door->thinker);
+    if(getenv("DOOM_TEST_QUAKE_EFFECT_REWIND")){extern void I_TestQuakeBlastRewind(int);I_TestQuakeBlastRewind(0);}
     P_RewindCapture();
     int digSize=P_GlobalDigSaveSize(),solidSize=SV_SaveSize();
     unsigned char *oldDig=malloc(digSize),*oldSolid=solidSize?malloc(solidSize):NULL;
@@ -1089,6 +1090,7 @@ static void test_rewind(void) {
     if(!rewindThingAlive(clip)||!rewindThingAlive(rocket)||rocket->tracer!=enemy||enemy->target!=p->mo)I_Error("Rewind lost actor links or resurrected pickup/projectile");
     if(attackrange!=oldAttackRange)I_Error("Rewind lost the puff attack context");
     if(prndindex!=oldrandom||sectors[sector].ceilingheight!=oldCeiling||sectors[sector].specialdata!=door)I_Error("Rewind lost RNG or door state");
+    if(getenv("DOOM_TEST_QUAKE_EFFECT_REWIND")){extern void I_TestQuakeBlastRewind(int);I_TestQuakeBlastRewind(1);}
     if(P_GlobalDigSaveSize()!=digSize||SV_SaveSize()!=solidSize)I_Error("Rewind did not undo destruction");
     unsigned char *restoredDig=malloc(digSize),*restoredSolid=solidSize?malloc(solidSize):NULL;
     P_GlobalDigSave(restoredDig);if(solidSize)SV_Save(restoredSolid);
@@ -1199,6 +1201,7 @@ static void clean_run_step(int n) {
         netcmds[0][buf].buttons=n>=12&&n%18<9?BT_ATTACK:0;
         tourpitch=.2f*sinf(n*.1f);
         P_BulletTimeSet(n>=60&&n<100);
+        if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY"))p_runaux=n>=35&&n<55?RUN_AUX_FLASHLIGHT_TOOL:0;
     }
     G_Ticker();++gametic;
 }
@@ -2043,6 +2046,17 @@ void I_TestFrame(void)
         extern void I_TestBloodStress(void);I_TestBloodStress();
         puts("PASS blood stress: both styles");I_Quit();return;
     }
+    if(getenv("DOOM_TEST_RETRO_HUD")){
+        extern int I_TestRetroHUD(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(!I_TestRetroHUD())I_Error("Retro HUD check failed");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_HIT_BLOOD_COLOURS")){
+        extern int I_TestHitBloodColours(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestHitBloodColours();if(!result)return;
+        if(result<0)I_Error("Hit blood colour check failed");I_Quit();return;
+    }
     if(getenv("DOOM_TEST_CONTROLLER_GESTURE")){
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
         extern void I_TestControllerGestureInput(void);
@@ -2116,6 +2130,20 @@ void I_TestFrame(void)
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
         int result=I_TestTeleporterPreview();if(!result)return;
         if(result<0)I_Error("Teleporter preview integration failed");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_HANDHELD_FLASHLIGHT")){
+        extern int I_TestHandheldFlashlight(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestHandheldFlashlight();if(!result)return;
+        if(result<0)I_Error("Handheld flashlight integration failed");I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_QUAKE_ROCKET")){
+        extern int I_TestQuakeRocketImpact(void);
+        extern void I_TestIndoorSmokeDefaults(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        int result=I_TestQuakeRocketImpact();if(!result)return;
+        I_TestIndoorSmokeDefaults();
+        if(result<0)I_Error("Quake rocket explosion integration failed");I_Quit();return;
     }
     if(getenv("DOOM_TEST_GUIDE_HOTKEY")){
         extern void I_TestGuideKeyInput(int,int,int);extern int r_photoactive;extern int I_PhotoKey(int);
@@ -3684,6 +3712,11 @@ void I_TestFrame(void)
          * Test the requested weapon, not the pickup's automatic switch. */
         players[0].readyweapon=test_weapon;players[0].pendingweapon=wp_nochange;
         P_SetPsprite(&players[0],ps_weapon,weaponinfo[test_weapon].readystate);
+#ifdef DOOM_RENDER3D
+        /* The handheld lamp now holsters the weapon. Put it away before
+         * exercising gunfire; its input blocking has a dedicated fixture. */
+        if(R_FlashlightPutAway)R_FlashlightPutAway();
+#endif
         key(ev_keydown, KEY_RCTRL); stage = 2;
     }
     else if (stage == 2 && test_tic >= 35)
@@ -3693,6 +3726,9 @@ void I_TestFrame(void)
             I_Error("Smoke test: player still drifts after releasing movement");
         mobj_t *shooter=P_SpawnMobj(player->x,player->y,ONFLOORZ,MT_POSSESSED);
         key(ev_keyup, KEY_RCTRL);
+#ifdef DOOM_RENDER3D
+        I_Render3DToggleFlashlight(); /* Resume the beam after the firing check. */
+#endif
         shooter->target=player;
         A_PosAttack(shooter);
         P_RemoveMobj(shooter);

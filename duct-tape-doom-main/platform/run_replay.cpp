@@ -38,6 +38,7 @@ extern int prndindex,arcade_active,p_fluidfastpistol,p_boostchaingun,p_breakable
 extern boolean gamekeydown[],classicaim;
 void (*R_RunReplayView)(float,int);
 int (*R_RunReplayLight)(void);
+void (*R_FlashlightPutAway)(void);
 extern fixed_t attackrange;
 }
 namespace {
@@ -164,7 +165,7 @@ int RunReplay_BeforeTick(){
     if(mode!=Recording&&mode!=Playing)return mode!=Finished;
     if(paused||menuactive||r_photoactive)return 0;
     if(mode==Recording){if(!allowed()){stop();return 1;}if(serial!=r_levelserial){if(segments.size()>=128){stop();return 1;}segments.emplace_back();++segmentIndex;position=0;capture(segments.back());serial=r_levelserial;}if(config()!=segments[segmentIndex].settings){stop();message("Recording saved: gameplay settings changed.");return 1;}point={};point.cmd=players[consoleplayer].cmd;point.pitch=tourpitch;point.scale=P_WorldTimeScale();point.tic=P_RewindGameTic();point.pending=players[consoleplayer].pendingweapon;point.aux=p_runaux;point.bullet=P_BulletTimeActive();point.light=R_RunReplayLight?R_RunReplayLight():0;point.aim=freeaim;point.tiny=P_TinyInput();for(int i=0;i<256;++i)if(gamekeydown[i])point.keys[i/8]|=1<<(i%8);}
-    else {auto&s=segments[segmentIndex];if(position>=s.points.size()){if(segmentIndex+1<segments.size()){++segmentIndex;position=0;mode=Loading;load(segments[segmentIndex]);return 0;}mode=Finished;gameaction=ga_nothing;message("Replay finished. F4 > Run Replays > Stop replay.");return 0;}point=s.points[position];players[consoleplayer].cmd=point.cmd;players[consoleplayer].pendingweapon=(weapontype_t)point.pending;tourpitch=point.pitch;freeaim=(boolean)point.aim;P_BulletTimeSet(point.bullet);P_TinySetInput(point.tiny);for(int i=0;i<256;++i)gamekeydown[i]=(boolean)((point.keys[i/8]>>(i%8))&1);if(R_RunReplayView)R_RunReplayView(point.pitch,point.light);if(R_WeaponAux)R_WeaponAux(point.aux&1,point.aux&2,point.aux&4);}
+    else {auto&s=segments[segmentIndex];if(position>=s.points.size()){if(segmentIndex+1<segments.size()){++segmentIndex;position=0;mode=Loading;load(segments[segmentIndex]);return 0;}mode=Finished;gameaction=ga_nothing;message("Replay finished. F4 > Run Replays > Stop replay.");return 0;}point=s.points[position];p_runaux=point.aux;players[consoleplayer].cmd=point.cmd;players[consoleplayer].pendingweapon=(weapontype_t)point.pending;tourpitch=point.pitch;freeaim=(boolean)point.aim;P_BulletTimeSet(point.bullet);P_TinySetInput(point.tiny);for(int i=0;i<256;++i)gamekeydown[i]=(boolean)((point.keys[i/8]>>(i%8))&1);if(R_RunReplayView)R_RunReplayView(point.pitch,point.light);if(R_WeaponAux)R_WeaponAux(point.aux&1,point.aux&2,point.aux&4);}
     inFlight=true;return 1;
     }catch(const std::exception&e){fail(e);return 0;}
 }

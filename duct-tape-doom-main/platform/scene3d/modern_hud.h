@@ -3,9 +3,11 @@
 #define DOOM_MODERN_HUD_H
 extern "C" { int ST_FaceIndex(void); int Arcade_MenuOpen(void); extern int arcade_active; }
 extern "C" { const unsigned char *ST_HelmetFace(int index); }
+#include "retro_hud.h"
 namespace doom3d {
 inline void modernHud(std::vector<unsigned>& out) {
     if(!worldPending||menuactive||automapactive||Arcade_MenuOpen())return;
+    if(settings.hudStyle>=3){drawRetroHud(out);return;}
     std::vector<unsigned> hud(SCREENWIDTH*SCREENHEIGHT,0);
     const auto& p=players[displayplayer];
     auto rect=[&](int x,int y,int w,int h,unsigned color){

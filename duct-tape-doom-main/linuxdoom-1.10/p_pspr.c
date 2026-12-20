@@ -1,6 +1,7 @@
 #include "i_lan.h"
 #include "m_arcade.h"
 #include "p_fluid.h"
+#include "p_run_replay.h"
 // Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
 //
@@ -277,9 +278,14 @@ boolean P_CheckAmmo (player_t* player)
 // P_FireWeapon.
 //
 static int romeroAlt[MAXPLAYERS];
+static int flashlightWeaponBlocked(player_t *player) {
+    return player==&players[consoleplayer]&&!netgame&&!demoplayback&&!demorecording&&
+        (p_runaux&RUN_AUX_FLASHLIGHT_TOOL)!=0;
+}
 void P_FireWeapon (player_t* player)
 {
     statenum_t	newstate;
+    if(flashlightWeaponBlocked(player))return;
 	
     if (!P_CheckAmmo (player))
 	return;
@@ -984,6 +990,16 @@ void P_MovePsprites (player_t* player)
     int		i;
     pspdef_t*	psp;
     state_t*	state;
+    if(flashlightWeaponBlocked(player)) {
+        // Cancel pending shots (including charged or delayed projectiles),
+        // keeping ammo and the selected weapon. Rendering supplies the drop.
+        player->cmd.buttons&=~(BT_ATTACK|BT_ROMERO_ALT);
+        player->refire=0;player->attackdown=false;
+        player->psprites[ps_weapon].state=&states[weaponinfo[player->readyweapon].readystate];
+        player->psprites[ps_weapon].tics=1;
+        player->psprites[ps_flash].state=NULL;
+        return;
+    }
 	
     psp = &player->psprites[0];
     for (i=0 ; i<NUMPSPRITES ; i++, psp++)

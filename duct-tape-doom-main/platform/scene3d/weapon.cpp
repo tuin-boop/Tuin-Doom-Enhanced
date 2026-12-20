@@ -27,7 +27,7 @@ static std::map<std::string,int> fluidImageKeys;
 static bool fluidAlt=false,fluidReload=false,fluidUse=false;
 static int fluidAmbientHandle=0;
 static std::string fluidAmbientName;
-void fluidWeaponAux(int alt,int reload,int use){fluidAlt=alt!=0;fluidReload=reload!=0;fluidUse=use!=0;}
+void fluidWeaponAux(int alt,int reload,int use){fluidAlt=alt!=0&&!flashlightOn;fluidReload=reload!=0&&!flashlightOn;fluidUse=use!=0&&!flashlightOn;}
 static bool fluidEnabled() {return P_FluidWeaponsEnabled()!=0;}
 static int playFluidSound(const std::string&event,float volume=127,float pitch=1) {
     std::string sound="MRIntW/HQ/"+event;
@@ -55,7 +55,7 @@ static void initializeFluidTextures() {
 }
 void fluidWeaponShot(mobj_t*origin,int weapon,int flash) {
     muzzleFlash(origin,weapon,flash);
-    if(fluidEnabled())fluidIndoorSmoke(origin,weapon);
+    fluidIndoorSmoke(origin,weapon);
     if(weapon==wp_missile)fluidRocketLaunch(origin);
     if(fluidEnabled()&&origin==players[displayplayer].mo){
         float strength=.5f;int damage=P_FluidShotDamage();
@@ -78,6 +78,12 @@ void fluidSawHit(player_t*player,mobj_t*victim){
 static std::array<doomweapon::Motion,NUMPSPRITES> weaponMotion;
 static std::array<bool,NUMPSPRITES> weaponWasActive={};
 static int weaponPlayer=-1,weaponType=-1;
+void lowerWeaponForFlashlight(){
+    fluidAnimation.switchWeapon((int)players[displayplayer].readyweapon,true);
+    fluidSwitch.reset();fluidAlt=fluidReload=fluidUse=false;
+    if(fluidAmbientHandle)I_StopSound(fluidAmbientHandle);
+    fluidAmbientHandle=0;fluidAmbientName.clear();
+}
 void resetWeaponPositions() {
     if(fluidAmbientHandle)I_StopSound(fluidAmbientHandle);
     fluidAmbientHandle=0;fluidAmbientName.clear();
@@ -103,9 +109,9 @@ void snapshotWeaponPositions() {
             // The chainsaw's raise sound is already emitted by the Doom state.
             if(weaponType>=0&&weaponType<NUMWEAPONS&&weaponType!=wp_chainsaw)playFluidSound(select[weaponType]);
         }
-        bool ready=player.health>0&&player.pendingweapon==wp_nochange&&player.psprites[ps_weapon].state==&states[weaponinfo[weaponType].readystate];
+        bool ready=!flashlightOn&&player.health>0&&player.pendingweapon==wp_nochange&&player.psprites[ps_weapon].state==&states[weaponinfo[weaponType].readystate];
         fluidAnimation.effects(settings.fluidFiringSmoke,settings.fluidReloadSmoke,settings.fluidHotSmoke,
-            settings.fluidSawSmoke,settings.fluidSawBlood,settings.fluidIdleGestures);
+            settings.fluidSawSmoke,settings.fluidSawBlood,settings.fluidIdleGestures&&!flashlightOn);
         fluidAnimation.barrelSmokeDuration(settings.fluidSmokeDuration);
         // GetAge() in a psprite action is the player's age, not gesture time.
         static const mobj_t* ageOwner=nullptr;static unsigned ageLevel=~0u;
@@ -115,7 +121,7 @@ void snapshotWeaponPositions() {
         ageOwner=player.mo;wasAlive=player.health>0;
         fluidAnimation.actorAge(std::max(0,leveltime-born));
         fluidAnimation.availableRockets(player.ammo[am_misl]);
-        fluidAnimation.input(fluidAlt,fluidReload,ready,fluidUse);
+        fluidAnimation.input(fluidAlt&&!flashlightOn,fluidReload&&!flashlightOn,ready,fluidUse&&!flashlightOn);
         fluidAnimation.movement(player.cmd.angleturn,tourpitch,units(player.bob),units(player.mo->momz),player.mo->z>player.mo->floorz,player.cmd.forwardmove||player.cmd.sidemove,leveltime);
         fluidAnimation.tick(weaponType);
         if(weaponType==wp_fist&&fluidAnimation.attackActive()&&P_TimedBerserkActive(&player)&&((-player.powers[pw_strength])&1)==0)fluidAnimation.tick(weaponType);
@@ -132,7 +138,7 @@ void snapshotWeaponPositions() {
         for(const auto&e:fluidAnimation.takeFireSmoke())fluidFiringSmoke(&players[displayplayer],e.weapon,e.x,e.y,e.power,e.rotation,e.offset);
         for(const auto&event:fluidAnimation.takeSounds())playFluidSound(event);
         for(const auto&event:fluidAnimation.takeGestureSounds())playFluidSound(event.name,127*event.volume,event.pitch);
-        std::string ambient=player.health>0?fluidAnimation.ambientSound():"";
+        std::string ambient=player.health>0&&!flashlightOn?fluidAnimation.ambientSound():"";
         int ambientVolume=int(40*fluidAnimation.ambientLevel());
         if(ambientVolume<1||player.pendingweapon!=wp_nochange)ambient.clear();
         if(ambient!=fluidAmbientName){if(fluidAmbientHandle)I_StopSound(fluidAmbientHandle);fluidAmbientHandle=0;fluidAmbientName=ambient;}
@@ -329,6 +335,17 @@ static void updateWeaponProbe(const Uniforms &camera,sector_t *sector) {
 std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
     std::vector<SpriteDraw> draws;
     player_t *player=&players[displayplayer];
+    static float flashlightDrop=0,lastFlashlightDrop=-1;
+    static unsigned flashlightDropLevel=~0u;
+    float dropTime=gameSeconds();
+    if(lastFlashlightDrop<0||dropTime<lastFlashlightDrop||flashlightDropLevel!=r_levelserial){
+        flashlightDrop=flashlightOn?1.f:0.f;flashlightDropLevel=r_levelserial;
+    }else{
+        float step=std::clamp(dropTime-lastFlashlightDrop,0.f,.1f)/.18f;
+        flashlightDrop=flashlightOn?std::min(1.f,flashlightDrop+step):std::max(0.f,flashlightDrop-step);
+    }
+    lastFlashlightDrop=dropTime;
+    if(flashlightDrop>=1.f)return draws;
     const int invisibility=player->powers[pw_invisibility];
     const bool invisible=invisibility>4*32||(invisibility&8);
     initializeFluidTextures();
@@ -449,7 +466,7 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
         draws.push_back({&image,std::move(weapon),!invisible&&modded&&fluid[i].additive});
     }
     // The pickup hand is a real weapon layer, before HUD and post-processing.
-    for(auto &draw:draws)for(auto &v:draw.vertices)v.y-=.85f*keyWeaponDrop;
+    for(auto &draw:draws)for(auto &v:draw.vertices)v.y-=.85f*keyWeaponDrop+2.6f*(flashlightDrop*flashlightDrop*(3-2*flashlightDrop));
     if(keyHandVisible>0&&keyHandIndex>=0&&keyHandIndex<6&&player->mo){
         bool relit=false; // Preserve painted shading, matching Fluid weapon sprites.
         Image &image=pickupHandImage(keyHandIndex,relit);

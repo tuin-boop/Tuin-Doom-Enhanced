@@ -41,6 +41,7 @@ set(shaders
     "emission_frag|emission.frag|"
     "blur_frag|blur.frag|"
     "mist_frag|mist.frag|"
+    "smoke_frag|smoke.frag|"
     "present_frag|present.frag|"
     "depth_frag|depth.frag|"
     "glass_frag|glass.frag|"

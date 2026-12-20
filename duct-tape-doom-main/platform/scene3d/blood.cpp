@@ -1,5 +1,7 @@
 /* Blood splats on floors, walls and ceilings from hits, and pools under corpses. */
 #include "internal.h"
+#include "blood_tint.h"
+#include "../../linuxdoom-1.10/blood_translation.h"
 #include <memory>
 #include "../../linuxdoom-1.10/p_rewind.h"
 #include "../../assets/doomretro-blood/images.h"
@@ -23,20 +25,7 @@ static byte bloodTintIndex(byte index,int tint) {
     if(settings.bloodStyle==1)return tint==1?retroCRBLUE[index]:tint==2?retroCRGREEN[index]:retroCRRED[index];
     if(!tint)return index;
     const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
-    static std::array<std::array<byte,256>,2> tables;
-    static std::array<byte,768> previous{};
-    static bool ready=false;
-    if(!ready||!std::equal(previous.begin(),previous.end(),pal)){
-        std::copy_n(pal,768,previous.begin());ready=true;
-        for(int kind=0;kind<2;++kind)for(int i=0;i<256;++i){
-            float intensity=std::max({pal[i*3],pal[i*3+1],pal[i*3+2]});
-            std::array<float,3> color=kind==0?std::array<float,3>{.1f,.1f,1.f}:std::array<float,3>{.16f,1.f,.29f};
-            float best=1e9f;int match=0;
-            for(int j=0;j<256;++j){float d=0;for(int k=0;k<3;++k){float delta=pal[j*3+k]-intensity*color[k];d+=delta*delta;}if(d<best){best=d;match=j;}}
-            tables[kind][i]=byte(match);
-        }
-    }
-    return tables[std::clamp(tint,1,2)-1][index];
+    return DoomBloodTranslation(pal,tint)[index];
 }
 constexpr int bloodKeyBase=-0x40000000; // Image keys clear of walls and lumps.
 constexpr int bloodPool=0,bloodSplats=4,bloodSpeckFirst=1+bloodSplats,bloodSpecks=3,bloodDrip=bloodSpeckFirst+bloodSpecks,bloodSmear=bloodDrip+1;
@@ -78,6 +67,22 @@ Image &bloodSpriteImage(int lump,int tint,int &key) {
     const auto &source=lumpImage(lump,false);auto pixels=source.pixels;
     for(size_t i=0;i<pixels.size();i+=2)pixels[i]=bloodTintIndex(pixels[i],tint);
     return images.emplace(key,upload(source.width,source.height,pixels.data(),source.left,source.top)).first->second;
+}
+Image &bloodVoxelImage(const Image &source,int sourceKey,int tint,int &key,const std::vector<byte> &texels){
+    static std::map<std::array<int,3>,int> keys;static int next=-70000000;
+    auto &cached=keys[{sourceKey,std::clamp(tint,1,2),settings.bloodStyle}];
+    if(!cached)cached=next--;key=cached;
+    auto found=images.find(key);if(found!=images.end())return found->second;
+    auto pixels=source.pixels;std::vector<byte> normals(pixels.size());
+    const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+    for(size_t i=0;i<pixels.size();i+=2){
+        const byte original=pixels[i];pixels[i]=bloodTintIndex(original,tint);
+        // External voxel palettes include shades outside Retro's red ramp.
+        // Extend its tint to those shades instead of leaving red/brown flecks.
+        if(settings.bloodStyle==1&&pixels[i]==original)pixels[i]=DoomBloodTranslation(pal,tint)[original];
+        normals[i]=normals[i+1]=texels[i+1]?255:128;
+    }
+    return images.emplace(key,upload(source.width,source.height,pixels.data(),source.left,source.top,nullptr,normals.data())).first->second;
 }
 static Image &bloodImage(int variant) {
     int key=bloodKeyBase+variant;

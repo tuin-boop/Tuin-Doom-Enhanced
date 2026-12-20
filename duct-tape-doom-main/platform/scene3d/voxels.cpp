@@ -1,5 +1,7 @@
 #include "p_bosshealth.h"
 #include "internal.h"
+#include "blood_tint.h"
+#include "../../linuxdoom-1.10/blood_translation.h"
 #include "teleporter_preview.h"
 #include "../mod_archive.h"
 #include "../voxel_model.h"
@@ -105,6 +107,8 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   Entry &entry=found->second;loadModel(entry);ensureTexture(entry);const auto &m=*entry.model;
   float angle=float(facing*(2.0*doomPi/4294967296.0))+(entry.angle+90)*doomPi/180;
   int imageKey=entry.key;
+  int bloodTint=thing.type==MT_BLOOD?(thing.flags&MF_TRANSLATION)>>MF_TRANSSHIFT:0;
+  if(bloodTint)bloodVoxelImage(images.at(entry.key),entry.key,bloodTint,imageKey,m.texels);
   if(thing.player&&((thing.flags&MF_TRANSLATION)>>MF_TRANSSHIFT)){
    imageKey=-20000000+entry.key*4-((thing.flags&MF_TRANSLATION)>>MF_TRANSSHIFT);
    if(!images.count(imageKey)){
@@ -147,4 +151,41 @@ extern "C" void I_TestVoxelModels() {
  if(!rejected)I_Error("Malformed KVX accepted");
  printf("PASS VoxelDoom: %zu frames, %zu merged faces, %zu eye faces; malformed asset rejected; cache %zu bytes\n",voxelEntries.size(),faces,eyes,meshBytes);
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" int I_TestHitBloodColours(){
+ if(!worldPending||gamestate!=GS_LEVEL||!players[displayplayer].mo)return 0;
+ int oldStyle=settings.bloodStyle;auto oldDraws=std::move(voxelDraws);
+ const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+ auto check=[&](const Image &image,int tint){double sum[3]={};int covered=0;
+  for(size_t i=0;i<image.pixels.size();i+=2)if(image.pixels[i+1]){++covered;for(int c=0;c<3;++c)sum[c]+=pal[image.pixels[i]*3+c];}
+  if(!covered)I_Error("Blood colour check has no visible texels");
+  int dominant=tint==1?2:tint==2?1:0;
+  for(int c=0;c<3;++c)if(c!=dominant&&sum[dominant]<=sum[c]*1.2)I_Error("Hit blood has wrong dominant colour (style %d, tint %d, RGB %.0f %.0f %.0f)",settings.bloodStyle,tint,sum[0],sum[1],sum[2]);
+ };
+ int sprite=states[mobjinfo[MT_BLOOD].spawnstate].sprite,voxelFrames=0;
+ Uniforms camera{};camera.eye[0]=units(players[displayplayer].mo->x)+64;camera.eye[1]=units(players[displayplayer].mo->y)+64;camera.eye[2]=units(players[displayplayer].viewz)+32;
+ for(int style:{0,1}){settings.bloodStyle=style;
+  for(int type:{MT_POSSESSED,MT_HEAD,MT_BRUISER,MT_KNIGHT}){mobj_t target{};target.type=mobjtype_t(type);
+   int tint=monsterBloodTint(&target);if(tint!=(type==MT_HEAD?1:type==MT_POSSESSED?0:2))I_Error("Wrong monster blood tag");
+   for(int frame=0;frame<sprites[sprite].numframes;++frame){
+    int lump=firstspritelump+sprites[sprite].spriteframes[frame].lump[0],key=-1-lump;
+    check(bloodSpriteImage(lump,tint,key),tint);
+    if(tint){const auto &source=lumpImage(lump,false);auto data=source.pixels;const byte *table=DoomBloodTranslation(pal,tint);
+     for(size_t i=0;i<data.size();i+=2)data[i]=table[data[i]];Image translated;translated.pixels=std::move(data);check(translated,tint);
+    }
+    if(voxelDetected()){
+     mobj_t blood=*players[displayplayer].mo;blood.player=nullptr;blood.type=MT_BLOOD;blood.info=&mobjinfo[MT_BLOOD];blood.health=0;
+     blood.flags=MF_NOBLOCKMAP|(tint<<MF_TRANSSHIFT);std::map<int,std::vector<Vertex>> out;size_t before=voxelDraws.size();
+     if(!drawVoxel(out,blood,sprite,frame,0,units(blood.x),units(blood.y),units(blood.z)+32,1,{0,0,0},0,0xffffffffu,camera))I_Error("Native blood voxel frame missing");
+     int imageKey=voxelDraws.size()>before?voxelDraws.back().imageKey:out.begin()->first;
+     check(images.at(imageKey),tint);++voxelFrames;
+    }
+   }
+  }
+ }
+ settings.bloodStyle=oldStyle;voxelDraws=std::move(oldDraws);
+ printf("PASS hit blood colours: red humans, blue Cacodemons, green Barons/Hell Knights; all sprite frames, software tables and %d voxel frames\n",voxelFrames);
+ return 1;
+}
+#endif
 }

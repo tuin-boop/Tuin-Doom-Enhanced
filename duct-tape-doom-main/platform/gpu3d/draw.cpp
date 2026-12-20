@@ -3,7 +3,9 @@
 #include "internal.h"
 #include "../scene3d/teleporter_preview.h"
 #include "../scene3d/graffiti.h"
+#include "../scene3d/smoke.h"
 #include <set>
+extern "C" {extern int director_view_active,r_photoactive;}
 
 namespace gpu3d {
 struct Arena { SDL_GPUBuffer *buffer=nullptr; Uint32 capacity=0; };
@@ -102,7 +104,7 @@ void uploadFrame(SDL_GPUCommandBuffer *command,const std::vector<const std::vect
         }
         stream(cursor,vertices.size()-cursor);
     };
-    for(const auto *groups:{&batches,&shadowBatches,&decalBatches,&effectBatches,&effectAddBatches,&mirrorBatches})for(const auto &batch:*groups)place(batch.second);
+    for(const auto *groups:{&batches,&shadowBatches,&decalBatches,&effectBatches,&effectAddBatches,&smokeBatches,&mirrorBatches})for(const auto &batch:*groups)place(batch.second);
     place(rubbleEmissionVertices);place(mistVertices);place(shaftVertices);place(particleVertices);place(crestVertices);place(heatVertices);place(skyVertices);place(glassVertices);
     for(const auto *vertices:transient)place(*vertices);
     for(auto it=residentVertices.begin();it!=residentVertices.end();){
@@ -284,12 +286,22 @@ void drawOverlays(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,const Fr
             SDL_BindGPUFragmentSamplers(pass,0,image,3);drawVertices(pass,draw.vertices);
         }
     }
+    if(worldPending&&!handheldFlashlightVertices.empty()&&handheldFlashlightTexture&&!director_view_active&&!r_photoactive){
+        setView(pass,view.worldX,view.worldY,view.worldW,view.worldH,&full);
+        SDL_BindGPUGraphicsPipeline(pass,depth?flashlightPipeline:overlayFlashlightPipeline);
+        SDL_GPUTextureSamplerBinding image={gpu(handheldFlashlightTexture),linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&image,1);drawVertices(pass,handheldFlashlightVertices);
+    }
     if(!graffitiCan.empty()){
         setView(pass,view.worldX,view.worldY,view.worldW,view.worldH,&full);
         SDL_BindGPUGraphicsPipeline(pass,depth?sprayerPipeline:overlaySprayerPipeline);drawVertices(pass,graffitiCan);
     }
     setView(pass,0,view.uiY,width,view.uiHeight,&full);
     SDL_BindGPUGraphicsPipeline(pass,depth?hudPipeline:overlayHudPipeline);
+    if(!retroWideHudQuad.empty()&&retroWideHudTexture){
+        SDL_GPUTextureSamplerBinding barImage={gpu(retroWideHudTexture),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&barImage,1);drawVertices(pass,retroWideHudQuad);
+    }
     SDL_GPUTextureSamplerBinding hudImage={hudTexture,nearestClamp};
     SDL_BindGPUFragmentSamplers(pass,0,&hudImage,1);
     drawVertices(pass,hud);

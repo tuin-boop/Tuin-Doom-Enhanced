@@ -16,6 +16,9 @@ extern "C" void M_StartControlPanel(void);
 /* The scene's public state, its lifecycle and the per-frame entry points
    (prepareFrame), plus the backend-independent I_Render3D calls. */
 #include "internal.h"
+#include "handheld_flashlight.h"
+#include "retro_hud.h"
+namespace doom3d {void lowerWeaponForFlashlight();}
 #include "tuin_engine_logo.h"
 extern "C" int menu_brand_hires;
 #include "../video_player.h"
@@ -220,6 +223,7 @@ void applySettings() {
     if(!p_bullettime&&!RunReplay_Playing())P_BulletTimeSet(0);
     R_RunReplayView=+[](float value,int light){pitch=tourpitch=value;flashlightOn=light!=0;controllerAimPitchActive=false;};
     R_RunReplayLight=+[]()->int{return flashlightOn;};
+    R_FlashlightPutAway=+[]{flashlightOn=false;};
     R_RewindState=settings.accelerated?rewindState:nullptr;
     R_RewindRestored=settings.accelerated?rewindRestored:nullptr;
     R_RewindReady=settings.accelerated?+[]()->int{return levelSerial==r_levelserial&&!floors.empty();}:nullptr;
@@ -329,7 +333,7 @@ void sceneShutdown() {
     videoPlayer::setWallHandler(nullptr);videoWallReset();
     roomPulseShutdown();skyLayersShutdown();skyLightShutdown();
     arcadePodiumTexture.reset();arcade_podium_hires=0;
-    P_RewindClear();R_RewindState=nullptr;R_RewindRestored=nullptr;R_RewindReady=nullptr;R_RewindSilence=nullptr;
+    P_RewindClear();R_RewindState=nullptr;R_RewindRestored=nullptr;R_RewindReady=nullptr;R_RewindSilence=nullptr;R_FlashlightPutAway=nullptr;
     arcadeRankTexture.reset();engineBrandTexture.reset();menu_brand_hires=0;
     for(auto &texture:keyHandTextures)texture.reset();keyHandVisible=keyWeaponDrop=0;
     toastyTexture.reset();toastyVisible=0;romeroTexture.reset();romeroAge=-1;
@@ -339,7 +343,7 @@ void sceneShutdown() {
     lightBlockers.clear();flashes={};oldThings.clear();oldHeights.clear();
     vertexSections.clear();batches.clear();shadowBatches.clear();decalBatches.clear();effectBatches.clear();effectAddBatches.clear();mirrorBatches.clear();particleVertices.clear();
     mistVertices.clear();skyVertices.clear();shaftVertices.clear();heatVertices.clear();
-    imagesShutdown();mapShutdown();causticsShutdown();clearSurfaceLights();lightsShutdown();glassLightShutdown();exposureShutdown();
+    handheldFlashlightShutdown();imagesShutdown();mapShutdown();causticsShutdown();clearSurfaceLights();lightsShutdown();glassLightShutdown();exposureShutdown();
     bakeAtlasShutdown();sunShutdown();lightBakeShutdown();clearStaticGrid();indirectShutdown();
     rubbleEmissionVertices.clear();bodyMotionShutdown();impactsShutdown();bloodShutdown();splashesShutdown();glassShutdown();shotLightsShutdown();
     weatherShutdown();wearShutdown();
@@ -542,7 +546,9 @@ FrameView prepareFrame(int w,int h) {
     float worldW=uiWidth*scaledviewwidth/320,worldH=uiHeight*viewheight/200.0f;
     if(settings.widescreen&&scaledviewwidth==320)
     { worldX=0;worldY=0;worldW=w;worldH=h-uiHeight*(1-viewheight/200.0f); }
-    float referenceAspect=(4.0f/3)*(scaledviewwidth/320.0f)/(viewheight/200.0f);
+    const int statusHeight=retroWideHudVisible?32:0;
+    worldH=std::max(1.f,worldH-uiHeight*statusHeight/200.f);
+    float referenceAspect=(4.0f/3)*(scaledviewwidth/320.0f)/((viewheight-statusHeight)/200.0f);
     camera.projection[1]=referenceAspect/tan(settings.fov*doomPi/360);
     camera.projection[0]=camera.projection[1]/(worldW/std::max(1.0f,worldH));
     camera.fx2[0]=worldH/200;
@@ -733,6 +739,7 @@ std::vector<unsigned> hudPixels(const unsigned *pixels) {
         if(!arcadeRankTexture)arcadeRankTexture=gpuCreateTexture(GpuFormat::RGBA8,SCREENWIDTH,SCREENHEIGHT,ranks.data(),SCREENWIDTH*4);
         else gpuUpdateTexture(arcadeRankTexture,GpuFormat::RGBA8,{{0,0,SCREENWIDTH,SCREENHEIGHT}},ranks.data(),SCREENWIDTH*4);
     }
+    retroWideHudVisible=false;
     std::vector<unsigned> modern(SCREENWIDTH*SCREENHEIGHT,0);
     if((r_photoactive||director_watch||director_demo&&demoplayback)&&!menuactive){if(!r_photoactive)std::fill(overlay.begin(),overlay.end(),0);}
     else modernHud(modern);
@@ -1182,7 +1189,7 @@ int I_Render3DControllerBinding(int action) {
         default:return -1;
     }
 }
-void I_Render3DToggleFlashlight(void) {if(!RunReplay_Playing()&&settings.accelerated&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT))flashlightOn=!flashlightOn;}
+void I_Render3DToggleFlashlight(void) {if(!RunReplay_Playing()&&settings.accelerated&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT)){flashlightOn=!flashlightOn;if(flashlightOn)lowerWeaponForFlashlight();}}
 void I_Render3DScreenshot(void) {photoSavedAt=0;r_photoNoticeUntil=0;screenshotPending=true;}
 const I_Render3DFrameProfile *I_Render3DLastFrame(void) {return &profile.frame;}
 void I_Render3DProfileTeleported(void) {surfaceSelection.clear();surfaceLightTime=0;}

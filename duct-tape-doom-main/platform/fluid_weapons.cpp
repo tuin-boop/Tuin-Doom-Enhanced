@@ -17,8 +17,8 @@ void Weapons::adoptSwitchPose(const std::vector<Layer>& layers){
 }
 float Weapons::random(float a,float b){randomState=randomState*1664525u+1013904223u;return a+(b-a)*(randomState>>8)/16777215.f;}
 bool Weapons::supported(int w)const{return w>=0&&w<=8;}
-void Weapons::switchWeapon(int w){
-    if(w==weapon)return;
+void Weapons::switchWeapon(int w,bool force){
+    if(w==weapon&&!force)return;
     // Holstered barrels finish cooling within three seconds, even after a
     // long burst. Cancel delayed heat so putting a gun away cannot reheat it.
     static constexpr float holsterCooling[9]={0,.05f,.025f,.085f,.1f,0,0,0,.015f};

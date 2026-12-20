@@ -14,6 +14,10 @@ float shadowCoverage(vec2 uv) {
 }
 void main() {
 #ifdef DECAL
+    if((vMode&MODE_RGBA_EFFECT)!=0u){
+        vec4 paint=texture(image,vUV/vec2(textureSize(image,0)));
+        outColor=vec4(paint.rgb*vTint,paint.a*vLight);return;
+    }
     if((vMode&2048u)!=0u){outColor=rockHeat();return;}
     float alpha=shadowCoverage(vUV);
     // MODE_HARD_SILHOUETTE: hard-edged silhouettes keep the sprite's pixel outline.

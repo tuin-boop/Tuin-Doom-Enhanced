@@ -1,6 +1,7 @@
 /* Bullet impacts and explosions: wall and floor decals, scorches and
    debris. */
 #include "internal.h"
+#include "smoke.h"
 #include "p_digwall.h"
 extern "C" {
 #include "p_solid.h"
@@ -11,6 +12,7 @@ extern "C" {
 extern const lab::MapWorld *SV_MapWorld();
 
 namespace doom3d {
+std::map<int,std::vector<Vertex>> smokeBatches;
 // Hitscan wall impacts leave fading bullet marks and a short burst of debris
 // tinted by the wall texture's average color. Render-only: no game state,
 // own random numbers, cleared on level changes and loads.
@@ -82,8 +84,78 @@ bool wallSpan(const line_t &line,int side,int section,WallSpan &span) {
 }
 #include "impact_particles.inc"
 #include "surface_glow.inc"
+#include "quake_rocket_effects.inc"
 #include "fluid_effects.inc"
 #include "environment_reactions.inc"
+
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestIndoorSmokeDefaults(){
+    if(!Settings{}.fluidIndoorSmoke)I_Error("Indoor smoke is not enabled by default");
+    auto oldSmoke=std::move(indoorSmoke),oldFluid=std::move(fluidParticles);
+    auto oldBursts=std::move(fluidBursts);auto oldMarks=std::move(fluidMarks);
+    auto oldQuake=std::move(quakeBlastParticles);auto random=impactRandom;
+    int smoke=settings.fluidIndoorSmoke,fluid=settings.fluidWeapons,quake=settings.quakeRocketImpact;
+    settings.fluidIndoorSmoke=settings.fluidWeapons=1;
+    mobj_t rocket=*players[displayplayer].mo;rocket.type=MT_ROCKET;rocket.info=&mobjinfo[MT_ROCKET];rocket.target=players[displayplayer].mo;
+    rocket.z=players[displayplayer].viewz;rocket.momx=rocket.momy=rocket.momz=0;
+    auto *room=rocket.subsector->sector;int ceiling=room->ceilingpic;
+    if(ceiling==skyflatnum)room->ceilingpic=0;
+    for(int style=0;style<2;++style){
+        settings.quakeRocketImpact=style;indoorSmoke.clear();
+        for(int i=0;i<8;++i)fluidProjectileImpact(&rocket);
+        if(indoorSmoke.empty()||indoorSmoke.size()>48)I_Error("Rocket style lost bounded indoor haze");
+        Uniforms view{};view.eye[0]=units(rocket.x)-160;view.eye[1]=units(rocket.y);view.eye[2]=units(rocket.z);
+        view.forward[0]=1;view.right[1]=-1;view.up[2]=1;
+        drawFluidEffects(view);
+        if(smokeBatches[quakeTextureBase+1].empty())I_Error("Indoor haze bypassed depth-soft smoke rendering");
+        for(const auto &v:smokeBatches[quakeTextureBase+1])if(!(v.mode&MODE_RGBA_EFFECT))I_Error("Indoor haze lost the original smoke texture");
+        settings.fluidIndoorSmoke=0;tickFluidEffects();
+        if(!indoorSmoke.empty())I_Error("Indoor haze toggle failed to clear smoke");
+        settings.fluidIndoorSmoke=1;
+    }
+    settings.fluidWeapons=0;
+    float shotgunAmount=0,pistolAmount=0;
+    for(int weapon:{wp_pistol,wp_shotgun,wp_supershotgun,wp_chaingun,wp_missile,wp_plasma,wp_bfg}){
+        indoorSmoke.clear();fluidIndoorSmoke(rocket.target,weapon);
+        if(indoorSmoke.size()!=1||indoorSmoke[0].size>=140||indoorSmoke[0].alpha<=0||indoorSmoke[0].alpha>=.12f)
+            I_Error("Gun haze missing or not lighter than a rocket cloud");
+        if(weapon==wp_pistol)pistolAmount=indoorSmoke[0].alpha;
+        if(weapon==wp_shotgun)shotgunAmount=indoorSmoke[0].alpha;
+    }
+    if(shotgunAmount<=pistolAmount)I_Error("Shotgun haze should exceed a pistol whiff");
+    indoorSmoke.clear();for(int i=0;i<100;++i)fluidIndoorSmoke(rocket.target,wp_chaingun);
+    if(indoorSmoke.size()!=1||indoorSmoke[0].alpha>.451f)I_Error("Rapid-fire haze exceeded its cap");
+    indoorSmoke.clear();fluidIndoorSmoke(rocket.target,wp_pistol);float single=indoorSmoke[0].alpha;
+    for(int shot=0;shot<30;++shot){for(int tic=0;tic<4;++tic)tickFluidEffects();fluidIndoorSmoke(rocket.target,wp_pistol);}
+    if(indoorSmoke.size()!=1||indoorSmoke[0].alpha<single*5||indoorSmoke[0].life<25*TICRATE)
+        I_Error("Sustained small-arms fire did not accumulate lasting haze");
+    for(int tic=0;tic<10*TICRATE;++tic)tickFluidEffects();
+    if(indoorSmoke.empty()||indoorSmoke[0].alpha*(1-indoorSmoke[0].age/indoorSmoke[0].life)<=single)
+        I_Error("Accumulated small-arms smoke faded too quickly");
+    for(int tic=0;tic<30*TICRATE;++tic)tickFluidEffects();
+    if(!indoorSmoke.empty())I_Error("Small-arms haze did not eventually clear");
+    fluidIndoorSmoke(rocket.target,wp_shotgun);
+    indoorSmoke[0].alpha=.4f;fluidIndoorSmoke(rocket.target,wp_shotgun);
+    if(indoorSmoke[0].alpha<.4f)I_Error("Gunfire weakened existing heavy smoke");
+    indoorSmoke.clear();fluidIndoorSmoke(rocket.target,wp_fist);fluidIndoorSmoke(rocket.target,wp_chainsaw);
+    if(!indoorSmoke.empty())I_Error("Melee emitted gunpowder haze");
+    auto seed=impactRandom;rocketRoomSmoke(&rocket);auto rocketHaze=indoorSmoke;
+    indoorSmoke.clear();impactRandom=seed;
+    mobj_t barrel=rocket;barrel.type=MT_BARREL;barrel.info=&mobjinfo[MT_BARREL];
+    barrelBlast(barrel,units(barrel.x),units(barrel.y),units(barrel.z));
+    if(rocketHaze.empty()||indoorSmoke.size()!=rocketHaze.size())I_Error("Barrel did not create rocket-strength room haze");
+    for(size_t i=0;i<rocketHaze.size();++i){auto &a=rocketHaze[i];auto &b=indoorSmoke[i];
+        if(a.x!=b.x||a.y!=b.y||a.z!=b.z||a.alpha!=b.alpha||a.size!=b.size||a.life!=b.life)
+            I_Error("Barrel haze differs from rocket haze");}
+    indoorSmoke.clear();settings.fluidIndoorSmoke=0;
+    barrelBlast(barrel,units(barrel.x),units(barrel.y),units(barrel.z));
+    if(!indoorSmoke.empty())I_Error("Disabled smoke still emitted from barrels");
+    room->ceilingpic=ceiling;settings.fluidIndoorSmoke=smoke;settings.fluidWeapons=fluid;settings.quakeRocketImpact=quake;
+    indoorSmoke=std::move(oldSmoke);fluidParticles=std::move(oldFluid);fluidBursts=std::move(oldBursts);fluidMarks=std::move(oldMarks);
+    quakeBlastParticles=std::move(oldQuake);impactRandom=random;
+    puts("PASS indoor smoke: both rocket styles, sustained small-arms buildup, lingering and eventual fade, bounded density, barrel haze and toggle");
+}
+#endif
 
 void wallImpact(line_t *line,int side,fixed_t fx,fixed_t fy,fixed_t fz) {
     if(!line||gamestate!=GS_LEVEL)return;
@@ -248,6 +320,7 @@ void craterCrumble(float x,float y,float z){
     }
 }
 void barrelBlast(const mobj_t &thing,float x,float y,float z) {
+    blastRoomSmoke(thing,x,y,z);
     dropOldLevelImpacts();
     environmentBlast(x,y,z+24,1);
     glassBlast(x,y,z+24,128);
@@ -438,6 +511,7 @@ void buildImpacts(const Uniforms &camera) {
     debris.erase(std::remove_if(debris.begin(),debris.end(),[&](const Debris &p){return now-p.born>p.life||now<p.born;}),debris.end());
     drawImpactParticles(camera);
     drawFluidEffects(camera);
+    drawQuakeBlasts(camera);
     drawSurfaceGlows();
     drawDoorShields(now);
     drawArenaBarrier(now);
@@ -498,7 +572,7 @@ float valueNoise(float x,float y,float cell,uint32_t seed) {
     float top=a+(b-a)*fx,bottom=c+(d-c)*fx;
     return top+(bottom-top)*fy;
 }
-void impactsShutdown() {resetEnvironment();fluidParticles.clear();fluidBursts.clear();fluidMarks.clear();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();impactParticles.clear();gunPuffs.clear();}
+void impactsShutdown() {resetEnvironment();smokeBatches.clear();quakeBlastParticles.clear();quakeBlastMesh.clear();fluidParticles.clear();fluidBursts.clear();fluidMarks.clear();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();impactParticles.clear();gunPuffs.clear();}
 } // namespace doom3d
 
 #ifdef DOOM_TEST_DRIVER
@@ -821,6 +895,7 @@ void rewindImpacts() {
  doomrewind::vector(impactParticles);doomrewind::vector(gunPuffs);
  doomrewind::vector(fluidParticles);doomrewind::vector(rubbleParticles);doomrewind::vector(fluidBursts);
  doomrewind::vector(fluidMarks);doomrewind::vector(indoorSmoke);
+ doomrewind::vector(quakeBlastParticles);
 }
 }
 #ifdef DOOM_TEST_DRIVER

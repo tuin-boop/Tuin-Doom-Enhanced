@@ -355,9 +355,11 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	consistancy[consoleplayer][maketic%BACKUPTICS];
 
 
-    p_runaux=(!r_spraytool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
-        |(!r_spraytool&&!menuactive&&!paused&&(gamekeydown['r']||controllergesture)?2:0)
+    int flashlightTool=R_RunReplayLight&&R_RunReplayLight()&&!netgame&&!demoplayback&&!demorecording;
+    p_runaux=(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
+        |(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(gamekeydown['r']||controllergesture)?2:0)
         |(!menuactive&&!paused&&(gamekeydown[key_use]||joybuttons[joybuse])?4:0);
+    if(flashlightTool)p_runaux|=RUN_AUX_FLASHLIGHT_TOOL;
     if(R_WeaponAux&&!RunReplay_Playing())R_WeaponAux(p_runaux&1,p_runaux&2,p_runaux&4);
     strafe = gamekeydown[key_strafe] || ((!R_WeaponAux||mousebstrafe!=1)&&mousebuttons[mousebstrafe])
 	|| joybuttons[joybstrafe];
@@ -428,7 +430,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	forward -= forwardmove[speed] * controllermovey / 127;
     if (controllerturnx)
 	cmd->angleturn -= angleturn[tspeed] * controllerturnx * 5 / (127 * 4);
-    if (!r_spraytool && controlleractive && controlleraimassist && joybuttons[0] &&
+    if (!r_spraytool&&!flashlightTool && controlleractive && controlleraimassist && joybuttons[0] &&
         gamestate == GS_LEVEL && !menuactive && !paused &&
         players[consoleplayer].mo)
         cmd->angleturn += ControllerAimCorrection(players[consoleplayer].mo);
@@ -440,13 +442,13 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	side -= sidemove[speed];
 
     // Cheat alternate fire uses an otherwise unused command bit (single player only).
-    if(!r_spraytool&&!menuactive&&!paused&&!netgame&&!demoplayback&&!demorecording&&mousebuttons[1]
+    if(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&!netgame&&!demoplayback&&!demorecording&&mousebuttons[1]
        &&players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))
         cmd->buttons|=BT_ATTACK|BT_ROMERO_ALT;
     // buttons
     cmd->chatchar = HU_dequeueChatChar();
 
-    if (!r_spraytool && (gamekeydown[key_fire] || mousebuttons[mousebfire]
+    if (!r_spraytool&&!flashlightTool && (gamekeydown[key_fire] || mousebuttons[mousebfire]
 	|| joybuttons[joybfire]))
 	cmd->buttons |= BT_ATTACK;
 
@@ -461,6 +463,10 @@ void G_BuildTiccmd (ticcmd_t* cmd)
     for (i=0 ; i<NUMWEAPONS-1 ; i++)
 	if (gamekeydown['1'+i])
 	{
+            if(flashlightTool&&R_FlashlightPutAway&&!RunReplay_Playing()) {
+                R_FlashlightPutAway();flashlightTool=0;
+                p_runaux&=~RUN_AUX_FLASHLIGHT_TOOL;
+            }
 	    cmd->buttons |= BT_CHANGE;
 	    cmd->buttons |= i<<BT_WEAPONSHIFT;
 	    break;

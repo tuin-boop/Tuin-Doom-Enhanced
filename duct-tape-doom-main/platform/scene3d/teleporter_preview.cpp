@@ -12,7 +12,7 @@ std::vector<Entrance> entrances;
 int cachedLevel=-1,lastTic=-1;
 uint64_t lastUpdate=0;
 float destination[4]={};
-// Includes all three animated rim bands, not only the picture ellipse.
+// Bounds include the outer pixel rim, not only the destination picture.
 constexpr float rimExtent=(1.f+3*.045f)*1.025f;
 bool bounds(const Entrance &entry,float &centre,float &height){
     float bottom=units(sectors[entry.sector].floorheight)+2;
@@ -107,24 +107,56 @@ void teleporterPreviewPrepare(const Uniforms &eye){
     float rx=eye.eye[1]-chosen->y,ry=chosen->x-eye.eye[0],length=std::hypot(rx,ry);
     if(length<.1f)return;rx/=length;ry/=length;
     float fade=std::clamp((320-std::sqrt(best))/64.f,0.f,1.f);
-    float time=gameSeconds();
-    auto point=[&](float a,float scale,float u,float v,float alpha){
-        return vertex(chosen->x+rx*std::cos(a)*half*scale,chosen->y+ry*std::cos(a)*half*scale,
-            centre+std::sin(a)*height*.5f*scale,u,v,alpha);
-    };
+    // Keep the destination picture unchanged; only the surrounding energy
+    // uses square pixels instead of smooth, alpha-feathered bands.
     for(int i=0;i<64;++i){
         float a=2*doomPi*i/64,b=2*doomPi*(i+1)/64;
-        float pulseA=1+.025f*std::sin(a*7-time*3),pulseB=1+.025f*std::sin(b*7-time*3);
-        auto av=point(a,1,.5f+std::cos(a)*.5f,.5f-std::sin(a)*.5f,fade);
-        auto bv=point(b,1,.5f+std::cos(b)*.5f,.5f-std::sin(b)*.5f,fade);
-        p.surface.insert(p.surface.end(),{vertex(chosen->x,chosen->y,centre,.5f,.5f,fade),bv,av});
-        for(int band=0;band<3;++band){
-            float inner=1+band*.045f,outer=inner+.045f;
-            auto a0=point(a,inner*pulseA,0,0,fade*(1-band*.3f));auto b0=point(b,inner*pulseB,0,0,a0.light);
-            auto a1=point(a,outer*pulseA,0,0,0);auto b1=point(b,outer*pulseB,0,0,0);
-            for(auto *v:{&a0,&b0,&a1,&b1}){v->red=.25f+.15f*std::sin(a*3+time);v->green=.5f;v->blue=1;}
-            p.rim.insert(p.rim.end(),{a0,b0,b1,a0,b1,a1});
+        auto picturePoint=[&](float angle){return vertex(chosen->x+rx*std::cos(angle)*half,
+            chosen->y+ry*std::cos(angle)*half,centre+std::sin(angle)*height*.5f,
+            .5f+std::cos(angle)*.5f,.5f-std::sin(angle)*.5f,fade);};
+        p.surface.insert(p.surface.end(),{vertex(chosen->x,chosen->y,centre,.5f,.5f,fade),picturePoint(b),picturePoint(a)});
+    }
+    constexpr float pixel=2.f;
+    float time=std::floor(gameSeconds()*10)*.1f,vertical=height*.5f;
+    int columns=int(std::ceil(half*rimExtent/pixel)),rows=int(std::ceil(vertical*rimExtent/pixel));
+    auto point=[&](float x,float z,float alpha){
+        return vertex(chosen->x+rx*x,chosen->y+ry*x,centre+z,.5f+x/(2*half),.5f-z/height,alpha);
+    };
+    for(int y=-rows;y<rows;++y)for(int x=-columns;x<columns;++x){
+        float cx=(x+.5f)*pixel,cz=(y+.5f)*pixel;
+        // Keep every corner inside the existing height/ceiling envelope.
+        if(std::hypot((std::abs(cx)+pixel*.5f)/half,(std::abs(cz)+pixel*.5f)/vertical)>rimExtent)continue;
+        float radius=std::hypot(cx/half,cz/vertical);
+        if(radius<=1.f)continue;
+        float flicker=std::sin(x*1.7f+y*2.3f-time*6);
+        float alpha=fade*(radius<1.055f?.95f:radius<1.105f?.6f:.3f);
+        Vertex a=point(x*pixel,y*pixel,alpha),b=point((x+1)*pixel,y*pixel,alpha),
+            c=point((x+1)*pixel,(y+1)*pixel,alpha),d=point(x*pixel,(y+1)*pixel,alpha);
+        for(auto *v:{&a,&b,&c,&d}){
+            v->red=flicker>.5f?.55f:.1f;v->green=flicker>.5f?1.f:.72f;v->blue=flicker>.5f?.22f:.03f;
         }
+        p.rim.insert(p.rim.end(),{a,c,b,a,d,c});
+    }
+    // A small fixed population of drifting pixel motes. Derive their paths
+    // from simulation time so rewinding also reverses the effect, without
+    // consuming gameplay randomness or creating persistent particle actors.
+    float motion=gameSeconds();
+    float low=units(sectors[chosen->sector].floorheight)+2;
+    float high=std::min(units(sectors[chosen->sector].floorheight)+80,units(sectors[chosen->sector].ceilingheight)-2);
+    for(int i=0;i<28;++i){
+        float phase=i*2.39996323f;
+        float angle=phase+motion*(i%2?.24f:-.19f);
+        float drift=std::sin(motion*.8f+phase);
+        float x=std::cos(angle)*(half+5+(i%5)*1.5f)+drift;
+        float size=.45f+(i%3)*.2f;
+        float z=std::sin(angle)*vertical*1.07f+.6f*std::sin(motion*1.6f+phase);
+        z=std::clamp(z,low-centre+size,high-centre-size);
+        float shimmer=.5f+.5f*std::sin(motion*2+phase);
+        float alpha=fade*(.35f+.5f*shimmer);
+        Vertex a=point(x-size,z-size,alpha),b=point(x+size,z-size,alpha),
+            c=point(x+size,z+size,alpha),d=point(x-size,z+size,alpha);
+        for(auto *v:{&a,&b,&c,&d}){v->red=.25f+.4f*shimmer;v->green=1;v->blue=.06f+.12f*shimmer;}
+        p.rim.insert(p.rim.end(),{a,c,b,a,d,c});
     }
     float yaw=float(double(exit->angle)*(2.0*doomPi/4294967296.0));
     float at[4]={units(exit->x),units(exit->y),units(exit->subsector->sector->floorheight)+units(players[displayplayer].viewheight),yaw};
