@@ -1,3 +1,4 @@
+#include "g_game.h"
 // Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
 //
@@ -95,7 +96,7 @@ static const char rcsid[] = "$Id: am_map.c,v 1.4 1997/02/03 21:24:33 b1 Exp $";
 #define AM_PANLEFTKEY	KEY_LEFTARROW
 #define AM_ZOOMINKEY	'='
 #define AM_ZOOMOUTKEY	'-'
-#define AM_STARTKEY	KEY_TAB
+#define AM_STARTKEY	key_map
 #define AM_ENDKEY	KEY_TAB
 #define AM_GOBIGKEY	'0'
 #define AM_FOLLOWKEY	'f'
@@ -626,7 +627,7 @@ AM_Responder
 
     if (!automapactive)
     {
-	if (ev->type == ev_keydown && ev->data1 == AM_STARTKEY)
+	if (ev->type == ev_keydown && key_map && ev->data1 == AM_STARTKEY)
 	{
 	    AM_Start ();
 	    viewactive = false;
@@ -638,6 +639,7 @@ AM_Responder
     {
 
 	rc = true;
+        if(key_map&&ev->data1==key_map){bigstate=0;viewactive=true;AM_Stop();return true;}
 	switch(ev->data1)
 	{
 	  case AM_PANRIGHTKEY: // pan right
@@ -663,11 +665,6 @@ AM_Responder
 	  case AM_ZOOMINKEY: // zoom in
 	    mtof_zoommul = M_ZOOMIN;
 	    ftom_zoommul = M_ZOOMOUT;
-	    break;
-	  case AM_ENDKEY:
-	    bigstate = 0;
-	    viewactive = true;
-	    AM_Stop ();
 	    break;
 	  case AM_GOBIGKEY:
 	    bigstate = !bigstate;

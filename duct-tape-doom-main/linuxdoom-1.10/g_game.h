@@ -73,6 +73,9 @@ void G_WorldDone (void);
 void G_Ticker (void);
 boolean G_Responder (event_t*	ev);
 
+extern int key_flashlight,key_bullettime,key_rewind,key_gesture;
+extern int key_use_alt,key_wheel,key_pda,key_map,key_pause,key_nextweapon,key_prevweapon,key_hud,key_weapon[8];
+int G_WeaponKey(int key);
 void G_ScreenShot (void);
 void G_SetControllerActive (boolean active);
 void G_SetControllerAxes (int moveX, int moveY, int turnX);

@@ -1,6 +1,6 @@
 # Doom Retro HUD styles
 
-Choose **F4 > Display > View > HUD style**, use the **Doom Retro HUDs** chapter in the F1 startup guide, or press **- / +** during gameplay to switch between the two. The selection is saved.
+Choose **F4 > Display > View > HUD style**, use the **Doom Retro HUDs** chapter in the F1 startup guide, or press **H** during gameplay to switch between the two. The selection is saved. Rebind **Change HUD** in **Main menu > Controls**. Switching slides and fades the old HUD away, then brings the new one into place; the weapon/view offset moves smoothly too. Repeating the key during a transition reverses it smoothly.
 
 - **Doom Retro minimal:** transparent corner HUD with a small live Doomguy face, health percentage, armour icon/percentage when armour is present, selected ammo icon/count and collected keys.
 - **Doom Retro widescreen:** the original Doom Retro wide status-bar artwork, with Doom's live face, health/armour percentages, ready ammo, weapon slots, keys and current/maximum ammo reserves. It reserves space below the world view, so aiming stays centred above the bar. Deathmatch shows frags instead of weapon slots.

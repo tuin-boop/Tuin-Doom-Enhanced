@@ -10,9 +10,11 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [Controls, HUD transitions and holidays update](docs/changes/RELEASE-2026-12-21-CONTROLS-HUD-HOLIDAYS.md) adds a dedicated main-menu Controls screen, single-press flashlight on **F**, time slow on **X** (off by default), and **H** for animated switching between the two HUDs. It also adds ten calendar greetings, Christmas snow, New Year fireworks and a clear Highscore-mode restriction notice.
+
 The [QuakeVR marks and netmode update](docs/changes/RELEASE-2026-12-20-QUAKE-MARKS-NETMODE.md) adds texture-preserving scorch marks and bullet chips with cracks, dust halos and debris flecks. Hits on monsters can leave nearby ground craters, and the optional new rocket explosion replaces the old sprite/voxel blast. Type **netmode** in the console for local respawning at the map start while keeping world progress.
 
-The [secret slabs and HUD switching update](docs/changes/RELEASE-2026-12-20-SECRET-SLABS-HUDS.md) adds heavy wall-textured secret slabs, secret discovery audio from a local Quake install (with a Doom fallback), and **- / +** switching between the two Retro HUDs. It fixes wall-crater colour and doubled seams. Secret slabs and cosmetic impacts now default on; real destruction and split sliding doors default off.
+The [secret slabs and HUD switching update](docs/changes/RELEASE-2026-12-20-SECRET-SLABS-HUDS.md) adds heavy wall-textured secret slabs, secret discovery audio from a local Quake install (with a Doom fallback), and switching between the two Retro HUDs. It fixes wall-crater colour and doubled seams. Secret slabs and cosmetic impacts now default on; real destruction and split sliding doors default off.
 
 The [crater wrapping and lighting update](docs/changes/RELEASE-2026-12-20-WRAPPED-CRATERS.md) extends blast craters across floor sectors, step faces and wall-to-ground edges. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. Crater textures now receive baked room lighting as well as dynamic and flashlight light; final darkening is 80% on floors and 50% on walls.
 
@@ -20,9 +22,9 @@ The [carved impacts update](docs/changes/RELEASE-2026-12-20-CARVED-IMPACTS.md) a
 
 The [December 20 release](docs/changes/RELEASE-2026-12-20-FLASHLIGHT-SMOKE.md) adds a [handheld flashlight](HANDHELD-FLASHLIGHT.md), optional [QuakeVR rocket effects](QUAKEVR-ROCKET-IMPACTS.md), and softer, longer-lasting indoor smoke.
 
-**Hold F** to equip or put away the flashlight; **tap F** still toggles bullet time. The weapon lowers while the light is out. A weapon number key puts the light away and selects that weapon. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.
+**Press F** to equip or put away the flashlight; **X** toggles bullet time when enabled. The weapon lowers while the light is out. A weapon number key puts the light away and selects that weapon. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.
 
-Enable **QuakeVR rocket explosions** in **F4 > Environment > Blasts and rubble** for textured fireballs, sparks, glowing debris and smoke. The original impact animation, including a loaded voxel replacement, stays visible. **Indoor smoke buildup** defaults on: rockets and barrels fill rooms, while repeated small-arms fire builds a lighter haze that lingers for 25-30 seconds. Smoke fades softly against walls and ceilings. Footsteps now default off.
+Enable **QuakeVR rocket explosions** in **F4 > Environment > Blasts and rubble** for textured fireballs, sparks, glowing debris and smoke. The new effect replaces the original explosion sprite or voxel; flying rockets keep their normal appearance. **Indoor smoke buildup** defaults on: rockets and barrels fill rooms, while repeated small-arms fire builds a lighter haze that lingers for 25-30 seconds. Smoke fades softly against walls and ceilings. Footsteps now default off.
 
 Teleporter preview rims are now green and pixelated, with drifting green particles; the destination picture stays unchanged. All new options are included in the F1 guide.
 
@@ -57,13 +59,20 @@ appear on each chapter; **All options** exposes the complete F4 settings catalog
 including choices, sliders and full descriptions. Changes save immediately. Uncheck
 **Show this guide on startup** if you prefer. Press **F1** to open or close it anytime,
 even with startup disabled, or use **F4 > Game > Startup guide**.
-Bullet time also has a switch under **F4 > Gameplay > Time controls**; disabling
-it keeps hold-F flashlight control available.
+Open **Main menu > Controls** to rebind movement, firing, use, running, flashlight,
+time slow, rewind, weapon gestures, **Q weapon wheel**, **P PDA**, leaning, automap,
+pause and every weapon slot. Next/previous weapon can also be assigned.
+Enter captures a key, Escape cancels, and
+Backspace clears it. Choosing an assigned key swaps the two bindings. Changes save
+immediately. **Tab** switches to the shortcut reference for function keys, mouse,
+automap and photo controls. Controller bindings remain in **F4 > Controls**.
 
-During single-player gameplay, **tap F** to toggle bullet time (30% speed by default;
+Bullet time defaults to off; enable it under **F4 > Gameplay > Time controls**.
+Flashlight control works independently.
+
+During single-player gameplay, **press X** to toggle bullet time (30% speed by default;
 adjust 10–100% under **F4 > Gameplay > Bullet time speed (%)**);
-**hold F for 0.3 seconds** to toggle the flashlight once. A hold does not also
-toggle bullet time. Aiming stays responsive, and the world and weapon animations
+**press F once** to toggle the flashlight. Aiming stays responsive, and the world and weapon animations
 slow together. New and loaded levels start at normal speed. Bullet time is
 unavailable during multiplayer, demos and scored Arcade runs. The controller's
 assigned flashlight button still toggles the flashlight directly.
@@ -186,7 +195,7 @@ Open the console with **~** and type **netmode** (or `netmode on`) to enable loc
 
 ### HUD and event messages
 
-- Doom Retro minimal and widescreen HUDs; press - or + during play to switch and save the selection.
+- Doom Retro minimal and widescreen HUDs; press H during play to switch and save the selection (Change HUD in Controls).
 - Widescreen edge anchoring for health/armor and ammo/keys; proportions are preserved.
 - Top-right **Kills / Secrets / Items** counters, with completed nonempty categories highlighted.
 - Corrected duplicate HUD statistics appearing through a rendering pass.
@@ -244,3 +253,5 @@ See [LICENSE](LICENSE), [licenses/NOTICE.txt](licenses/NOTICE.txt), and [license
 Experimental local trial: F4 > Destruction > Destruction and doors > **Split sliding doors (experimental)**. Off by default. [Details and limits](SIDEWAYS-DOORS.md).
 
 Optional [ammo-scaled boss encounters and Doom-font boss bars](BOSS-HEALTH.md) are available in F4 > Gameplay > Combat and arenas.
+
+The main menu celebrates New Year, Valentine's Day, April Fools, Easter Sunday/Monday, King's Day, Liberation Day, Halloween, Sinterklaas, Christmas (December 25 and 26), and New Year's Eve. Christmas brings falling pixel snow; New Year brings pixel fireworks. Greetings follow the local calendar, including Easter and the King's Day Sunday exception. Overlapping holidays alternate, and game birthdays remain available.

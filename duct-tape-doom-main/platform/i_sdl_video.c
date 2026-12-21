@@ -6,7 +6,6 @@ extern int r_photoactive;
 #include "doomstat.h"
 #include "p_tiny.h"
 #include "p_tick.h"
-#include "time_controls.h"
 #include "r_state.h"
 #include "p_rewind.h"
 #include "d_main.h"
@@ -34,16 +33,10 @@ extern int I_GraffitiEquipped(void);
 extern void I_GraffitiFire(int,int),I_GraffitiRelease(void),I_GraffitiPutAway(void);
 static boolean videoUsePadConsumed;
 static boolean accel;
-static time_key_t timeKey;
-static unsigned timeKeyLevel;
 static boolean guideKeyHeld;
 static int timeKeyAllowed(int focused) {
-    return focused&&gamestate==GS_LEVEL&&!menuactive&&!paused&&!r_photoactive&&
+    return focused&&gamestate==GS_LEVEL&&!menuactive&&!automapactive&&!paused&&!r_photoactive&&
         !I_PdaOpen()&&!I_Render3DSettingsOpen()&&!I_Render3DWheelOpen();
-}
-static void timeKeyAction(int action) {
-    if(action==TIME_KEY_TAP) P_BulletTimeToggle();
-    else if(action==TIME_KEY_HOLD) I_Render3DToggleFlashlight();
 }
 #endif
 
@@ -134,7 +127,7 @@ static void controllerKey(SDL_Scancode scan,boolean down)
     if(accel&&scan==SDL_SCANCODE_Q) {I_Render3DWheelKey(down);return;}
     if(accel&&scan==SDL_SCANCODE_F) {if(down)I_Render3DToggleFlashlight();return;}
 #endif
-    int key=translate(scan);
+    int key=scan==SDL_SCANCODE_TAB?key_map:translate(scan);
     if(key)post(down?ev_keydown:ev_keyup,key,0,0);
 }
 
@@ -419,6 +412,9 @@ static int translate(SDL_Scancode key)
     }
 }
 
+int I_KeyboardScanKey(int scan){return translate((SDL_Scancode)scan);}
+int I_KeyboardKeyScan(int key){if(!key)return 0;for(int s=1;s<SDL_SCANCODE_COUNT;++s)if(translate((SDL_Scancode)s)==key)return s;return 0;}
+
 static void post(evtype_t type, int a, int b, int c)
 {
     event_t event = { type, a, b, c };
@@ -524,9 +520,6 @@ void I_StartTic(void)
     if (!window)
         return;
     boolean focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-#ifdef DOOM_RENDER3D
-    if(timeKeyLevel!=r_levelserial) { TimeKeyCancel(&timeKey);timeKeyLevel=r_levelserial; }
-#endif
     if(M_CheckParm("-rendercheck"))focused=false; /* Hidden checks must not capture live input. */
 #ifdef DOOM_TEST_DRIVER
     focused = false; /* Automated input must not capture the user's mouse. */
@@ -592,10 +585,13 @@ void I_StartTic(void)
             else if(!event.key.repeat){guideKeySample(1);dx=0;}
             continue;
         }
-        if(accel&&!I_Render3DSettingsOpen()&&(I_PdaOpen()||(event.type==SDL_EVENT_KEY_DOWN&&event.key.scancode==SDL_SCANCODE_P&&!event.key.repeat))){
+        if(accel&&!I_Render3DSettingsOpen()&&(I_PdaOpen()||(!r_photoactive&&event.type==SDL_EVENT_KEY_DOWN&&key_pda&&translate(event.key.scancode)==key_pda&&!menuactive&&!automapactive&&!event.key.repeat))){
             int was=I_PdaOpen();
             if(!was)I_PdaToggle();
-            else if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat)I_PdaKey(event.key.scancode);
+            else if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){
+                if(key_pda&&translate(event.key.scancode)==key_pda)I_PdaKey(SDL_SCANCODE_ESCAPE);
+                else if(event.key.scancode!=SDL_SCANCODE_P)I_PdaKey(event.key.scancode);
+            }
             else if(event.type==SDL_EVENT_MOUSE_MOTION)I_PdaMouse(event.motion.x,event.motion.y,0);
             else if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN&&event.button.button==SDL_BUTTON_LEFT)I_PdaMouse(event.button.x,event.button.y,1);
             else if(event.type==SDL_EVENT_MOUSE_BUTTON_UP&&event.button.button==SDL_BUTTON_LEFT)I_PdaMouse(event.button.x,event.button.y,2);
@@ -624,6 +620,10 @@ void I_StartTic(void)
 #endif
             controllerLastInput=0;G_SetControllerActive(false);
             SDL_Scancode scan = event.key.scancode;
+            int actionFocused=focused;
+#ifdef DOOM_TEST_DRIVER
+            if(guideTestKeyboardEvent(&event))actionFocused=1;
+#endif
             if (scan < 0 || scan >= SDL_SCANCODE_COUNT)
                 continue;
             if(event.type==SDL_EVENT_KEY_DOWN&&scan==SDL_SCANCODE_F4){f4Pressed=true;lastF4Input=SDL_GetTicksNS();}
@@ -655,16 +655,20 @@ void I_StartTic(void)
                 scan == SDL_SCANCODE_Q && (event.key.mod & SDL_KMOD_GUI))
                 I_Quit();
 #ifdef DOOM_RENDER3D
-            if(accel&&scan==SDL_SCANCODE_Q){
+            if(accel&&key_wheel&&translate(scan)==key_wheel&&!menuactive&&!automapactive){
                 I_Render3DWheelKey(event.type==SDL_EVENT_KEY_DOWN);
-                for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]==KEY_RCTRL||keys[i]=='r'){
+                for(int i=0;i<SDL_SCANCODE_COUNT;++i)if(keys[i]==key_fire||keys[i]==key_gesture){
                     post(ev_keyup,keys[i],0,0);keys[i]=0;
                 }
                 buttons=0;post(ev_mouse,0,0,0);dx=0;continue;
             }
-            if(accel&&p_rewind&&scan==SDL_SCANCODE_Z&&gamestate==GS_LEVEL&&!menuactive) {
-                P_RewindKey(event.type==SDL_EVENT_KEY_DOWN&&timeKeyAllowed(focused));
+            if(accel&&p_rewind&&key_rewind&&translate(scan)==key_rewind&&gamestate==GS_LEVEL&&!menuactive&&!automapactive) {
+                P_RewindKey(event.type==SDL_EVENT_KEY_DOWN&&timeKeyAllowed(actionFocused));
                 if(event.type==SDL_EVENT_KEY_DOWN)post(ev_cheatkey,translate(scan),0,0);
+                continue;
+            }
+            if(accel&&translate(scan)&&((key_nextweapon&&translate(scan)==key_nextweapon)||(key_prevweapon&&translate(scan)==key_prevweapon))&&!menuactive&&!automapactive){
+                if(event.type==SDL_EVENT_KEY_DOWN&&timeKeyAllowed(actionFocused))I_Render3DWheelCycle(translate(scan)==key_nextweapon?1:-1);
                 continue;
             }
             if(accel&&I_Render3DWheelOpen()&&event.type==SDL_EVENT_KEY_DOWN&&
@@ -692,11 +696,13 @@ void I_StartTic(void)
                 continue;
             }
 #ifdef DOOM_RENDER3D
-            if (accel && I_Render3DIsAccelerated() && scan == SDL_SCANCODE_F)
+            if (accel && I_Render3DIsAccelerated() && (translate(scan) && (translate(scan) == key_flashlight || translate(scan) == key_bullettime)))
             {
                 /* Also passed on, so cheats such as "idfly" can be typed. */
-                timeKeyAction(TimeKeyEvent(&timeKey,event.type==SDL_EVENT_KEY_DOWN,
-                    SDL_GetTicks(),timeKeyAllowed(focused)));
+                if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat&&timeKeyAllowed(actionFocused)){
+                    if(translate(scan)==key_flashlight)I_Render3DToggleFlashlight();
+                    else P_BulletTimeToggle();
+                }
             }
             else if (accel && (scan == SDL_SCANCODE_F4 || scan == SDL_SCANCODE_F7))
             {
@@ -720,10 +726,10 @@ void I_StartTic(void)
             int key = translate(scan);
 #ifdef DOOM_RENDER3D
             if(accel&&I_GraffitiEquipped()&&key==key_fire){I_GraffitiFire(2,event.type==SDL_EVENT_KEY_DOWN);continue;}
-            if(accel&&I_GraffitiEquipped()&&event.type==SDL_EVENT_KEY_DOWN&&key>='1'&&key<='7')I_GraffitiPutAway();
+            if(accel&&I_GraffitiEquipped()&&event.type==SDL_EVENT_KEY_DOWN&&G_WeaponKey(key)>=0)I_GraffitiPutAway();
 #endif
 #ifdef DOOM_RENDER3D
-            if(accel&&(key==key_use||key=='e')&&gamestate==GS_LEVEL&&!menuactive&&!paused){
+            if(accel&&(key==key_use||(key_use_alt&&key==key_use_alt))&&gamestate==GS_LEVEL&&!menuactive&&!paused){
                 int wasFullscreen=I_VideoFullscreen();
                 int changed=event.type==SDL_EVENT_KEY_DOWN&&I_VideoUseTap(SDL_GetTicks());
                 if(wasFullscreen||changed){if(keys[scan])post(ev_keyup,keys[scan],0,0);keys[scan]=0;continue;}
@@ -824,7 +830,6 @@ void I_StartTic(void)
     }
 #ifdef DOOM_RENDER3D
     if(accel) {
-        timeKeyAction(TimeKeyPoll(&timeKey,SDL_GetTicks(),timeKeyAllowed(focused)));
         if(!timeKeyAllowed(focused))P_RewindKey(0);
         if(gamestate!=GS_LEVEL) P_BulletTimeReset();
     }

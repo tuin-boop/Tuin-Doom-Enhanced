@@ -250,6 +250,7 @@ enum
 {
     newgame = 0,
     options,
+    controls,
     loadgame,
     savegame,
     readthis,
@@ -257,10 +258,13 @@ enum
     main_end
 } main_e;
 
+static int controls_open;
+static void Controls_Open(int choice);
 menuitem_t MainMenu[]=
 {
     {1,"M_NGAME",M_NewGame,'n'},
     {1,"M_OPTION",M_Options,'o'},
+    {1,"",Controls_Open,'c'},
     {1,"M_LOADG",M_LoadGame,'l'},
     {1,"M_SAVEG",M_SaveGame,'s'},
     // Another hickup with Special edition.
@@ -1237,6 +1241,7 @@ void M_ChangeDetail(int choice)
 
 
 
+extern int r_modernhud;
 int (*M_CycleHUD)(void);
 void M_SizeDisplay(int choice)
 {
@@ -1436,6 +1441,7 @@ M_WriteText
  #include "m_arcade_impl.h"
 #include "m_director_impl.h"
 #include "m_lan_impl.h"
+#include "m_controls_impl.h"
 
 //
 // M_Responder
@@ -1451,6 +1457,7 @@ boolean M_Responder (event_t* ev)
     static  int     mousex = 0;
     static  int     lastx = 0;
 	
+    if(controls_input(ev))return true;
     if(lan_input(ev))return true;
     if(director_input(ev))return true;
     if(arcade_screen){if(ev->type==ev_keydown)arcade_key(ev->data1);return true;}
@@ -1612,19 +1619,23 @@ boolean M_Responder (event_t* ev)
     }
 		
     
+    // One remappable key alternates between the two accelerated HUDs.
+    if(!menuactive&&!automapactive&&!chat_on&&ch&&ch==key_hud&&M_CycleHUD&&M_CycleHUD()){
+        S_StartSound(NULL,sfx_stnmov);return true;
+    }
     // F-Keys
     if (!menuactive)
 	switch(ch)
 	{
 	  case KEY_MINUS:         // Screen size down
-	    if (automapactive || chat_on)
+	    if (automapactive || chat_on || r_modernhud)
 		return false;
 	    M_SizeDisplay(0);
 	    S_StartSound(NULL,sfx_stnmov);
 	    return true;
 				
 	  case KEY_EQUALS:        // Screen size up
-	    if (automapactive || chat_on)
+	    if (automapactive || chat_on || r_modernhud)
 		return false;
 	    M_SizeDisplay(1);
 	    S_StartSound(NULL,sfx_stnmov);
@@ -2040,6 +2051,7 @@ void M_Drawer (void)
     if (!menuactive)
 	return;
 
+    if(controls_open){controls_draw();return;}
     if (currentMenu->routine)
 	currentMenu->routine();         // call Draw routine
     
@@ -2053,6 +2065,7 @@ void M_Drawer (void)
     for (i=0;i<max;i++)
     {
         if(currentMenu==&MainDef&&i==readthis)arcade_main_label(x,y);
+        if(currentMenu==&MainDef&&i==controls)controls_main_label(x,y);
 	if (currentMenu->menuitems[i].name[0])
 	    V_DrawPatchDirect (x,y,0,
 			       W_CacheLumpName(currentMenu->menuitems[i].name ,PU_CACHE));
@@ -2072,6 +2085,7 @@ void M_Drawer (void)
 //
 void M_ClearMenus (void)
 {
+    controls_open=0;
     menuactive = 0;
     // if (!netgame && usergame && paused)
     //       sendpause = true;

@@ -14,6 +14,8 @@ extern "C" {
 }
 extern "C" int Menu_BrandOpen(void);
 extern "C" int (*M_CycleHUD)(void);
+extern "C" int (*M_ControlsExtraKey)(int,int);
+extern "C" int I_KeyboardScanKey(int),I_KeyboardKeyScan(int);
 extern "C" void M_StartControlPanel(void);
 /* The scene's public state, its lifecycle and the per-frame entry points
    (prepareFrame), plus the backend-independent I_Render3D calls. */
@@ -62,6 +64,7 @@ int I_Render3DPeekOrigin(mobj_t*,fixed_t*,fixed_t*,fixed_t*);
 #include "../audio/sound_options.h"
 #include "../../linuxdoom-1.10/p_local.h"
 #include "../../linuxdoom-1.10/p_tick.h"
+#include "../../linuxdoom-1.10/g_game.h"
 }
 #include "../settings_panel.h"
 #include "../rewind_state.h"
@@ -215,6 +218,11 @@ void applySettings() {
     static int bloodStyleApplied=-1;
     if(bloodStyleApplied!=settings.bloodStyle){bloodShutdown();bloodStyleApplied=settings.bloodStyle;}
     p_rewind=settings.rewind;
+    M_ControlsExtraKey=+[](int side,int value)->int{
+        int &scan=side?settings.peekRight:settings.peekLeft;
+        if(value>=0){scan=I_KeyboardKeyScan(value);I_Render3DPeekReset();settingsChanged();}
+        return I_KeyboardScanKey(scan);
+    };
     p_bullettime=settings.bulletTime;
     p_bullettime_speed=settings.bulletTimeSpeed;
     if(!RunReplay_Playing())p_timedberserk=settings.timedBerserk;
@@ -554,7 +562,7 @@ FrameView prepareFrame(int w,int h) {
     float worldW=uiWidth*scaledviewwidth/320,worldH=uiHeight*viewheight/200.0f;
     if(settings.widescreen&&scaledviewwidth==320)
     { worldX=0;worldY=0;worldW=w;worldH=h-uiHeight*(1-viewheight/200.0f); }
-    const int statusHeight=retroWideHudVisible?32:0;
+    const float statusHeight=retroHudStatusHeight();
     worldH=std::max(1.f,worldH-uiHeight*statusHeight/200.f);
     float referenceAspect=(4.0f/3)*(scaledviewwidth/320.0f)/((viewheight-statusHeight)/200.0f);
     camera.projection[1]=referenceAspect/tan(settings.fov*doomPi/360);
@@ -926,7 +934,7 @@ void updateTitle(int width,int height,const char *renderer) {
         char title[256];snprintf(title,sizeof(title),"%s · %s · %dx%d%s%s%s · F4: graphics · F7: screenshot · Esc: menu",
             Game_Title(),settings.accelerated?renderer:"Classic",width,height,rate,
             P_BulletTimeActive()&&!RunReplay_Playing()?" · BULLET TIME":"",
-            Game_HasEffect(GAME_EFFECT_FLASHLIGHT)?" · F: bullet time / hold: flashlight":" · F: bullet time");
+            Game_HasEffect(GAME_EFFECT_FLASHLIGHT)?" · X: bullet time / F: flashlight":" · X: bullet time");
         SDL_SetWindowTitle(gameWindow,title);
     }
 }
@@ -1053,6 +1061,47 @@ extern "C" int I_Render3DPeekOrigin(mobj_t *actor,fixed_t *x,fixed_t *y,fixed_t 
 }
 
 #ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestTimeKeys(void){
+    int saved=p_bullettime;bool light=flashlightOn;
+    p_bullettime=1;P_BulletTimeReset();flashlightOn=false;
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);
+    if(!flashlightOn||P_BulletTimeActive())I_Error((char*)"F must immediately toggle only flashlight");
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,1);
+    if(!flashlightOn)I_Error((char*)"Repeated F toggled flashlight");
+    I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
+    I_TestGuideKeyInput(SDL_SCANCODE_X,1,0);
+    if(!P_BulletTimeActive()||!flashlightOn)I_Error((char*)"X must toggle only bullet time");
+    I_TestGuideKeyInput(SDL_SCANCODE_X,1,1);
+    if(!P_BulletTimeActive())I_Error((char*)"Repeated X toggled bullet time");
+    I_TestGuideKeyInput(SDL_SCANCODE_X,0,0);
+    I_TestGuideKeyInput(SDL_SCANCODE_X,1,0);I_TestGuideKeyInput(SDL_SCANCODE_X,0,0);
+    if(P_BulletTimeActive())I_Error((char*)"X did not toggle bullet time off");
+    p_bullettime=0;I_TestGuideKeyInput(SDL_SCANCODE_X,1,0);I_TestGuideKeyInput(SDL_SCANCODE_X,0,0);
+    if(P_BulletTimeActive())I_Error((char*)"Disabled bullet time activated");
+    int oldWheel=key_wheel,oldPda=key_pda;
+    I_TestGuideKeyInput(SDL_SCANCODE_Q,1,0);
+    if(!I_Render3DWheelOpen())I_Error((char*)"Default Q wheel did not open");
+    I_TestGuideKeyInput(SDL_SCANCODE_Q,0,0);
+    if(I_Render3DWheelOpen())I_Error((char*)"Wheel did not close on release");
+    key_wheel='b';I_TestGuideKeyInput(SDL_SCANCODE_Q,1,0);I_TestGuideKeyInput(SDL_SCANCODE_Q,0,0);
+    if(I_Render3DWheelOpen())I_Error((char*)"Old wheel binding still active");
+    I_TestGuideKeyInput(SDL_SCANCODE_B,1,0);
+    if(!I_Render3DWheelOpen())I_Error((char*)"Remapped wheel binding ignored");
+    I_TestGuideKeyInput(SDL_SCANCODE_B,0,0);key_wheel=oldWheel;
+    key_pda='n';I_TestGuideKeyInput(SDL_SCANCODE_N,1,0);I_TestGuideKeyInput(SDL_SCANCODE_N,0,0);
+    if(!I_PdaOpen())I_Error((char*)"Remapped PDA did not open");
+    I_TestGuideKeyInput(SDL_SCANCODE_N,1,0);I_TestGuideKeyInput(SDL_SCANCODE_N,0,0);
+    if(I_PdaOpen())I_Error((char*)"Remapped PDA did not close");
+    I_TestGuideKeyInput(SDL_SCANCODE_P,1,0);I_TestGuideKeyInput(SDL_SCANCODE_P,0,0);
+    if(I_PdaOpen())I_Error((char*)"Old PDA binding still active");
+    key_pda=oldPda;
+    boolean oldMap=automapactive;automapactive=true;bool oldLight=flashlightOn;
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
+    if(flashlightOn!=oldLight)I_Error((char*)"Automap F follow key toggled flashlight");
+    if(I_Render3DPeekKey(SDL_SCANCODE_C,1))I_Error((char*)"Lean stole automap C clear key");
+    automapactive=oldMap;
+    P_BulletTimeReset();p_bullettime=saved;flashlightOn=light;
+}
 extern "C" void I_TestCornerPeek(void){
     Settings saved=settings;settings.cornerPeek=settings.accelerated=1;
     settings.peekLeft=SDL_SCANCODE_Z;settings.peekRight=SDL_SCANCODE_C;
@@ -1121,17 +1170,17 @@ extern "C" void I_TestCornerPeek(void){
     while(fscanf(file,"%127s %lf",key,&value)==2)readOption(restored,key,value);
     fclose(file);
     if(restored.peekLeft!=config.peekLeft||restored.peekRight!=config.peekRight||restored.cornerPeek!=config.cornerPeek)I_Error((char*)"Peek bindings did not persist");
-    settings.cornerPeek=1;settings.peekLeft=SDL_SCANCODE_X;settings.peekRight=SDL_SCANCODE_C;I_Render3DPeekReset();
+    settings.cornerPeek=1;settings.peekLeft=SDL_SCANCODE_V;settings.peekRight=SDL_SCANCODE_C;I_Render3DPeekReset();
     int wasRewind=p_rewind;p_rewind=1;
-    I_TestGuideKeyInput(SDL_SCANCODE_X,1,0);
+    I_TestGuideKeyInput(SDL_SCANCODE_V,1,0);
     if(peekDirection!=-1||P_RewindActive())I_Error((char*)"SDL left lean conflicts with rewind");
-    I_TestGuideKeyInput(SDL_SCANCODE_X,0,0);
+    I_TestGuideKeyInput(SDL_SCANCODE_V,0,0);
     if(peekDirection)I_Error((char*)"SDL left lean did not release");
     I_TestGuideKeyInput(SDL_SCANCODE_C,1,0);
     if(peekDirection!=1)I_Error((char*)"SDL right lean failed");
     I_TestGuideKeyInput(SDL_SCANCODE_C,0,0);p_rewind=wasRewind;
     Settings legacy{};readOption(legacy,"peek_left",SDL_SCANCODE_Z);readOption(legacy,"peek_right",SDL_SCANCODE_X);finishReading(legacy);
-    if(legacy.peekLeft!=SDL_SCANCODE_V||legacy.peekRight!=SDL_SCANCODE_X||validPeekBinding(SDL_SCANCODE_Z))I_Error((char*)"Old Z lean binding migration failed");
+    if(legacy.peekLeft!=SDL_SCANCODE_V||legacy.peekRight!=SDL_SCANCODE_C||validPeekBinding(SDL_SCANCODE_Z)||validPeekBinding(SDL_SCANCODE_X))I_Error((char*)"Old Z lean binding migration failed");
     settings=saved;I_Render3DPeekReset();
 }
 #endif
@@ -1172,6 +1221,7 @@ void I_Render3DWheelStick(float x,float y) {
 int I_Render3DModernHUD(void) {return settings.accelerated;}
 int I_Render3DCycleHUD(void) {
     if(!settings.accelerated)return 0;
+    beginRetroHudChange(settings.hudStyle,settings.hudStyle==3?4:3);
     settings.hudStyle=settings.hudStyle==3?4:3;
     settingsChanged();return 1;
 }

@@ -500,6 +500,10 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-netmode-respawn PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/netmode-data"
                 ENVIRONMENT "DOOM_TEST_NETMODE_RESPAWN=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS netmode respawn:")
+            add_test(NAME gpu-key-bindings COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics smoke-graphics.cfg -nosound -window)
+            set_tests_properties(gpu-key-bindings PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_BINDINGS=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS controls menu:")
             add_test(NAME gpu-corner-peek-keyboard COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-corner-peek-keyboard PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

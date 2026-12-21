@@ -29,7 +29,7 @@ static const GuidePage guidePages[]={
         "Player, monsters, pickups, projectiles, doors, destruction and visual effects go back together.",
         "History is memory-limited. Loading, changing levels or F4 options clears it. Local single-player only."}},
     {"BULLET TIME AND FLASHLIGHT",{
-        "Tap F to toggle bullet time. Hold F for 0.3 seconds to toggle the flashlight without also slowing time.",
+        "Main menu > Controls includes Q weapon wheel, PDA, leaning, weapons and movement; Tab shows shortcuts. Press F once to toggle the flashlight. X toggles bullet time when enabled in F4; bullet time is disabled by default.",
         "F4 > Gameplay > Time controls sets speed from 10 to 100 percent; the default is 30. Aiming stays responsive.",
         "The held flashlight lowers your weapon and blocks firing and tricks until put away. Tune its weighted sway in F4 > Lighting."}},
     {"WEAPONS AND BUNDLED MODS",{
@@ -106,7 +106,7 @@ static const GuidePage guidePages[]={
         "Breachable doors and through-wall damage can bypass map progression. Read each option before enabling it."}},
     {"COMBAT AND MONSTER MOTION",{
         "F4 controls monster flinches, death falls, body motion, wounds and blood. FluidMonsters smooths ground walking.",
-        "Hold X to lean left or C to lean right; remap them in Controls. Z is reserved for rewind. Peeking works around nearby cover in single-player.",
+        "Hold V to lean left or C to lean right; remap them in Controls. X is reserved for bullet time and Z for rewind. Peeking works around nearby cover in single-player.",
         "Optional arena and monster-AI settings change combat. Cheats live in F5; scored Arcade restricts some assists."}},
     {"LIGHTING AND GLASS",{
         "F4 > Lighting controls sunlight, coloured lamps, glowing surfaces, doorway spill, shadows and flashlight effects.",
@@ -123,7 +123,7 @@ static const GuidePage guidePages[]={
     {"JOHN ROMERO AND BIRTHDAYS",{
         "Romero notes show a portrait and typewriter summaries of sourced remarks on supported original Doom maps.",
         "The first note waits 12 seconds of active play. Later notes wait longer. Seen stories stay remembered through rewind.",
-        "Toggle notes below; reset history in F4 > Game. Birthday messages use system dates for Doom, Doom II, Duke 3D and ROTT."}},
+        "Toggle notes below; reset history in F4 > Game. Birthday messages use system dates for Doom, Doom II, Duke 3D and ROTT. Ten holiday greetings follow your local date, including Christmas with falling pixel snow on December 25 and 26."}},
     {"HUD, PHOTOS AND VOXELS",{
         "Choose classic or modern HUD layouts, scale, mugshot style and counters in F4. F8 photo mode has its own help.",
         "F7 saves screenshots. Photo mode offers camera movement, zoom, focus and colour looks; F9 is Camera Director.",
@@ -131,7 +131,7 @@ static const GuidePage guidePages[]={
     {"MULTIPLAYER AND ARCADE",{
         "The launcher and F4 Multiplayer offer LAN hosting and browsing, co-op or deathmatch, player colours and join-in-play.",
         "Players need matching builds and game files. Rewind, Tiny mode and several gameplay assists are single-player only.",
-        "Arcade and Hall of Fame track scored runs. Scored modes restrict cheats and assists to keep their rules consistent."}},
+        "Highscore / Hall of Fame runs disable most mod functions during play, including cheats, rewind, time slow and saving/loading, to keep scores consistent."}},
     {"PERFORMANCE AND FILES",{
         "F4 > Display > View > Show FPS and frame time shows performance. Resolution, MSAA and reflections affect GPU cost.",
         "Performance settings reduce lighting work. The native and Retro blood styles keep their own visual behaviour.",
@@ -155,7 +155,7 @@ static const GuidePage guidePages[]={
     ,{"DOOM RETRO HUDS",{
         "F4 > Display > HUD style includes Doom Retro minimal and Doom Retro widescreen. Choose your style below.",
         "Minimal keeps a small face, health, armour, ammo and key icons at the bottom corners without panels.",
-        "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Press - or + during play to switch between the two HUDs."}}
+        "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Press H during play to switch between the two HUDs. Rebind Change HUD in Main menu > Controls."}}
     ,{"CARVED IMPACT DENTS",{
         "F4 > Destruction: Carved impact dents (cosmetic). On by default. Enabling Breakable surfaces switches cosmetic dents off.",
         "Bullets leave small pits; rockets and barrels leave larger craters. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. They distort the surface's own texture with a recessed centre and raised rim.",

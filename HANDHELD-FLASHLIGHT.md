@@ -1,11 +1,11 @@
 # Handheld flashlight
 
-**Hold F** to toggle the held flashlight. **Tap F** still toggles bullet time.
+**Press F once** to toggle the held flashlight. **X** toggles time slow when enabled; time slow defaults to off. Rebind these actions in **Main menu > Controls**.
 Normal mouse-look aims the model and light together, with a loose weighted
 follow, walking bob and slight idle movement. The flashlight sits low on the
 right with its handle tucked below the view. The weapon lowers while the
 flashlight is on; firing, reloads and gestures are blocked, including delayed
-shots already winding up. Hold F again to put the flashlight away and raise
+shots already winding up. Press F again to put the flashlight away and raise
 the weapon. A weapon number key also puts the flashlight away and selects
 that weapon through the normal controls. Movement and door use remain available.
 

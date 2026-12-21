@@ -248,6 +248,11 @@ byte*		savebuffer;
 //
 // controls (have defaults)
 //
+int key_flashlight='f',key_bullettime='x',key_rewind='z',key_gesture='r';
+int key_wheel='q',key_pda='p',key_map=KEY_TAB,key_pause=KEY_PAUSE,key_use_alt='e';
+int key_nextweapon,key_prevweapon,key_hud='h';
+int key_weapon[8]={'1','2','3','4','5','6','7','8'};
+int G_WeaponKey(int key){for(int i=0;i<8;++i)if(key&&key==key_weapon[i])return i;return -1;}
 int             key_right;
 int		key_left;
 
@@ -358,8 +363,8 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 
     int flashlightTool=R_RunReplayLight&&R_RunReplayLight()&&!netgame&&!demoplayback&&!demorecording;
     p_runaux=(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
-        |(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(gamekeydown['r']||controllergesture)?2:0)
-        |(!menuactive&&!paused&&(gamekeydown[key_use]||joybuttons[joybuse])?4:0);
+        |(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(gamekeydown[key_gesture]||controllergesture)?2:0)
+        |(!menuactive&&!paused&&(gamekeydown[key_use]||(P_UseUZMovement()&&key_use_alt&&gamekeydown[key_use_alt])||joybuttons[joybuse])?4:0);
     if(flashlightTool)p_runaux|=RUN_AUX_FLASHLIGHT_TOOL;
     if(R_WeaponAux&&!RunReplay_Playing())R_WeaponAux(p_runaux&1,p_runaux&2,p_runaux&4);
     strafe = gamekeydown[key_strafe] || ((!R_WeaponAux||mousebstrafe!=1)&&mousebuttons[mousebstrafe])
@@ -453,7 +458,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	|| joybuttons[joybfire]))
 	cmd->buttons |= BT_ATTACK;
 
-    if (gamekeydown[P_UseUZMovement()?'e':key_use] || joybuttons[joybuse] )
+    if ((gamekeydown[key_use]||(P_UseUZMovement()&&key_use_alt&&gamekeydown[key_use_alt])) || joybuttons[joybuse] )
     {
 	cmd->buttons |= BT_USE;
 	// clear double clicks if hit use button
@@ -462,7 +467,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 
     // chainsaw overrides
     for (i=0 ; i<NUMWEAPONS-1 ; i++)
-	if (gamekeydown['1'+i])
+	if (key_weapon[i]&&gamekeydown[key_weapon[i]])
 	{
             if(flashlightTool&&R_FlashlightPutAway&&!RunReplay_Playing()) {
                 R_FlashlightPutAway();flashlightTool=0;
@@ -691,7 +696,7 @@ boolean G_Responder (event_t* ev)
     switch (ev->type)
     {
       case ev_keydown:
-	if (ev->data1 == KEY_PAUSE)
+	if (key_pause && ev->data1 == key_pause)
 	{
 	    sendpause = true;
 	    return true;

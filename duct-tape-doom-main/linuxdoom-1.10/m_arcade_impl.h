@@ -190,7 +190,7 @@ static void arcade_font(int x,int y,const char *text,int scale){
             for(int yy=0;yy<6;++yy)for(int xx=0;xx<w;++xx){
                 int value=baby_pixels[baby_offsets[c-32]+yy*w+xx];if(!value)continue;int color=0;
                 if(pass){if(!arcade_ink)color=value==2?4:82;
-                    else color=arcade_shades[arcade_ink==1?(index+arcade_clock/8)%7:arcade_ink==2?7:arcade_ink==4?1:4][value==2?0:3];}
+                    else color=arcade_shades[arcade_ink>=8?arcade_ink-8:arcade_ink==1?(index+arcade_clock/8)%7:arcade_ink==2?7:arcade_ink==4?1:4][value==2?0:3];}
                 arcade_rank_tint=0;
                 if(pass&&arcade_ink>=1&&arcade_ink<=3)arcade_rank_tint=((unsigned)arcade_ink<<24)|value;
                 arcade_box(cursor+xx*scale+(pass?0:1),y+yy*scale+(pass?0:1),scale,scale,color);
@@ -237,6 +237,46 @@ static void menu_brand(void){
     }
     arcade_rank_tint=0;
 }
+/* Start-screen decorations use only deterministic UI time, never gameplay RNG. */
+static int holiday_white(void){
+    static int white=-1;if(white>=0)return white;
+    const byte *pal=W_CacheLumpName("PLAYPAL",PU_CACHE);int best=200000;
+    for(int i=0;i<256;++i){int d=0;for(int c=0;c<3;++c){int v=pal[i*3+c]-245;d+=v*v;}if(d<best){best=d;white=i;}}
+    return white;
+}
+static void holiday_snow(void){
+    unsigned t=(unsigned)arcade_clock;int white=holiday_white();
+    for(unsigned i=0;i<72;++i){
+        unsigned phase=(t/3+i*11)%80;
+        int drift=(int)(phase<40?phase:80-phase)/5-4;
+        int x=((int)((i*97+19)%320)+drift+320)%320;
+        int y=(int)((i*43+t*(1+i%3)/4)%200),size=i%5?1:2;
+        arcade_box(x,y,size,size,white);
+    }
+}
+static void holiday_fireworks(void){
+    static const int dx[]={2,1,0,-1,-2,-1,0,1},dy[]={0,1,2,1,0,-1,-2,-1};
+    unsigned t=(unsigned)arcade_clock;
+    for(int b=0;b<3;++b){int age=(int)((t+b*31)%90);if(age>55)continue;
+        int radius=age/2,cx=58+b*99,cy=28+b*29;
+        for(int p=0;p<8;++p)arcade_box(cx+dx[p]*radius/2,cy+dy[p]*radius/2+age*age/160,1,1,arcade_colors[(b+p/2)%7]);
+    }
+}
+static void holiday_icon(int holiday){
+    static const byte icons[10][7]={
+        {8,42,28,127,28,42,8},{54,127,127,62,28,8,0},
+        {62,65,85,65,93,65,62},{34,34,62,85,127,62,28},
+        {65,85,85,127,127,62,62},{127,127,127,127,127,127,127},
+        {8,28,62,107,127,85,62},{20,62,8,127,93,93,127},
+        {8,28,28,62,62,127,8},{8,42,28,127,28,42,8}
+    };
+    for(int y=0;y<7;++y)for(int x=0;x<7;++x)if(icons[holiday][y]&(1<<(6-x))){
+        int color=arcade_colors[menu_holidays[holiday].color];
+        if(holiday==HOL_LIBERATION)color=y<2?arcade_colors[0]:y<5?holiday_white():arcade_colors[4];
+        if(holiday==HOL_CHRISTMAS&&y==0)color=arcade_colors[2];
+        arcade_box(24+x*2,134+y*2,2,2,color);
+    }
+}
 /* Calendar shout-outs use the computer's local date, independent of IWAD.
    -birthdaydate YYYY-MM-DD is a preview override; it never changes the clock. */
 static void menu_birthday(void){
@@ -253,25 +293,38 @@ static void menu_birthday(void){
         int y,m,d;char extra;
         if(sscanf(myargv[preview+1],"%d-%d-%d%c",&y,&m,&d,&extra)==3){year=y;month=m;day=d;}
     }
-    int birthday=MenuBirthday_Find(year,month,day);if(birthday<0)return;
-    const menu_birthday_t *game=&menu_birthdays[birthday];
-    int saved_ink=arcade_ink;char age[16];snprintf(age,sizeof(age),"%d",year-game->year);
+    int holiday=MenuHoliday_Find(year,month,day,(unsigned)arcade_clock/(8*TICRATE));
+    int birthday=MenuBirthday_Find(year,month,day);if(birthday<0&&holiday<0)return;
+    const menu_birthday_t *game=birthday>=0?&menu_birthdays[birthday]:NULL;
+    int saved_ink=arcade_ink;char age[16];
+    if(game)snprintf(age,sizeof(age),"%d",year-game->year);
     arcade_init_colors();
+    if(holiday==HOL_CHRISTMAS)holiday_snow();
+    if(holiday==HOL_NEWYEAR||holiday==HOL_NEWYEARSEVE)holiday_fireworks();
     arcade_box(3,66,57,107,0);
-    arcade_box(3,66,57,1,arcade_colors[(arcade_clock/7)%7]);
-    arcade_box(3,172,57,1,arcade_colors[(arcade_clock/7+3)%7]);
+    arcade_box(3,66,57,1,arcade_colors[holiday>=0?menu_holidays[holiday].color:(arcade_clock/7)%7]);
+    arcade_box(3,172,57,1,arcade_colors[holiday>=0?menu_holidays[holiday].color:(arcade_clock/7+3)%7]);
     arcade_box(3,66,1,107,arcade_shades[1][6]);arcade_box(59,66,1,107,arcade_shades[1][6]);
+    if(holiday>=0){
+        static const int y[]={80,91,116,126,150,161};
+        arcade_ink=8+menu_holidays[holiday].color;
+        for(int i=0;i<6;++i){const char *line=menu_holidays[holiday].lines[i];arcade_font(31-arcade_width(line)/2,y[i],line,1);}
+        holiday_icon(holiday);
+    }else{
     arcade_ink=4;
     arcade_font(31-arcade_width("HAPPY")/2,75,"HAPPY",1);
     arcade_font(31-arcade_width("BIRTHDAY!")/2,85,"BIRTHDAY!",1);
     arcade_ink=1;
-    arcade_font(31-arcade_width(game->name)/2,101,game->name,1);
-    if(*game->second)arcade_font(31-arcade_width(game->second)/2,109,game->second,1);
-    arcade_ink=4;arcade_font(31-arcade_width(age),122,age,2);
-    arcade_font(31-arcade_width("YEARS OLD!")/2,139,"YEARS OLD!",1);
+    int edition=*game->edition!=0;
+    arcade_font(31-arcade_width(game->name)/2,edition?97:101,game->name,1);
+    if(*game->second)arcade_font(31-arcade_width(game->second)/2,edition?105:109,game->second,1);
+    if(edition)arcade_font(31-arcade_width(game->edition)/2,114,game->edition,1);
+    arcade_ink=4;arcade_font(31-arcade_width(age),edition?124:122,age,2);
+    arcade_font(31-arcade_width("YEARS OLD!")/2,edition?142:139,"YEARS OLD!",1);
     arcade_ink=1;
     arcade_font(31-arcade_width(game->cheer)/2,153,game->cheer,1);
     arcade_font(31-arcade_width(game->cheer_second)/2,162,game->cheer_second,1);
+    }
     /* Cosmetic confetti has its own deterministic motion, never gameplay RNG. */
     for(int i=0;i<10;++i){
         int x=7+(i*19+arcade_clock/5)%48,y=69+(i*23+arcade_clock/2)%99;
@@ -341,7 +394,7 @@ static void arcade_draw(void){
     }else if(arcade_screen==3){
         snprintf(text,sizeof(text),"%s LEADERBOARD",arcade_maps[arcade_selected].name);arcade_ink=4;arcade_center(45,text);arcade_ink=0;
         arcade_font(22,58,"#",2);arcade_font(44,58,"PLAYER",2);arcade_font(135,58,"SCORE",2);arcade_font(211,58,"TIME",2);arcade_font(258,58,"END",2);
-        for(int row=0;row<6;++row){int rank=arcade_scroll+row,r=arcade_place(arcade_selected,rank),y=73+row*13;if(r<0)break;
+        for(int row=0;row<3;++row){int rank=arcade_scroll+row,r=arcade_place(arcade_selected,rank),y=73+row*13;if(r<0)break;
             arcade_record_t *record=&arcade_records[r];arcade_box(17,y-1,286,12,row%2?110:108);
             arcade_ink=rank<3?rank+1:0;snprintf(text,sizeof(text),"%02d",rank+1);arcade_font(22,y,text,2);arcade_font(44,y,record->name,2);
             arcade_ink=0;snprintf(text,sizeof(text),"%d",record->score);arcade_font(135,y,text,2);
@@ -349,9 +402,14 @@ static void arcade_draw(void){
             arcade_font(258,y,record->won?(record->ticks<0?"CLEAR":arcade_medal(arcade_time_bonus(record->ticks))):"DIED",2);
         }
         if(arcade_best(arcade_selected)<0)arcade_center(99,"BE THE FIRST TO SET A SCORE");
-        arcade_center(153,"5/10/15 MIN: +3000/1500/500");
+        arcade_ink=4;
+        arcade_center(114,"MOST MOD FUNCTIONS");
+        arcade_center(127,"UNAVAILABLE DURING PLAY");
+        arcade_center(140,"NO CHEATS / REWIND / TIME SLOW");
+        arcade_ink=0;arcade_center(153,"5/10/15 MIN: +3000/1500/500");
         /* Completion-only bonuses are shown on the results screen. */
-        arcade_ink=4;arcade_center(167,"ENTER: START RUN");arcade_ink=0;arcade_center(180,"UP/DOWN: SCORES  ESC: LEVELS");
+        arcade_ink=4;arcade_center(166,"ENTER: START RUN");arcade_ink=0;
+        arcade_center(180,"UP/DOWN: SCORES  ESC: LEVELS");
     }else{
         arcade_ink=4;arcade_center(46,arcade_won?"LEVEL CLEARED":"GAME OVER");arcade_ink=0;
         snprintf(text,sizeof(text),"SCORE  %08d",arcade_score);arcade_center(64,text);
@@ -396,7 +454,7 @@ static int arcade_key(int ch){
     if(arcade_screen==3){
         if(ch==KEY_ESCAPE){arcade_screen=1;return 1;}
         if(ch==KEY_UPARROW&&arcade_scroll>0)--arcade_scroll;
-        if(ch==KEY_DOWNARROW&&arcade_place(arcade_selected,arcade_scroll+6)>=0)++arcade_scroll;
+        if(ch==KEY_DOWNARROW&&arcade_place(arcade_selected,arcade_scroll+3)>=0)++arcade_scroll;
         if(ch==KEY_ENTER&&!netgame){
             arcade_score=arcade_display=arcade_damage=arcade_hits=arcade_shots=arcade_kills=arcade_items=arcade_secrets=0;
             arcade_ranked=1;arcade_active=arcade_pending=1;arcade_screen=0;arcade_pulse=0;

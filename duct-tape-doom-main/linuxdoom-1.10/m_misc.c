@@ -171,6 +171,8 @@ M_ReadFile
 int		usemouse;
 int		usejoystick;
 
+extern int key_flashlight,key_bullettime,key_rewind,key_gesture;
+extern int key_use_alt,key_wheel,key_pda,key_map,key_pause,key_nextweapon,key_prevweapon,key_hud,key_weapon[8];
 extern int	key_right;
 extern int	key_left;
 extern int	key_up;
@@ -245,6 +247,26 @@ default_t	defaults[] =
     
 
 #ifdef NORMALUNIX
+    {"key_use_alt",&key_use_alt, 'e'},
+    {"key_hud",&key_hud, 'h'},
+    {"key_wheel",&key_wheel, 'q'},
+    {"key_pda",&key_pda, 'p'},
+    {"key_map",&key_map, KEY_TAB},
+    {"key_pause",&key_pause, KEY_PAUSE},
+    {"key_nextweapon",&key_nextweapon, 0},
+    {"key_prevweapon",&key_prevweapon, 0},
+    {"key_weapon1",&key_weapon[0], '1'},
+    {"key_weapon2",&key_weapon[1], '2'},
+    {"key_weapon3",&key_weapon[2], '3'},
+    {"key_weapon4",&key_weapon[3], '4'},
+    {"key_weapon5",&key_weapon[4], '5'},
+    {"key_weapon6",&key_weapon[5], '6'},
+    {"key_weapon7",&key_weapon[6], '7'},
+    {"key_weapon8",&key_weapon[7], '8'},
+    {"key_flashlight",&key_flashlight, 'f'},
+    {"key_bullettime",&key_bullettime, 'x'},
+    {"key_rewind",&key_rewind, 'z'},
+    {"key_gesture",&key_gesture, 'r'},
     {"key_right",&key_right, KEY_RIGHTARROW},
     {"key_left",&key_left, KEY_LEFTARROW},
     {"key_up",&key_up, KEY_UPARROW},

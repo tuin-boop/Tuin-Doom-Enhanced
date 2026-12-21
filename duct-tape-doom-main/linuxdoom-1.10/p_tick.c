@@ -42,7 +42,7 @@ rcsid[] = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 #include "p_run_replay.h"
 #include <string.h>
 
-int p_bullettime=1;
+int p_bullettime=0;
 float p_bullettime_speed=30;
 static int bulletTime;
 static time_cadence_t timeCadence;

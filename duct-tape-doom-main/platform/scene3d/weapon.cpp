@@ -406,7 +406,7 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
             position=weaponMotion[baseSprite].sample(renderFraction);
         }
         if(modded){position.x=0;if(position.y>=32&&position.y<49)position.y=32;}
-        float x=position.x-image.left,y=viewwindowy+(viewheight-(retroWideHudVisible?32:0))/2.0f-100+position.y-image.top;
+        float x=position.x-image.left,y=viewwindowy+(viewheight-retroHudStatusHeight())/2.0f-100+position.y-image.top;
         std::vector<Vertex> weapon;
         bool flipped=modded?fluid[i].flipX:sf.flip[0];
         float u0=flipped?image.width:0,u1=flipped?0:image.width;
@@ -421,7 +421,7 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
             float w=image.width/source.scaleX,h=image.height/source.scaleY;
             transform.pivotX*=w;transform.pivotY*=h;
             transform.x+=position.x-image.left/source.scaleX;
-            transform.y+=viewwindowy+(viewheight-(retroWideHudVisible?32:0))/2.f-100+position.y-image.top/source.scaleY;
+            transform.y+=viewwindowy+(viewheight-retroHudStatusHeight())/2.f-100+position.y-image.top/source.scaleY;
             if(!fluid[i].addWeapon){transform.x-=position.x;transform.y-=position.y;}
             // PSPF_MIRROR changes the rectangle's position; PSPF_FLIP changes
             // artwork, pivot and rotation independently.

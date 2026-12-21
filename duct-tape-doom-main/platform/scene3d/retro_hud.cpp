@@ -6,7 +6,7 @@
 #include "../settings_panel.h"
 extern "C" {
 #include "m_menu.h"
-extern int screenblocks;
+extern int screenblocks,key_hud;
 }
 #endif
 #include "../../assets/doomretro-hud/embedded.h"
@@ -19,6 +19,29 @@ std::vector<unsigned> retroHudPixels;
 GpuTextureRef retroWideHudTexture;
 std::vector<Vertex> retroWideHudQuad;
 namespace {
+struct HudMotion {int style;float alpha,drop;};
+struct HudChange {
+    int from=3,to=3,player=0;unsigned level=0;
+    uint64_t start=0;float alpha=1;bool active=false;
+} hudChange;
+HudMotion hudMotion{3,1,0};
+HudMotion sampleHudChange(uint64_t now){
+    if(!hudChange.active)return {settings.hudStyle,1,0};
+    if(hudChange.level!=r_levelserial||hudChange.player!=displayplayer||now<hudChange.start){
+        hudChange.active=false;return {settings.hudStyle,1,0};
+    }
+    float elapsed=(now-hudChange.start)/1e9f;
+    float out=hudChange.from==hudChange.to?0:.12f*hudChange.alpha;
+    if(elapsed<out){
+        float t=elapsed/out,e=t*t*(3-2*t),alpha=hudChange.alpha*(1-e);
+        return {hudChange.from,alpha,36*(1-alpha)};
+    }
+    float t=std::clamp((elapsed-out)/.22f,0.f,1.f);
+    float e=1-(1-t)*(1-t)*(1-t);
+    float alpha=hudChange.from==hudChange.to?hudChange.alpha+(1-hudChange.alpha)*e:e;
+    if(t>=1)hudChange.active=false;
+    return {hudChange.to,alpha,36*(1-alpha)};
+}
 struct HudArt {
     std::vector<unsigned> &out;
     const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
@@ -73,10 +96,22 @@ std::vector<byte> widePixels(int width){
     }return pixels;
 }
 }
+void beginRetroHudChange(int from,int to){
+    uint64_t now=SDL_GetTicksNS();
+    HudMotion current=hudChange.active?sampleHudChange(now):HudMotion{from,1,0};
+    hudChange={current.style,to,displayplayer,r_levelserial,now,current.alpha,true};
+    if(current.style==to&&current.alpha>=1)hudChange.active=false;
+    hudMotion=current;
+}
+float retroHudStatusHeight(){
+    return retroWideHudVisible&&hudMotion.style==4?std::max(0.f,32-hudMotion.drop):0.f;
+}
 void drawRetroHud(){
+    hudMotion=sampleHudChange(SDL_GetTicksNS());
+    retroWideHudVisible=false;
     retroHudPixels.assign(640*400,0);retroHudVisible=true;
     HudArt art{retroHudPixels};auto &p=players[displayplayer];int ammo=weaponinfo[p.readyweapon].ammo;
-    if(settings.hudStyle==3){
+    if(hudMotion.style==3){
         // DOOM Retro's small HUD: live face/health on the left, armor beside
         // it, keys and the selected ammo icon/count on the right, no panels.
         art.centered(faceName(),26.5f,183,.5f,204);
@@ -90,7 +125,7 @@ void drawRetroHud(){
         float x=276;for(int key=NUMCARDS-1;key>=0;--key)if(p.cards[key]){auto name="STKEYS"+std::to_string(key);x-=art.width(name,.5f)+2.5f;art.patch(name,x,184.5f,.5f,204);}
         return;
     }
-    if(settings.hudStyle!=4)return;retroWideHudVisible=true;
+    if(hudMotion.style!=4)return;retroWideHudVisible=true;
     // Classic Doom widget positions, over DOOM Retro's wider original art.
     if(ammo>=0&&ammo<NUMAMMO)art.number(p.ammo[ammo],44,171);
     art.number(std::max(0,p.health),90,171);art.patch("STTPRCNT",90,171);
@@ -118,9 +153,9 @@ void buildRetroWideHud(float uiWidth,int screenWidth){
             previous=retroHudPixels;
         }
         const float edges[]={0,136,202,320};const float uiX=(screenWidth-uiWidth)/2;
-        auto v=[](float x,float y,float u,float t){return Vertex{x,y,0,u,t,1,MODE_SCREEN};};
+        auto v=[](float x,float y,float u,float t){return Vertex{x,y-hudMotion.drop/100,0,u,t,hudMotion.alpha,MODE_SCREEN};};
         for(int group=0;group<3;++group){
-            float shift=settings.hudStyle==4?0:group==0?-uiX:group==2?uiX:0;
+            float shift=hudMotion.style==4?0:group==0?-uiX:group==2?uiX:0;
             float left=2*(uiX+shift+edges[group]*uiWidth/320)/screenWidth-1;
             float right=2*(uiX+shift+edges[group+1]*uiWidth/320)/screenWidth-1;
             quad(retroHudQuad,v(left,1,edges[group]/320,0),v(right,1,edges[group+1]/320,0),v(right,-1,edges[group+1]/320,1),v(left,-1,edges[group]/320,1));
@@ -131,7 +166,7 @@ void buildRetroWideHud(float uiWidth,int screenWidth){
     static int oldWidth=0,oldGamma=-1;
     if(!retroWideHudTexture||oldWidth!=width||oldGamma!=usegamma){auto pixels=widePixels(width);
         retroWideHudTexture=gpuCreateTexture(GpuFormat::RGBA8,width,32,pixels.data(),width*4);oldWidth=width;oldGamma=usegamma;}
-    auto v=[](float x,float y,float u,float t){return Vertex{x,y,0,u,t,1,MODE_SCREEN};};
+    auto v=[](float x,float y,float u,float t){return Vertex{x,y-hudMotion.drop/100,0,u,t,hudMotion.alpha,MODE_SCREEN};};
     quad(retroWideHudQuad,v(-1,-.68f,0,0),v(1,-.68f,1,0),v(1,-1,1,1),v(-1,-1,0,1));
 }
 }
@@ -150,11 +185,27 @@ extern "C" int I_TestRetroHUD(){
  if(!catalogue)I_Error("HUD style option missing");
  auto wasMenu=menuactive,wasMap=automapactive;menuactive=automapactive=false;
  settings.accelerated=1;settings.hudStyle=3;int oldBlocks=screenblocks;
- for(int key:{KEY_EQUALS,KEY_MINUS,KEY_MINUS,KEY_EQUALS}){
+ for(int key:{key_hud,key_hud,key_hud,key_hud}){
   int before=settings.hudStyle;event_t event={ev_keydown,key,0,0};
   if(!M_Responder(&event)||settings.hudStyle==(before)||screenblocks!=oldBlocks)I_Error("HUD hotkey did not toggle without resizing view");
  }
  if(settings.hudStyle!=3)I_Error("HUD hotkey cycle lost selection");
+ for(int key:{KEY_MINUS,KEY_EQUALS}){event_t e={ev_keydown,key,0,0};M_Responder(&e);if(settings.hudStyle!=3||screenblocks!=oldBlocks)I_Error("Old HUD key still changes view");}
+ int oldKey=key_hud;key_hud='j';
+ event_t old={ev_keydown,oldKey,0,0};M_Responder(&old);if(settings.hudStyle!=3)I_Error("Old HUD binding still active");
+ for(int i=0;i<2;++i){int before=settings.hudStyle;event_t e={ev_keydown,'j',0,0};M_Responder(&e);if(settings.hudStyle==before)I_Error("Remapped HUD key ignored");}
+ key_hud=oldKey;
+ // Sample the transition with a synthetic clock: no timing-sensitive sleeps.
+ const uint64_t base=1000000000ULL;
+ for(int from:{3,4}){
+  int to=from==3?4:3;
+  hudChange={from,to,displayplayer,r_levelserial,base,1,true};
+  auto initial=sampleHudChange(base),out=sampleHudChange(base+60000000),in=sampleHudChange(base+230000000),done=sampleHudChange(base+400000000);
+  if(initial.style!=from||initial.alpha!=1||initial.drop!=0||out.style!=from||std::abs(out.alpha-.5f)>.001f||in.style!=to||in.alpha<=.5f||done.style!=to||done.alpha!=1||done.drop!=0||hudChange.active)I_Error("HUD slide/fade transition failed");
+ }
+ hudChange={3,3,displayplayer,r_levelserial,base,.4f,true};
+ if(std::abs(sampleHudChange(base).alpha-.4f)>.001f||sampleHudChange(base+110000000).alpha<=.4f)I_Error("HUD reversal did not preserve opacity");
+ hudChange.active=false;hudMotion={settings.hudStyle,1,0};
  menuactive=wasMenu;automapactive=wasMap;
 
  p.health=87;p.armorpoints=63;p.armortype=2;p.readyweapon=wp_pistol;p.ammo[am_clip]=123;
@@ -196,7 +247,11 @@ extern "C" int I_TestRetroHUD(){
    buildRetroWideHud(960,1920);if(retroWideHudQuad.size()!=6||retroHudQuad.size()!=18||!retroWideHudTexture)I_Error("Wide HUD layers missing");
   }
  }
+ hudMotion={4,.5f,18};retroHudVisible=retroWideHudVisible=true;
+ buildRetroWideHud(320,1280);
+ if(retroHudQuad.empty()||retroWideHudQuad.empty()||std::abs(retroHudQuad[0].y-.82f)>.001f||retroHudQuad[0].light!=.5f||retroWideHudQuad[0].light!=.5f||std::abs(retroHudStatusHeight()-14)>.001f)I_Error("HUD animation did not transform both layers together");
+ hudChange.active=false;hudMotion={saved.hudStyle,1,0};
  settings=saved;settingsChanged();players[displayplayer]=player;retroWideHudVisible=retroHudVisible=false;retroWideHudQuad.clear();retroHudQuad.clear();
- puts("PASS Retro HUDs: +/- keyboard cycle, old-HUD migration, two styles only, source-resolution face, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
+ puts("PASS Retro HUDs: single-key HUD toggle, slide/fade animation, smooth reversal, remapping, old +/- disabled, old-HUD migration, two styles only, source-resolution face, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
 }
 #endif

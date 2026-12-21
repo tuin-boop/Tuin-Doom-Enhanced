@@ -1217,6 +1217,8 @@ static void test_clean_run(void) {
     if(getenv("DOOM_TEST_RETRO_REPLAY")){extern void I_TestRetroBloodOption(int,int);I_TestRetroBloodOption(1,1);}
     if(getenv("DOOM_TEST_BERSERK_REPLAY")){extern void I_TestTimedBerserkOption(int);I_TestTimedBerserkOption(1);P_GivePower(&players[0],pw_strength);}
 #endif
+    /* This fixture deliberately records slow motion; the game defaults to off. */
+    p_bullettime=1;p_bullettime_speed=30;P_BulletTimeReset();
     R_BeforeTic=NULL;R_RewindReady=NULL;R_RewindState=NULL;R_RewindRestored=NULL;
     players[0].cheats|=CF_GODMODE;
     mobj_t *trail=P_SpawnMobj(players[0].mo->x+96*FRACUNIT,players[0].mo->y,players[0].mo->z+48*FRACUNIT,MT_TRACER);
@@ -3636,6 +3638,67 @@ void I_TestFrame(void)
         else if(astage==5&&gametic-atime>12){P_DamageMobj(players[consoleplayer].mo,NULL,NULL,10000);astage=6;atime=gametic;}
         else if(astage==6&&gametic-atime>12){if(!M_ArcadeTest(7))I_Error("Arcade death handling failed");if(!M_ArcadeTest(8))I_Error("Arcade normal-game reset failed");puts("PASS arcade map browser, UV pistol start, scoring, completion, name entry, persistence, death and reset");I_Quit();}
         return;
+    }
+    if(getenv("DOOM_TEST_BINDINGS")){
+        static int stage;
+        if(gamestate!=GS_LEVEL||gameaction!=ga_nothing)return;
+        extern void I_TestTimeKeys(void),M_StartControlPanel(void),M_ClearMenus(void);
+        extern boolean M_Responder(event_t*);
+        if(stage==0){
+            I_TestTimeKeys();
+            extern void D_ProcessEvents(void);D_ProcessEvents();
+            /* Exercise remapped core actions, not just displayed labels. */
+            extern boolean AM_Responder(event_t*);
+            int oldMap=key_map,oldPause=key_pause,oldWeapon=key_weapon[2];
+            event_t action={ev_keydown,'l',0,0};key_map='l';AM_Responder(&action);
+            if(!automapactive)I_Error("Remapped automap did not open");
+            AM_Responder(&action);if(automapactive)I_Error("Remapped automap did not close");key_map=oldMap;
+            ticcmd_t cmd;key_weapon[2]='j';action.data1='j';G_Responder(&action);G_BuildTiccmd(&cmd);
+            if(!(cmd.buttons&BT_CHANGE)||((cmd.buttons&BT_WEAPONMASK)>>BT_WEAPONSHIFT)!=2)I_Error("Remapped weapon slot ignored");
+            action.type=ev_keyup;G_Responder(&action);key_weapon[2]=oldWeapon;
+            key_pause='k';action.type=ev_keydown;action.data1='k';G_Responder(&action);G_BuildTiccmd(&cmd);
+            if(!(cmd.buttons&BT_SPECIAL)||!(cmd.buttons&BTS_PAUSE))I_Error("Remapped pause ignored");key_pause=oldPause;
+            int oldLight=key_flashlight,oldSlow=key_bullettime;
+            M_StartControlPanel();
+            event_t e={ev_keydown,'c',0,0};M_Responder(&e);
+            e.data1=KEY_ENTER;M_Responder(&e);
+            for(int i=0;i<10;++i){e.data1=KEY_DOWNARROW;M_Responder(&e);}
+            e.data1=KEY_ENTER;M_Responder(&e);e.data1='x';M_Responder(&e);
+            if(key_flashlight!='x'||key_bullettime!=oldLight)I_Error("Controls conflict swap failed");
+            e.data1=KEY_ENTER;M_Responder(&e);e.data1=KEY_ESCAPE;M_Responder(&e);
+            if(key_flashlight!='x')I_Error("Controls cancel changed binding");
+            e.data1=KEY_BACKSPACE;M_Responder(&e);
+            if(key_flashlight)I_Error("Controls unbind failed");
+            key_flashlight=oldLight;key_bullettime=oldSlow;
+            extern void M_SaveDefaults(void);M_SaveDefaults();
+            /* Q must reach the binding screen instead of the gameplay wheel. */
+            for(int i=0;i<4;++i){e.data1=KEY_DOWNARROW;M_Responder(&e);}
+            e.data1=KEY_ENTER;M_Responder(&e);e.data1='b';M_Responder(&e);
+            if(key_wheel!='b')I_Error("Weapon wheel missing from Controls");
+            extern char *defaultfile;
+            FILE *bindings=fopen(defaultfile,"r");char bindingName[80];int bindingValue,foundWheel=0;
+            if(!bindings)I_Error("Bindings were not saved");
+            char bindingLine[256];while(fgets(bindingLine,sizeof(bindingLine),bindings))
+                if(sscanf(bindingLine,"%79s %d",bindingName,&bindingValue)==2&&!strcmp(bindingName,"key_wheel")&&bindingValue=='b')foundWheel=1;
+            fclose(bindings);if(!foundWheel)I_Error("Wheel binding did not persist");
+            extern int (*M_ControlsExtraKey)(int,int);
+            int oldLean=M_ControlsExtraKey(0,-1);
+            for(int i=0;i<14;++i){e.data1=KEY_DOWNARROW;M_Responder(&e);}
+            e.data1=KEY_ENTER;M_Responder(&e);e.data1='b';M_Responder(&e);
+            if(M_ControlsExtraKey(0,-1)!='b'||key_wheel!=oldLean)I_Error("Lean/wheel binding conflict swap failed");
+            key_wheel='q';M_ControlsExtraKey(0,oldLean);M_SaveDefaults();
+            /* Help is navigable and cannot clear an unrelated binding. */
+            e.data1=KEY_TAB;M_Responder(&e);e.data1=KEY_BACKSPACE;M_Responder(&e);
+            if(key_wheel!='q')I_Error("Shortcut reference changed a binding");
+            e.data1=KEY_TAB;M_Responder(&e);
+            for(int i=0;i<14;++i){e.data1=KEY_DOWNARROW;M_Responder(&e);}
+            puts("PASS controls menu: wheel, PDA, lean, conflict swap, cancel, unbind, shortcut reference; SDL F/X and remapped wheel/PDA");
+            stage=1;return;
+        }
+        if(stage==1){++stage;I_Render3DScreenshotTo("controls-menu.png");return;}
+        if(stage==2){++stage;event_t help={ev_keydown,KEY_TAB,0,0};M_Responder(&help);return;}
+        if(stage==3){++stage;I_Render3DScreenshotTo("controls-shortcuts.png");return;}
+        M_ClearMenus();I_Quit();return;
     }
     if(getenv("DOOM_TEST_PEEK")){
         if(gamestate!=GS_LEVEL||gameaction!=ga_nothing)return;

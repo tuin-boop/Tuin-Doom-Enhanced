@@ -6,5 +6,7 @@ extern std::vector<Vertex> retroHudQuad;
 extern GpuTextureRef retroWideHudTexture;
 extern std::vector<Vertex> retroWideHudQuad;
 void drawRetroHud();
+void beginRetroHudChange(int from,int to);
+float retroHudStatusHeight();
 void buildRetroWideHud(float uiWidth,int screenWidth);
 }

@@ -97,7 +97,7 @@ struct Settings {
     int pda=1; // Optional first-hit monster identification panel.
     int keyPickupHands=1;
     int helmetFace=0;
-    int cornerPeek=1,peekLeft=27,peekRight=6; // SDL scancodes X / C; Z is rewind.
+    int cornerPeek=1,peekLeft=25,peekRight=6; // SDL scancodes V / C; X is bullet time, Z is rewind.
     int ps2Style=0; // Optional chunky texture / stepped-lighting preset.
     int detail=1; // Derived normal maps and palette gloss.
     int variedHighlights=1; // Gloss highlights tighten on smooth artwork and spread on busy artwork, per palette ramp.
@@ -185,7 +185,7 @@ struct Settings {
     int throughWalls=0;
     int breachDoors=0;
     int keyArena=0,arenaRadius=512,monsterRecovery=1,boostChaingun=0;
-    int rewind=1,bulletTime=1,startupGuide=1,romeroCommentary=1;
+    int rewind=1,bulletTime=0,startupGuide=1,romeroCommentary=1;
     int runReplaySmooth=1;
     float bulletTimeSpeed=30;
     int timedBerserk=0;

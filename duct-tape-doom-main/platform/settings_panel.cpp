@@ -11,12 +11,14 @@ extern "C" {
 #include "settings_panel.h"
 #include "game_profile.h"
 
+extern "C" int M_ControlKeyAssigned(int),I_KeyboardScanKey(int);
 namespace doom3d {
 bool validPeekBinding(int code) {
     if(code<=SDL_SCANCODE_UNKNOWN||code>=SDL_SCANCODE_COUNT)return false;
+    if(M_ControlKeyAssigned(I_KeyboardScanKey(code)))return false;
     switch(code){
-    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_Q:case SDL_SCANCODE_F:case SDL_SCANCODE_Z:
-    case SDL_SCANCODE_PAUSE:case SDL_SCANCODE_F1:case SDL_SCANCODE_F2:
+    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_GRAVE:
+    case SDL_SCANCODE_F1:case SDL_SCANCODE_F2:
     case SDL_SCANCODE_F3:case SDL_SCANCODE_F4:case SDL_SCANCODE_F5:
     case SDL_SCANCODE_F6:case SDL_SCANCODE_F7:case SDL_SCANCODE_F8:
     case SDL_SCANCODE_F9:case SDL_SCANCODE_F10:case SDL_SCANCODE_F11:
@@ -99,7 +101,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 slider("fov","Field of view",&s.fov,60,120,5,"Measured against the classic 4:3 view."),
                 check("widescreen","Widescreen",&s.widescreen,"Show more world at the sides rather than stretching it.")}},
             {"View",{
-                choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen"},{3,4},"Choose the minimal corner HUD or the full widescreen status bar. Press - or + during play to switch between them.",[](const Settings &d){return d.accelerated!=0;}),
+                choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen"},{3,4},"Choose the minimal corner HUD or the full widescreen status bar. Press H during play to switch between them; rebind Change HUD in Main menu > Controls.",[](const Settings &d){return d.accelerated!=0;}),
                 check("look","Mouse look",&s.look,"Mouse look tilts the camera; combat keeps DOOM's automatic aiming."),
                 check("invert_look","Invert mouse look",&s.invertLook,"Moving the mouse forward tilts the view down, like a flight stick.",
                     [](const Settings &d){return d.look!=0;}),
@@ -123,7 +125,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("palette","Doom palette colors",&s.palette,"Quantize the final lighting and fog to the current WAD palette.")}}}},
         {"Gameplay",{
             {"Time controls",{
-                check("bullet_time","Bullet time (tap F)",&s.bulletTime,"Tap F to toggle bullet time at your chosen speed. Switching this off leaves hold F available for the flashlight. Local single-player games only."),
+                check("bullet_time","Bullet time (X)",&s.bulletTime,"Press X to toggle bullet time at your chosen speed. Disabled by default. Press F to toggle the flashlight independently. Local single-player games only."),
                 slider("bullet_time_speed","Bullet time speed (%)",&s.bulletTimeSpeed,10,100,5,"World speed while bullet time is on: 10% is very slow, 100% is normal. Default 30%. Your aiming stays responsive; clean-run playback uses each recording's saved speed.",[](const Settings &d){return d.bulletTime!=0;}),
                 check("run_replay_smooth","Smooth clean-run replay camera",&s.runReplaySmooth,"Ease quick horizontal and vertical camera movements during clean-run replay playback. Your recorded inputs, shots and game simulation remain exact. Also available in Run Replays."),
                 check("startup_guide","Show guide on startup",&s.startupGuide,"Show the illustrated guide when the game starts. Reopen it from F4 > Game > Startup guide."),
@@ -364,7 +366,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     [](const Settings &d){return d.bakedLights!=0||d.sun!=0;}),
                 check("eye_adaptation","Eye adaptation",&s.eyeAdaptation,"Brief stepped over- or underexposure when you move between bright and dark areas.")}},
             {"Flashlight and shadows",{
-                slider("flashlight_sway","Handheld flashlight sway",&s.flashlightSway,0,200,25,"Weight and loose follow of the held flashlight. Hold F to equip it; tap F still toggles bullet time. 0% follows tightly; 100% has a loose, weighted follow. The model and beam share the same aim.",hasFlashlight),
+                slider("flashlight_sway","Handheld flashlight sway",&s.flashlightSway,0,200,25,"Weight and loose follow of the held flashlight. Press F to equip or put it away; X toggles bullet time. 0% follows tightly; 100% has a loose, weighted follow. The model and beam share the same aim.",hasFlashlight),
                 slider("flashlight_tint","Flashlight tint",&s.flashlightTintGain,0,2,0.5,"Subtle target-color tint: left is off, middle is the default, right is stronger.",hasFlashlight),
                 check("classic_flashlight","Classic flashlight",&s.classicFlashlight,
                     "A shorter, warmer beam that works like Doom's own light levels: it brightens what it hits in "
@@ -564,7 +566,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
     if(!combat.sections.empty())tabs.insert(tabs.begin()+3,std::move(combat));
     auto key=[&](const char *name,const char *title,int *value){
         Option option{};option.kind=OptionKind::Key;option.key=name;option.title=title;option.flag=value;
-          option.tip="Press Enter, then a key. Escape cancels; Delete clears. Defaults: X left, C right. Q, F, Z (rewind) and function keys are reserved. Hold to peek; release to return to center.";
+          option.tip="Press Enter, then a key. Escape cancels; Delete clears. Defaults: V left, C right. Keys already assigned to other actions are reserved here; use Main menu > Controls to swap them. Hold to peek; release to return to center.";
         option.enabled=[](const Settings &d){return d.accelerated&&d.cornerPeek;};return option;
     };
     tabs.push_back({"Controls",{
@@ -607,7 +609,7 @@ void readOption(Settings &s,const char *key,double value) {
     eachOption(s,[&](Option &option) {
         if(strcmp(option.key,key))return;
         if(option.kind==OptionKind::Check)*option.flag=value!=0;
-        else if(option.kind==OptionKind::Key){if(value==0||(value==std::floor(value)&&value>0&&value<SDL_SCANCODE_COUNT&&(value==SDL_SCANCODE_Z||validPeekBinding((int)value))))*option.flag=(int)value;}
+        else if(option.kind==OptionKind::Key){if(value==0||(value==std::floor(value)&&value>0&&value<SDL_SCANCODE_COUNT&&(value==SDL_SCANCODE_Z||value==SDL_SCANCODE_X||validPeekBinding((int)value))))*option.flag=(int)value;}
         else if(option.kind==OptionKind::Choice) {for(int v:option.values)if(v==value)*option.flag=v;}
         else *option.number=option.snap(value);
     });
@@ -615,9 +617,9 @@ void readOption(Settings &s,const char *key,double value) {
 void finishReading(Settings &s) {
     if(s.breakableWalls)s.impactDents=0;
     if(s.hudStyle!=3&&s.hudStyle!=4)s.hudStyle=3;
-    // Migrate old Z/C peeking without stealing the rewind key or the other lean.
-    if(s.peekLeft==SDL_SCANCODE_Z)s.peekLeft=s.peekRight==SDL_SCANCODE_X?SDL_SCANCODE_V:SDL_SCANCODE_X;
-    if(s.peekRight==SDL_SCANCODE_Z)s.peekRight=s.peekLeft==SDL_SCANCODE_C?SDL_SCANCODE_V:SDL_SCANCODE_C;
+    // Reserve Z for rewind and X for bullet time; migrate legacy lean bindings.
+    if(M_ControlKeyAssigned(I_KeyboardScanKey(s.peekLeft)))s.peekLeft=s.peekRight==SDL_SCANCODE_V?SDL_SCANCODE_C:SDL_SCANCODE_V;
+    if(M_ControlKeyAssigned(I_KeyboardScanKey(s.peekRight)))s.peekRight=s.peekLeft==SDL_SCANCODE_C?SDL_SCANCODE_V:SDL_SCANCODE_C;
     if(readOld[0]&&!readNew[0])s.deaths=!oldDeath[0]?0:oldDeath[2]?(oldDeath[3]?4:3):oldDeath[1]?2:1;
     if(readOld[1]&&!readNew[1])s.hitReactions=oldHit[0]||oldHit[1];
     if(readOld[2]&&!readNew[2])s.bloodLevel=!oldBlood[0]?0:oldBlood[1]||oldBlood[2]?2:1;
