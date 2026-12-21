@@ -10,6 +10,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
+The [HUD feedback and monster sight update](docs/changes/RELEASE-2026-12-21-HUD-SIGHT.md) adds a brief damage shake to the minimal HUD's face and health percentage, centers full-HUD key icons, and speeds up monster sight checks through unchanged geometry. Excavations and sliding doors keep detailed checks. The repeatable Arachnotron sight hitch in the WALLTEST save was absent after the fix.
+
 The [headlamp and pickup lighting update](docs/changes/RELEASE-2026-12-21-HEADLAMP-PICKUPS.md) adds **hold F** for a gently moving headlamp with no model and your weapon available. **Tap F** keeps the handheld light. A one-time hint explains both modes using your assigned key. Blue health potions and green armour bonuses now cast small coloured light pools. Wound holes, torn wound edges and wound drips have been removed, together with their menu option; ordinary blood effects remain.
 
 The [Controls, HUD transitions and holidays update](docs/changes/RELEASE-2026-12-21-CONTROLS-HUD-HOLIDAYS.md) adds a dedicated main-menu Controls screen, handheld flashlight on **F**, time slow on **X** (off by default), and **H** for animated switching between the two HUDs. It also adds ten calendar greetings, Christmas snow, New Year fireworks and a clear Highscore-mode restriction notice.

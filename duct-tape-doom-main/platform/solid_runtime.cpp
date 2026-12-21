@@ -20,6 +20,7 @@ extern "C" {
 #include "p_spec.h"
 #include "p_digwall.h"
 #include "p_rewind.h"
+#include "i_system.h"
 void P_ExplodeMissile(mobj_t *m);
 extern int p_breakablewalls;
 extern int numtextures;
@@ -669,12 +670,64 @@ void SV_Blast(mobj_t *m,int radius){
   if(R_RubbleImpact)R_RubbleImpact(m->type==MT_BARREL?MT_ROCKET:m->type,best[0],best[1],best[2],best[3],best[4],best[5]);
  }
 }
+static bool sightNeedsSolid(const lab::MapWorld& world,const mobj_t *a,const mobj_t *b,bool sideways){
+ // Native BSP sight already follows ordinary vertical doors and platforms.
+ // Sideways panels have different apertures, so keep their solid queries.
+ if(sideways)return true;
+ if(!world.cutCount())return false;
+ // Enclose the whole sight cone (eye to target's full height), rather than
+ // checking only its endpoints: a breach may lie halfway along the view.
+ float ax=unit(a->x),ay=unit(a->y),az=unit(a->z)+unit(a->height)*.75f;
+ float bx=unit(b->x),by=unit(b->y),bz=unit(b->z),top=bz+unit(b->height);
+ float low=std::min({az,bz,top}),high=std::max({az,bz,top});
+ float radius=std::max(std::abs(ax-bx),std::abs(ay-by))*.5f+1;
+ // affected() includes each cut's conservative fracture/stretch bounds and
+ // its current mover anchor. False positives retain the detailed path.
+ return world.affected({(ax+bx)*.5f,(ay+by)*.5f,low-1},radius,high-low+2);
+}
 int SV_Sight(mobj_t *a,mobj_t *b){
  if(!SV_Active())return -1;
+ if(SV_MapMode()&&!sightNeedsSolid(mapWorld,a,b,mappedSideways))return -1;
  for(float factor:{.25f,.5f,.75f})
   if(SV_Trace(unit(a->x),unit(a->y),unit(a->z)+unit(a->height)*.75f,
      unit(b->x-a->x),unit(b->y-a->y),unit(b->z)+unit(b->height)*factor-unit(a->z)-unit(a->height)*.75f,nullptr,nullptr)>=1)return 1;
  return 0;
+}
+extern "C" int SV_CheckSightRouting(){
+ if(!SV_MapMode()||!SV_Active()||!players[0].mo)return 0;
+ auto original=mapWorld.rewindState();auto state=original;state.cuts.clear();
+ mapWorld.rewindRestore(state);
+ mobj_t a=*players[0].mo,b=a;b.x+=128*FRACUNIT;
+ auto needed=[&](){return sightNeedsSolid(mapWorld,&a,&b,false);};
+ if(needed()||SV_Sight(&a,&b)!=-1)I_Error("Intact map sight did not delegate to BSP");
+ lab::MapCut cut;cut.center={unit(a.x)+64,unit(a.y)+1024,unit(a.z)+42};cut.radius=16;
+ state.cuts={cut};mapWorld.rewindRestore(state);
+ if(needed()||SV_Sight(&a,&b)!=-1)I_Error("Distant excavation disabled BSP sight");
+ cut.center.y=unit(a.y);state.cuts={cut};mapWorld.rewindRestore(state);
+ if(!needed()||SV_Sight(&a,&b)<0)I_Error("Sight cone crossing excavation did not retain solid trace");
+ std::stringstream saved(std::ios::in|std::ios::out|std::ios::binary);
+ if(!mapWorld.save(saved))I_Error("Sight routing save fixture failed");
+ mapWorld.rewindRestore(original);saved.seekg(0);
+ if(!mapWorld.load(saved)||!needed())I_Error("Loaded excavation lost solid sight");
+ cut.center.z+=1024;state.cuts={cut};mapWorld.rewindRestore(state);
+ if(needed())I_Error("Vertically distant excavation disabled BSP sight");
+ // A stretched crater can overlap the cone even when its centre is far away.
+ cut.center={unit(b.x)+48,unit(a.y),unit(a.z)+42};cut.radius=16;cut.stretch=5;cut.capNormal={1,0,0};
+ state.cuts={cut};mapWorld.rewindRestore(state);
+ if(!needed())I_Error("Stretched excavation escaped sight bounds");
+ // Door-anchored cuts must follow their current sector height.
+ int sector=int(a.subsector->sector-sectors);
+ cut.center={unit(a.x)+64,unit(a.y),unit(a.z)+42};cut.stretch=1;cut.sector=sector;cut.plane=0;cut.anchor=unit(sectors[sector].floorheight);
+ state=original;state.cuts={cut};mapWorld.rewindRestore(state);
+ if(!needed())I_Error("Anchored excavation lost solid sight");
+ for(auto &height:state.heights)if(int(height[0])==sector)height[1]+=1024;
+ mapWorld.rewindRestore(state);
+ if(needed())I_Error("Sight bounds did not follow moving excavation");
+ state=original;state.cuts.clear();mapWorld.rewindRestore(state);
+ if(needed())I_Error("Rewind to intact geometry retained solid sight");
+ if(!sightNeedsSolid(mapWorld,&a,&b,true))I_Error("Sliding panel sight bypassed solid geometry");
+ mapWorld.rewindRestore(original);
+ puts("PASS solid sight routing: intact/distant BSP fallback, crossing/stretched/moving cuts, save/load, rewind and sliding panels");return 1;
 }
 int SV_SaveSize(){
  if(!SV_Active())return 0;

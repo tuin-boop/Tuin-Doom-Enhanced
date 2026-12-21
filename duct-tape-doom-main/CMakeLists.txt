@@ -492,6 +492,10 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-key-bindings PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_BINDINGS=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS controls menu:")
+            add_test(NAME gpu-solid-sight-routing COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics smoke-graphics.cfg -nosound -window)
+            set_tests_properties(gpu-solid-sight-routing PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_SIGHT_ROUTING=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS solid sight routing:")
             add_test(NAME gpu-pickup-lights COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-pickup-lights PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

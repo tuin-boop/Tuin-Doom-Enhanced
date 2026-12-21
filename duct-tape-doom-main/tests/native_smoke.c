@@ -2089,6 +2089,11 @@ void I_TestFrame(void)
         if(!staged){if(!I_TestImpactDents(view))return;staged=1;}
         if(!view)I_Quit();return;
     }
+    if(getenv("DOOM_TEST_SIGHT_ROUTING")){
+        extern int SV_CheckSightRouting(void);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(!SV_CheckSightRouting())I_Error("Solid sight routing fixture not ready");I_Quit();return;
+    }
     if(getenv("DOOM_TEST_RETRO_HUD_VIEW")){
         /* Stable original pistol and camera; rendercheck owns capture/exit. */
         return;

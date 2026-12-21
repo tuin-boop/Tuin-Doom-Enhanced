@@ -6,6 +6,7 @@
 #include "../settings_panel.h"
 extern "C" {
 #include "m_menu.h"
+#include "p_local.h"
 extern int screenblocks,key_hud;
 }
 #endif
@@ -41,6 +42,35 @@ HudMotion sampleHudChange(uint64_t now){
     float alpha=hudChange.from==hudChange.to?hudChange.alpha+(1-hudChange.alpha)*e:e;
     if(t>=1)hudChange.active=false;
     return {hudChange.to,alpha,36*(1-alpha)};
+}
+struct HealthShake {
+    unsigned level=~0u;int player=-1,tick=-1,damage=0,health=0,armor=0;
+    double start=-1,lastTime=-1;
+} healthShake;
+#ifdef DOOM_TEST_DRIVER
+double testHealthShakeClock=-1;
+#endif
+double healthShakeClock(){
+#ifdef DOOM_TEST_DRIVER
+    if(testHealthShakeClock>=0)return testHealthShakeClock;
+#endif
+    return SDL_GetTicksNS()*1e-9;
+}
+std::array<float,2> sampleHealthShake(double now){
+    const auto &p=players[displayplayer];
+    bool reset=healthShake.level!=r_levelserial||healthShake.player!=displayplayer||
+        leveltime<healthShake.tick||now<healthShake.lastTime;
+    bool hit=!reset&&(p.damagecount>healthShake.damage||
+        (p.damagecount>0&&(p.health<healthShake.health||p.armorpoints<healthShake.armor)));
+    if(reset)healthShake.start=-1;
+    if(hit)healthShake.start=now;
+    healthShake.level=r_levelserial;healthShake.player=displayplayer;healthShake.tick=leveltime;
+    healthShake.damage=p.damagecount;healthShake.health=p.health;healthShake.armor=p.armorpoints;healthShake.lastTime=now;
+    float age=float(now-healthShake.start);
+    if(healthShake.start<0||age<0||age>=.38f||paused||menuactive)return {0,0};
+    float fade=1-age/.38f;
+    // Start with a visible kick; the face and percentage share this offset.
+    return {std::cos(age*55.f)*1.75f*fade,std::sin(age*73.f-.8f)*fade};
 }
 struct HudArt {
     std::vector<unsigned> &out;
@@ -111,11 +141,12 @@ void drawRetroHud(){
     retroWideHudVisible=false;
     retroHudPixels.assign(640*400,0);retroHudVisible=true;
     HudArt art{retroHudPixels};auto &p=players[displayplayer];int ammo=weaponinfo[p.readyweapon].ammo;
+    auto shake=sampleHealthShake(healthShakeClock());
     if(hudMotion.style==3){
         // DOOM Retro's small HUD: live face/health on the left, armor beside
         // it, keys and the selected ammo icon/count on the right, no panels.
-        art.centered(faceName(),26.5f,183,.5f,204);
-        art.number(std::max(0,p.health),26.5f,184.5f,.5f,true,false,true,230);
+        art.centered(faceName(),26.5f+shake[0],183+shake[1],.5f,204);
+        art.number(std::max(0,p.health),26.5f+shake[0],184.5f+shake[1],.5f,true,false,true,230);
         if(p.armorpoints>0){
             art.centered(p.armortype==2?"ARM2A0":"ARM1A0",61,183,.5f,204);
             art.number(p.armorpoints,61,184.5f,.5f,true,false,true,230);
@@ -137,7 +168,9 @@ void drawRetroHud(){
             art.patch(std::string(owned?"STYSNUM":"STGNUM")+std::to_string(slot),111+((slot-2)%3)*12,172+((slot-2)/3)*10);}
     }else{int frags=0;for(int i=0;i<MAXPLAYERS;++i)if(playeringame[i])frags+=i==displayplayer?-p.frags[i]:p.frags[i];art.number(frags,138,171);}
     for(int color=0;color<3;++color){int key=p.cards[color+3]?color+3:p.cards[color]?color:-1;
-        if(key>=0)art.patch("STKEYS"+std::to_string(key),239,171+color*10);}
+        if(key>=0){auto name="STKEYS"+std::to_string(key);auto icon=art.image(name);
+            // The recessed slots share a centre; cards are shorter than skulls.
+            if(icon)art.patch(name,241.5f-icon->width*.5f,174.5f+color*10-icon->height*.5f);}}
     const int types[]={am_clip,am_shell,am_misl,am_cell};
     for(int row=0;row<4;++row){art.number(p.ammo[types[row]],288,173+row*6,1,false,true);art.number(p.maxammo[types[row]],314,173+row*6,1,false,true);}
 }
@@ -208,7 +241,7 @@ extern "C" int I_TestRetroHUD(){
  hudChange.active=false;hudMotion={settings.hudStyle,1,0};
  menuactive=wasMenu;automapactive=wasMap;
 
- p.health=87;p.armorpoints=63;p.armortype=2;p.readyweapon=wp_pistol;p.ammo[am_clip]=123;
+ p.damagecount=0;healthShake={};p.health=87;p.armorpoints=63;p.armortype=2;p.readyweapon=wp_pistol;p.ammo[am_clip]=123;
  auto count=[](const std::vector<unsigned>&v,int x,int y,int w,int h){int n=0;for(int yy=y*2;yy<(y+h)*2;++yy)for(int xx=x*2;xx<(x+w)*2;++xx)n+=v[yy*640+xx]!=0;return n;};
  for(int style:{3,4}){
   settings.hudStyle=style;retroWideHudVisible=false;drawRetroHud();auto before=retroHudPixels;
@@ -244,14 +277,66 @@ extern "C" int I_TestRetroHUD(){
     for(int y=0;y<32;++y)for(int x=0;x<320;++x)for(int c=0;c<3;++c)
      if(pixels[(size_t(y)*width+x+(width-320)/2)*4+c]!=gammatable[usegamma][wideSource[(y*576+x+128)*4+c]])I_Error("Wide HUD centre artwork shifted");
    }
+   for(int kind:{0,3}){
+    for(int key=0;key<NUMCARDS;++key)p.cards[key]=key>=kind&&key<kind+3;
+    drawRetroHud();
+    // Opaque key bounds must have equal margins inside the actual art slots.
+    for(int color=0;color<3;++color){
+     int minX=640,maxX=-1,minY=400,maxY=-1;
+     for(int y=342+color*20;y<356+color*20;++y)for(int x=474;x<492;++x)if(retroHudPixels[y*640+x]>>24){
+      minX=std::min(minX,x);maxX=std::max(maxX,x);minY=std::min(minY,y);maxY=std::max(maxY,y);
+     }
+     if(maxX<0||minX+maxX!=965||minY+maxY!=697+color*40)I_Error("Full HUD card/skull is not centered in its slot");
+    }
+   }
    buildRetroWideHud(960,1920);if(retroWideHudQuad.size()!=6||retroHudQuad.size()!=18||!retroWideHudTexture)I_Error("Wide HUD layers missing");
   }
  }
+ // Synthetic render times exercise the motion without sleeps or gameplay RNG.
+ healthShake={};p.damagecount=0;sampleHealthShake(10);
+ p.damagecount=10;p.health-=10;sampleHealthShake(10);
+ auto kick=sampleHealthShake(10.03f);
+ if(std::abs(kick[0])<.1f||std::abs(kick[0])>1.75f||std::abs(kick[1])>1.f)I_Error("Minimal health shake must be subtle and visible");
+ p.damagecount=9;sampleHealthShake(10.06f);
+ if(healthShake.start!=10)I_Error("Damage fade retriggered HUD shake");
+ p.damagecount=15;sampleHealthShake(10.08f);
+ if(std::abs(healthShake.start-10.08)>.00001)I_Error("Repeated damage did not refresh HUD shake");
+ auto settled=sampleHealthShake(10.5);
+ if(settled[0]||settled[1])I_Error("Health shake did not settle");
+ auto rewound=sampleHealthShake(10.02f);
+ if(rewound[0]||rewound[1])I_Error("Rewind retained stale HUD shake");
+ // Verify rendered movement after actual damage, including a retreating
+ // interpolation fraction at a tick boundary. Gameplay time is not a UI clock.
+ auto body=*p.mo;float oldFraction=renderFraction;
+ p.health=p.mo->health=100;p.armorpoints=0;p.damagecount=0;
+ p.cheats&=~CF_GODMODE;p.powers[pw_invulnerability]=0;
+ settings.hudStyle=3;healthShake={};testHealthShakeClock=100;renderFraction=.9f;drawRetroHud();
+ P_DamageMobj(p.mo,nullptr,nullptr,10);
+ if(p.health>=100)I_Error("HUD damage fixture did not damage player");
+ drawRetroHud();
+ if(healthShake.start!=100)I_Error("Real damage did not start HUD shake");
+ auto moving=healthShake;
+ healthShake.start=-1;drawRetroHud();auto resting=retroHudPixels;
+ healthShake=moving;testHealthShakeClock=100.07;renderFraction=.1f;drawRetroHud();
+ if(healthShake.start!=100)I_Error("Interpolation reset the damage shake");
+ auto offset=sampleHealthShake(100.07);int dx=int(std::lround(offset[0]*2)),dy=int(std::lround(offset[1]*2));
+ if(std::abs(dx)<2)I_Error("Damage shake is lost to pixel rounding");
+ int facePixels=0,numberPixels=0;
+ for(int y=310;y<397;++y)for(int x=2;x<90;++x)if(resting[y*640+x]>>24){
+  if(retroHudPixels[(y+dy)*640+x+dx]!=resting[y*640+x])I_Error("Health face and percentage did not move together");
+  if(y<368)++facePixels;else ++numberPixels;
+ }
+ if(!facePixels||!numberPixels)I_Error("Damage shake fixture missed face or percentage");
+ for(int y=0;y<400;++y)for(int x=94;x<640;++x)if(retroHudPixels[y*640+x]!=resting[y*640+x])I_Error("Health shake moved another widget");
+ testHealthShakeClock=100.5;drawRetroHud();
+ if(retroHudPixels!=resting)I_Error("Rendered damage shake did not settle");
+ testHealthShakeClock=-1;renderFraction=oldFraction;*p.mo=body;
+ healthShake={};p=player;
  hudMotion={4,.5f,18};retroHudVisible=retroWideHudVisible=true;
  buildRetroWideHud(320,1280);
  if(retroHudQuad.empty()||retroWideHudQuad.empty()||std::abs(retroHudQuad[0].y-.82f)>.001f||retroHudQuad[0].light!=.5f||retroWideHudQuad[0].light!=.5f||std::abs(retroHudStatusHeight()-14)>.001f)I_Error("HUD animation did not transform both layers together");
  hudChange.active=false;hudMotion={saved.hudStyle,1,0};
  settings=saved;settingsChanged();players[displayplayer]=player;retroWideHudVisible=retroHudVisible=false;retroWideHudQuad.clear();retroHudQuad.clear();
- puts("PASS Retro HUDs: single-key HUD toggle, slide/fade animation, smooth reversal, remapping, old +/- disabled, old-HUD migration, two styles only, source-resolution face, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
+ puts("PASS Retro HUDs: single-key HUD toggle, slide/fade animation, smooth reversal, remapping, old +/- disabled, old-HUD migration, two styles only, source-resolution face, subtle damage shake and rewind reset, centered card/skull keys, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
 }
 #endif
