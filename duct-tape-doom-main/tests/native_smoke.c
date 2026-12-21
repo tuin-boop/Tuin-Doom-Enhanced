@@ -1202,7 +1202,11 @@ static void clean_run_step(int n) {
         netcmds[0][buf].buttons=n>=12&&n%18<9?BT_ATTACK:0;
         tourpitch=.2f*sinf(n*.1f);
         P_BulletTimeSet(n>=60&&n<100);
-        if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY"))p_runaux=n>=35&&n<55?RUN_AUX_FLASHLIGHT_TOOL:0;
+        if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY")){
+            int light=n>=35&&n<55?1:n>=55&&n<90?2:0;
+            p_runaux=light==1?RUN_AUX_FLASHLIGHT_TOOL:0;
+            if(R_RunReplayView)R_RunReplayView(tourpitch,light);
+        }
     }
     G_Ticker();++gametic;
 }
@@ -1255,11 +1259,12 @@ static void test_clean_run(void) {
     if(getenv("DOOM_TEST_BERSERK_REPLAY")&&!p_timedberserk)I_Error("Replay did not restore timed Berserk option");
     if(getenv("DOOM_TEST_PHASE_REPLAY")&&!p_bossphase)I_Error("Replay did not restore boss second-phase option");
     if(attackrange!=0)I_Error("Playback inherited the previous melee range");
-    int playbackTicks=0;
+    int playbackTicks=0,lightModes=0;
     for(int i=0;i<(int)expected+2;++i){
         if(!strstr(RunReplay_Status(),"Replay finished"))++playbackTicks;
-        clean_run_step(0);if(strstr(RunReplay_Status(),"diverged"))I_Error("%s",RunReplay_Status());
+        clean_run_step(0);if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY")&&R_RunReplayLight)lightModes|=1<<R_RunReplayLight();if(strstr(RunReplay_Status(),"diverged"))I_Error("%s",RunReplay_Status());
     }
+    if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY")&&R_RunReplayLight&&lightModes!=7)I_Error("Replay did not restore off, handheld and headlamp modes");
     if(playbackTicks>=(int)expected-10)I_Error("Clean replay retained bullet-time slowdown");
     if(!strstr(RunReplay_Status(),"Replay finished")||RunReplay_Checksum()!=checksum)I_Error("Clean replay did not finish in identical state: %s",RunReplay_Status());
     if(fabsf(RunReplay_Seconds()-expected/35.0f)>.001f)I_Error("Clean replay included erased ticks");

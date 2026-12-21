@@ -676,10 +676,6 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         float u0=flipped(seen)?image.width:0,u1=flipped(seen)?0:image.width;
         unsigned m=mode|((mode&MODE_RELIT)&&flipped(seen)?MODE_FLIPPED:0);
         auto &vertices=out[spriteKey];size_t first=vertices.size();
-        if(collar&&!self)woundView(thing,players[displayplayer].mo,image,flipped(seen),x,y,fittedFeet-sink,top,bottom,rx,ry,posed?&pose:nullptr);
-        // Wound holes (wounds.cpp): texels shot through, and their rims.
-        std::vector<byte> holes;bool wounded=!self&&woundMask(*thing,image,flipped(seen),rx,ry,holes);
-        const std::vector<byte> *cut=wounded?&holes:nullptr;
         auto finish=[&](std::vector<Vertex> &batch,size_t from) {
             for(size_t n=from;n<batch.size();++n) {
                 batch[n].red=pulse[0];batch[n].green=pulse[1];batch[n].blue=pulse[2];batch[n].statics=packedStatics;
@@ -691,7 +687,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         RagdollCard card;
         if(ragdoll) {
             // A ragdoll: its virtual camera's picture on an upright card (ragdoll.cpp), already mirrored.
-            if(ragdollCard(*death.ragdoll,fraction,sink,camera.eye,cut,card)) {
+            if(ragdollCard(*death.ragdoll,fraction,sink,camera.eye,card)) {
                 auto &batch=out[card.key];size_t from=batch.size();unsigned cm=m&~MODE_FLIPPED;
                 float l=-card.half,r=card.half,t=card.top,b=card.top-card.size,s=(float)card.size;
                 quad(batch,{card.x+rx*l,card.y+ry*l,t,0,0,light,cm},{card.x+rx*r,card.y+ry*r,t,s,0,light,cm},
@@ -708,9 +704,8 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
             }
             return;
         }
-        if(death.fall.rig)fallQuads(vertices,{0,0,0,0,0,light,m},death.fall,x,y,z-sink,rx,ry,flipped(seen),cut);
-        else if(posed)bodyQuads(vertices,pose,{0,0,0,0,0,light,m},x,y,z-sink,rx,ry,left,right,image.top,image.height,u0,u1,cut);
-        else if(wounded)woundedQuads(vertices,{0,0,0,0,0,light,m},image,holes,x,y,top,rx,ry,flipped(seen),(top-bottom)/image.height);
+        if(death.fall.rig)fallQuads(vertices,{0,0,0,0,0,light,m},death.fall,x,y,z-sink,rx,ry,flipped(seen));
+        else if(posed)bodyQuads(vertices,pose,{0,0,0,0,0,light,m},x,y,z-sink,rx,ry,left,right,image.top,image.height,u0,u1);
         else quad(vertices,{x+rx*left,y+ry*left,top,u0,0,light,m},{x+rx*right,y+ry*right,top,u1,0,light,m},
             {x+rx*right,y+ry*right,bottom,u1,(float)image.height,light,m},{x+rx*left,y+ry*left,bottom,u0,(float)image.height,light,m});
         finish(vertices,first);

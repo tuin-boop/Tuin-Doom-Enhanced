@@ -44,7 +44,6 @@ const char *effectCost(const char *key) {
         {"flashlight_shadows","VARIABLE COST: rises with things inside the beam."},
         {"sun_shadows","LOAD-TIME COST: sunlight is baked, not rebuilt every frame."},
         {"decoration_shadows","LOAD-TIME COST: changing this re-bakes lighting."},
-        {"wounds","VARIABLE COST: rises with wounded monsters in view."},
         {"death_falls","VARIABLE COST: rises with simultaneous visible deaths."},
         {"varied_deaths","VARIABLE COST: rises during large fights."},
         {"hit_flinch","LOW TYPICAL COST: rises with monsters reacting at once."},
@@ -183,13 +182,9 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "Hitscan hits leave splats on floors and nearby walls; corpses grow a pool. Colors come from the WAD's blood sprite."),
                 choice("blood_style","Blood style",&s.bloodStyle,{"Tuin Engine","Doom Retro"},{0,1},"Doom Retro's damage-scaled blood spray, twelve original floor-splat masks and corpse trails, ported to the 3D renderer. The original blood style remains available.",[](const Settings &d){return d.blood!=0;}),
                 check("barrel_corpse_gibs","Explosions gib nearby corpses",&s.barrelCorpseGibs,"Rocket and barrel explosions turn nearby dead monsters and fallen marine decorations into gibs when blast damage reaches 25 or more. Walls block the blast. Does not add kills or item drops. Local single player only; off by default."),
-                check("blood_spray","Blood spray and trails",&s.bloodSpray,"Flying blood droplets, wound drips and smears. Cosmetic only."),
+                check("blood_spray","Blood spray and trails",&s.bloodSpray,"Flying blood droplets and corpse smears. Cosmetic only."),
                 check("blood_shine","Wet blood shine",&s.bloodShine,"Fresh blood on the floor glints in a brighter palette red under dynamic lights, then dries matte.",
                     [](const Settings &d){return d.blood!=0;}),
-                check("wounds","Wound holes",&s.wounds,
-                    "Bullets and pellets leave holes with ragged bloody edges, dark torn rims and short blood smears. "
-                    "The marks follow the monster's animation. Close hits widen a hole; seen from the side it closes. "
-                    "Drawing only: the monster is hit as always."),
                 check("varied_deaths","Varied deaths",&s.deathDirector,
                     "No two monsters die alike: the death frames keep their order but take new timing each kill (a snap, a "
                     "hesitation then a drop, a slump), monsters dropped by one blast differ on purpose, and the body settles "
@@ -366,7 +361,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     [](const Settings &d){return d.bakedLights!=0||d.sun!=0;}),
                 check("eye_adaptation","Eye adaptation",&s.eyeAdaptation,"Brief stepped over- or underexposure when you move between bright and dark areas.")}},
             {"Flashlight and shadows",{
-                slider("flashlight_sway","Handheld flashlight sway",&s.flashlightSway,0,200,25,"Weight and loose follow of the held flashlight. Press F to equip or put it away; X toggles bullet time. 0% follows tightly; 100% has a loose, weighted follow. The model and beam share the same aim.",hasFlashlight),
+                slider("flashlight_sway","Handheld flashlight sway",&s.flashlightSway,0,200,25,"Weight and loose follow of the held flashlight. Tap the flashlight key (default F) for handheld mode; hold it for a headlamp with your weapon available. Repeat to put it away. X toggles bullet time. 0% follows tightly; 100% has a loose, weighted follow. The model and beam share the same aim.",hasFlashlight),
                 slider("flashlight_tint","Flashlight tint",&s.flashlightTintGain,0,2,0.5,"Subtle target-color tint: left is off, middle is the default, right is stronger.",hasFlashlight),
                 check("classic_flashlight","Classic flashlight",&s.classicFlashlight,
                     "A shorter, warmer beam that works like Doom's own light levels: it brightens what it hits in "
@@ -598,6 +593,7 @@ template<class Visit> void eachOption(Settings &s,Visit visit) {
 static double oldDeath[4]={1,1,0,0},oldHit[2]={1,1},oldBlood[3]={1,1,1};   // varied, falls, ragdoll, blast; motion, flinch; blood, spray, shine
 static bool readOld[3],readNew[3];
 void readOption(Settings &s,const char *key,double value) {
+    if(!strcmp(key,"flashlight_hint_seen")){s.flashlightHintSeen=value!=0;return;}
     if(!strcmp(key,"hud_style")&&value>=0&&value<3){s.hudStyle=3;return;}
     static const char *const olds[][4]={{"varied_deaths","death_falls","death_ragdoll","death_blast"},{"death_motion","hit_flinch"},{"blood","blood_spray","blood_shine"}};
     double *into[]={oldDeath,oldHit,oldBlood};
@@ -626,6 +622,7 @@ void finishReading(Settings &s) {
     for(int g=0;g<3;++g)readOld[g]=readNew[g]=false;
 }
 void writeOptions(FILE *file,Settings &s) {
+    fprintf(file,"flashlight_hint_seen %d\n",s.flashlightHintSeen);
     eachOption(s,[&](Option &option) {
         if(option.kind==OptionKind::Slider)fprintf(file,"%s %g\n",option.key,*option.number);
         else fprintf(file,"%s %d\n",option.key,*option.flag);

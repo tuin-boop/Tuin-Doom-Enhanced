@@ -125,7 +125,7 @@ static void addImpulse(const mobj_t &thing,const Body &before,float hitZ,bool hi
 }
 void watchBodies() {
     bool spray=settings.blood&&settings.bloodSpray;
-    if((!settings.deathMotion&&!settings.hitFlinch&&!settings.deathDirector&&!settings.wounds&&!spray)||levelSerial!=r_levelserial) {bodyMotionShutdown();return;}
+    if((!settings.deathMotion&&!settings.hitFlinch&&!settings.deathDirector&&!spray)||levelSerial!=r_levelserial) {bodyMotionShutdown();return;}
     if(bodyLevelSerial!=r_levelserial) {bodyMotionShutdown();bodyLevelSerial=r_levelserial;}
     for(auto &entry:watched)entry.second.seen=false;
     static std::vector<mobj_t*> bodies;bodies.clear();
@@ -137,7 +137,7 @@ void watchBodies() {
         if(found==watched.end()) {watched[thing]={thing->health,units(thing->momx),units(thing->momy),alive,true};continue;}
         Body &body=found->second;body.seen=true;
         bool died=body.alive&&!alive,hurt=alive&&thing->health<body.health;
-        if(alive&&!body.alive) {impulses.erase(thing);forgetDeath(thing);forgetWounds(thing);} // Raised again.
+        if(alive&&!body.alive) {impulses.erase(thing);forgetDeath(thing);} // Raised again.
         if(died||(hurt&&(settings.hitFlinch||spray))) {
             float z=0,hdx=0,hdy=0,side=0;bool known=false;const mobj_t *attack=nullptr;
             auto hit=hits.find(thing);
@@ -170,7 +170,7 @@ void watchBodies() {
     }
     for(auto it=watched.begin();it!=watched.end();) {
         if(it->second.seen) {++it;continue;}
-        forgetDeath(it->first);forgetWounds(it->first);it=watched.erase(it);
+        forgetDeath(it->first);it=watched.erase(it);
     }
     for(auto it=impulses.begin();it!=impulses.end();) {
         auto &list=it->second;
@@ -179,7 +179,7 @@ void watchBodies() {
     }
     for(auto it=hits.begin();it!=hits.end();) it=leveltime-it->second.tic>2?hits.erase(it):std::next(it);
 }
-void bodyMotionShutdown() {watched.clear();impulses.clear();hits.clear();deathsShutdown();woundsShutdown();}
+void bodyMotionShutdown() {watched.clear();impulses.clear();hits.clear();deathsShutdown();}
 
 // A rise to its peak at tic peak, then a slow fall.
 static float pulse(float t,float peak) {return t<=0?0:t/peak*std::exp(1-t/peak);}
@@ -241,7 +241,7 @@ bool bodyPose(const mobj_t &thing,float fraction,BodyPose &pose) {
 // body bent that way looks from here; tipping the card itself would show it
 // is flat, so it tips only a sliver. Buckling legs drop rows too.
 void bodyQuads(std::vector<Vertex> &out,const BodyPose &pose,const Vertex &base,float x,float y,float feet,float rx,float ry,
-               float left,float right,int imageTop,int rows,float u0,float u1,const std::vector<byte> *holes) {
+               float left,float right,int imageTop,int rows,float u0,float u1) {
     float fx=-ry,fy=rx;
     float side1=pose.lean[0]*rx+pose.lean[1]*ry,depth1=pose.lean[0]*fx+pose.lean[1]*fy;
     float side2=side1+pose.whip[0]*rx+pose.whip[1]*ry,depth2=depth1+pose.whip[0]*fx+pose.whip[1]*fy;
@@ -289,22 +289,10 @@ void bodyQuads(std::vector<Vertex> &out,const BodyPose &pose,const Vertex &base,
     };
     // Runs of source rows that land on consecutive whole rows with one shift.
     int runStart=-1;float runTop=0,runShift=0;bool runUpper=false;
-    // Rows with wound holes (wounds.cpp) go out one by one, cut into runs.
-    int width=(int)std::lround(right-left);bool flip=u0>u1;
-    auto wounded=[&](int r){if(!holes)return false;for(int c=0;c<width;++c)if((*holes)[(size_t)r*width+c])return true;return false;};
     auto flush=[&](int end,float bottom) {
         if(runStart<0)return;
-        bool any=false;
-        for(int r=runStart;r<end&&!any;++r)any=wounded(r);
-        if(!any)
-            quad(out,corner(runTop,left,runShift,u0,(float)runStart),corner(runTop,right,runShift,u1,(float)runStart),
-                 corner(bottom,right,runShift,u1,(float)end),corner(bottom,left,runShift,u0,(float)end));
-        else for(int r=runStart;r<end;++r) {
-            float rowTop=runTop-(r-runStart);
-            maskedRow(out,*holes,width,r,flip,[&](int edge,bool low) {
-                return corner(low?rowTop-1:rowTop,flip?right-edge:left+edge,runShift,(float)edge,(float)(r+(low?1:0)));
-            });
-        }
+        quad(out,corner(runTop,left,runShift,u0,(float)runStart),corner(runTop,right,runShift,u1,(float)runStart),
+             corner(bottom,right,runShift,u1,(float)end),corner(bottom,left,runShift,u0,(float)end));
         runStart=-1;
     };
     float lastBottom=0;

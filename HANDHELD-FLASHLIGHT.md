@@ -1,13 +1,12 @@
 # Handheld flashlight
 
-**Press F once** to toggle the held flashlight. **X** toggles time slow when enabled; time slow defaults to off. Rebind these actions in **Main menu > Controls**.
-Normal mouse-look aims the model and light together, with a loose weighted
-follow, walking bob and slight idle movement. The flashlight sits low on the
-right with its handle tucked below the view. The weapon lowers while the
-flashlight is on; firing, reloads and gestures are blocked, including delayed
-shots already winding up. Press F again to put the flashlight away and raise
-the weapon. A weapon number key also puts the flashlight away and selects
-that weapon through the normal controls. Movement and door use remain available.
+**Tap F** to toggle the handheld flashlight. **Hold F for 0.3 seconds** to toggle a headlamp. Release after activation; either mode stays on until toggled off. Switching modes replaces the active light. Rebind the flashlight action in **Main menu > Controls**; both tap and hold follow the assigned key. **X** still toggles time slow when enabled, and time slow defaults to off.
+
+The first activation shows a brief Doom-font hint explaining both modes. It displays the assigned keyboard key and is remembered across launches.
+
+Handheld mode aims the model and light together with normal mouse-look, a loose weighted follow, walking bob and slight idle movement. The flashlight sits low on the right with its handle tucked below the view. Your weapon lowers; firing, reloads and gestures are blocked, including delayed shots already winding up. Tap the flashlight key again to put it away and raise the weapon. A weapon number key also puts the handheld flashlight away and selects that weapon. Movement and door use remain available.
+
+Headlamp mode uses the same spotlight, spill, shadows, bounce lighting and air cone, from just above the eyes. It has no visible model and adds gentle, symmetric head movement. Weapons remain available, and switching weapons keeps the headlamp on. Hold the flashlight key again to put it away.
 
 Mouse turns and strafing gently rotate the barrel in both directions.
 It follows a briefly retained viewing direction and eases back without spring
@@ -32,5 +31,4 @@ and photo-mode captures.
 This is a native mouse-look adaptation, with no VR runtime or Quake game data
 required. See the [asset provenance and licence](duct-tape-doom-main/assets/flashlight/README.md).
 
-New clean replays record weapon suppression in an unused auxiliary input bit.
-Older recordings leave this bit clear and keep their original shooting rules.
+Clean replays and rewind retain the selected flashlight mode. Replay light values 0/1 keep their original off/handheld meaning; value 2 records the headlamp. Weapon suppression remains specific to handheld mode. Older recordings keep their original shooting rules.

@@ -41,6 +41,7 @@ void I_Render3DSettingsMouse(float x, float y, int button);
 void I_Render3DLoadingDraw(unsigned *pixels, const char *title, const char *stage, float fraction);
 void I_Render3DScreenshot(void);
 void I_Render3DToggleFlashlight(void);
+void I_Render3DToggleHeadlamp(void);
 int I_Render3DIsAccelerated(void);
 int I_Render3DModernHUD(void);
 int I_Render3DCycleHUD(void);

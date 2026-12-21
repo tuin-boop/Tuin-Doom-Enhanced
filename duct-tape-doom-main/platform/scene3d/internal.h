@@ -68,6 +68,7 @@ inline bool glowingPickup(int sprite) {
     switch(sprite) {
     case SPR_BKEY:case SPR_YKEY:case SPR_RKEY:case SPR_BSKU:case SPR_YSKU:case SPR_RSKU:
     case SPR_ARM1:case SPR_ARM2:case SPR_SOUL:case SPR_MEGA:case SPR_PINV:case SPR_PSTR:
+    case SPR_BON1:case SPR_BON2:
     case SPR_PINS:case SPR_SUIT:case SPR_PMAP:case SPR_PVIS:return true;
     default:return false;
     }
@@ -139,6 +140,7 @@ void resetWeaponPositions();
 // config.cpp
 extern const char *graphicsConfig;
 void loadSettings();
+void rememberFlashlightHint();
 
 // images.cpp
 void imagesShutdown();
@@ -499,7 +501,7 @@ void sprayLanding(float x,float y,float z,float speed);
 void sprayWallHit(float x,float y,float z,float dx,float dy,float speed);
 // A body sliding on the floor: a smear at (x,y), thick end forward along angle.
 void spraySmear(float x,float y,float angle,float size);
-// Each tic: wounds drip, sliding bodies smear, bodies thrown into walls splash them.
+// Each tic: sliding bodies smear, bodies thrown into walls splash them.
 void watchSpray();
 void buildSpray(const Uniforms &camera);
 void sprayShutdown();
@@ -517,7 +519,7 @@ void watchBodies();
 void bodyMotionShutdown();
 bool bodyPose(const mobj_t &thing,float fraction,BodyPose &pose);
 void bodyQuads(std::vector<Vertex> &out,const BodyPose &pose,const Vertex &base,float x,float y,float feet,float rx,float ry,
-               float left,float right,int imageTop,int rows,float u0,float u1,const std::vector<byte> *holes=nullptr);
+               float left,float right,int imageTop,int rows,float u0,float u1);
 
 // death_director.cpp
 // How a dying monster is drawn this frame: the sprite and frame (with its
@@ -548,8 +550,7 @@ void forgetFall(const mobj_t *thing);
 void fallsShutdown();
 void prepareFalls();      // at level load: rigs for every killable monster's pain and first death drawing
 bool fallView(const mobj_t &thing,float fraction,DeathView &view);
-void fallQuads(std::vector<Vertex> &out,const Vertex &base,const FallPose &pose,float x,float y,float feet,float rx,float ry,bool flip,
-               const std::vector<byte> *holes=nullptr);
+void fallQuads(std::vector<Vertex> &out,const Vertex &base,const FallPose &pose,float x,float y,float feet,float rx,float ry,bool flip);
 // The rig a drawing falls on, for the ragdoll's body: hips, knees and ankles ([left, right][u, h], units
 // right of the origin and above the feet), where the legs part, the head (if found), whether its hand
 // rig plays the guided shot death (ragdoll.cpp), and per texel whether it moves with the torso whatever
@@ -577,34 +578,12 @@ void ragdollTestTic();    // ragdoll_test.cpp: -ragdolltest's scripted kills, ea
 // The doll flies in the world from where it died, not with the thing: fraction is the frame's
 // share of the tic, sink how far the thing sinks into a liquid.
 struct RagdollCard { int key;float x,y,top,half;int size;int u0,v0,u1,v1; }; // opaque texel bounds, upper limits exclusive
-bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,const std::vector<byte> *holes,RagdollCard &card);
+bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,RagdollCard &card);
 // Where the body is drawn (its card's middle) and the floor it died on: its light and liquid are found
 // there. True once it is down (a body in the air doesn't sink into the liquid under it).
 bool ragdollWhere(const Ragdoll &doll,float fraction,float &x,float &y,float &z);
 bool hasRagdoll(const mobj_t *thing);   // a ragdoll draws it: its own contacts make its blood and slaps
 bool ragdollSettled(const mobj_t *thing);   // no ragdoll, or one come to rest (ragdoll_test.cpp's -ragdollloop)
-
-// wounds.cpp
-// Holes shot through monsters' sprites. woundMask: per texel of a drawn frame,
-// 0 body, 1 hole, 2 dark rim, 3 red rim, 4 bright lip, 5 stain (false when none show).
-void woundHit(mobj_t *target,fixed_t fx,fixed_t fy,fixed_t fz,fixed_t fdx,fixed_t fdy,fixed_t slope,int damage,const mobj_t *shooter=nullptr);
-// Remember the main view so impacts can intersect the artwork after flinch,
-// lifting, interpolation and liquid clipping, before damage changes its frame.
-void woundView(const mobj_t *thing,const mobj_t *viewer,const Image &image,bool flipped,float x,float y,float feet,
-               float top,float bottom,float rx,float ry,const BodyPose *pose=nullptr);
-void forgetWounds(const mobj_t *thing);
-void woundsShutdown();
-// A monster's wounds as spray.cpp drips from them: height above the feet,
-// across the drawing it was seen in, that view's turn from the monster's
-// facing (radians), the hole's size and the tic it was last shot.
-struct WoundSpot { float height,across,yaw,radius;int tic; };
-int woundSpots(const mobj_t *thing,WoundSpot *out,int most);
-bool woundMask(const mobj_t &thing,const Image &image,bool flipped,float rx,float ry,std::vector<byte> &mask);
-void woundVertex(Vertex &vertex,byte state);
-void maskedRow(std::vector<Vertex> &out,const std::vector<byte> &mask,int width,int r,bool flip,
-               const std::function<Vertex(int,bool)> &corner);
-void woundedQuads(std::vector<Vertex> &out,const Vertex &base,const Image &image,const std::vector<byte> &mask,
-                  float x,float y,float top,float rx,float ry,bool flip,float rowHeight=1);
 
 void splashesShutdown();
 bool liquidProjectileImpact(mobj_t *missile);

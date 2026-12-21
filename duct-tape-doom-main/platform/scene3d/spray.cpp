@@ -1,5 +1,5 @@
 /* Blood spray: what hits and kills throw. Drops fly as Doom-pixel specks
-   and land as splats on floors, walls and ceilings; wounds drip; bodies
+   and land as splats on floors, walls and ceilings; bodies
    sliding across the floor smear it, bodies thrown into walls splash them.
    Drawing only: own random numbers, nothing the game sees. */
 #include "internal.h"
@@ -194,26 +194,6 @@ void spraySmear(float x,float y,float angle,float size) {
     bloodFloorSplat(x,y,(int)(sectorAt(x,y)-sectors),size,angle,1,false,gameSeconds(),BLOOD_SMEAR);
 }
 
-// Wounds drip while they are fresh: about one drop a second from a big
-// hole, thinning out over twenty seconds, falling with the monster's step.
-static void drip(const mobj_t &thing) {
-    BloodSourceScope bloodSource(&thing);
-    WoundSpot spots[10];
-    int count=woundSpots(&thing,spots,10);
-    if(!count)return;
-    float x=units(thing.x),y=units(thing.y),feet=units(thing.z),r=units(thing.radius);
-    float facing=(float)(thing.angle*(2*doomPi/4294967296.0));
-    for(int n=0;n<count;++n) {
-        const WoundSpot &w=spots[n];
-        float age=(leveltime-w.tic)/(float)TICRATE,fresh=std::clamp(1-age/20,0.0f,1.0f);
-        if(randomRange(0,1)>=0.02f*w.radius*fresh)continue;
-        // The wound faces the view it was shot from; across is to that view's right.
-        float view=facing+w.yaw,vx=std::cos(view),vy=std::sin(view);
-        float wx=x-vx*r*0.7f+vy*w.across,wy=y-vy*r*0.7f-vx*w.across;
-        throwDrop(wx,wy,feet+w.height,units(thing.momx)*TICRATE+randomRange(-6,6),units(thing.momy)*TICRATE+randomRange(-6,6),0,
-                  randomRange(0.7f,1.0f),randomRange(0,1)<0.5f?randomRange(4,6):0,BLOOD_SPECK);
-    }
-}
 void watchSpray() {
     if(settings.bloodStyle==1){drops.clear();slides.clear();tickRetroBlood();return;}
     if(!sprayOn()||levelSerial!=r_levelserial) {drops.clear();slides.clear();return;}
@@ -223,7 +203,7 @@ void watchSpray() {
     for(int i=0;i<numsectors;++i)for(mobj_t *thing=sectors[i].thinglist;thing;thing=thing->snext) {
         if(!bleeds(*thing))continue;
         BloodSourceScope bloodSource(thing);
-        if(thing->health>0) {drip(*thing);slides.erase(thing);continue;}
+        if(thing->health>0) {slides.erase(thing);continue;}
         float x=units(thing->x),y=units(thing->y),mx=units(thing->momx),my=units(thing->momy),speed=std::hypot(mx,my);
         auto found=slides.find(thing);
         if(found==slides.end()) {slides[thing]={x,y,speed,speed>0?mx/speed:0,speed>0?my/speed:0,0,false,true};continue;}

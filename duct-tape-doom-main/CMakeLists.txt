@@ -310,7 +310,6 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/ragdoll.cpp
         platform/scene3d/ragdoll_body.cpp
         platform/scene3d/ragdoll_test.cpp
-        platform/scene3d/wounds.cpp
         platform/scene3d/caustics.cpp
         platform/scene3d/liquid_edges.cpp
         platform/scene3d/embers.cpp
@@ -471,17 +470,6 @@ if(DOOM_BUILD_SDL)
             add_executable(doom-glass-fracture-tests tests/glass_fracture.cpp)
             target_compile_features(doom-glass-fracture-tests PRIVATE cxx_std_17)
             add_test(NAME glass-fracture-geometry COMMAND doom-glass-fracture-tests)
-            add_executable(doom-wound-attachment-tests tests/wound_attachment.cpp)
-            target_compile_features(doom-wound-attachment-tests PRIVATE cxx_std_17)
-            add_test(NAME wound-animation-attachment COMMAND doom-wound-attachment-tests)
-            add_executable(doom-wounds-tests tests/wounds.cpp platform/scene3d/wounds.cpp)
-            target_compile_features(doom-wounds-tests PRIVATE cxx_std_17)
-            target_include_directories(doom-wounds-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linuxdoom-1.10")
-            target_link_libraries(doom-wounds-tests PRIVATE doom_options SDL3::SDL3)
-            if(NOT MSVC)
-                target_compile_options(doom-wounds-tests PRIVATE -Wno-unknown-pragmas)
-            endif()
-            add_test(NAME wound-hit-placement COMMAND doom-wounds-tests)
         endif()
     endif()
     if(BUILD_TESTING AND DOOM_GAME_DATA)
@@ -504,6 +492,10 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-key-bindings PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_BINDINGS=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS controls menu:")
+            add_test(NAME gpu-pickup-lights COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics smoke-graphics.cfg -nosound -window)
+            set_tests_properties(gpu-pickup-lights PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_KEY_LIGHTS=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "both bonus lights passed:")
             add_test(NAME gpu-corner-peek-keyboard COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-corner-peek-keyboard PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

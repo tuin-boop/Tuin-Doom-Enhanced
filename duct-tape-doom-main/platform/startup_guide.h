@@ -29,9 +29,9 @@ static const GuidePage guidePages[]={
         "Player, monsters, pickups, projectiles, doors, destruction and visual effects go back together.",
         "History is memory-limited. Loading, changing levels or F4 options clears it. Local single-player only."}},
     {"BULLET TIME AND FLASHLIGHT",{
-        "Main menu > Controls includes Q weapon wheel, PDA, leaning, weapons and movement; Tab shows shortcuts. Press F once to toggle the flashlight. X toggles bullet time when enabled in F4; bullet time is disabled by default.",
-        "F4 > Gameplay > Time controls sets speed from 10 to 100 percent; the default is 30. Aiming stays responsive.",
-        "The held flashlight lowers your weapon and blocks firing and tricks until put away. Tune its weighted sway in F4 > Lighting."}},
+        "Tap F for the handheld flashlight. Hold F for a headlamp: the same beam, no model, and your weapon stays ready. Repeat to put it away.",
+        "X toggles bullet time when enabled in F4. It starts off. F4 > Gameplay > Time controls sets speed; the default is 30 percent.",
+        "Handheld mode lowers the weapon and blocks firing and tricks. F4 > Lighting adjusts sway. Main menu > Controls rebinds keys."}},
     {"WEAPONS AND BUNDLED MODS",{
         "F4 > Bundled mods switches Fluid Weapons, weapon sounds and FluidMonsters independently.",
         "The native Fluid Weapons port covers the nine classic weapons, with animated parts, hands, recoil and flashes.",
@@ -55,7 +55,7 @@ static const GuidePage guidePages[]={
     {"BLOOD AND CORPSE GIBS",{
         "F4 > Combat > Blood style selects Tuin Engine or Doom Retro blood. Retro uses its original splat art and corpse trails.",
         "Explosions gib nearby corpses lets rockets and barrels gib dead monsters and fallen marines in single-player.",
-        "Retro blood and corpse gibbing start off. Blood, spray, wounds and body motion have separate F4 switches."}},
+        "Retro blood and corpse gibbing start off. Blood, spray and body motion have separate F4 switches."}},
     {"BOSS ENCOUNTERS",{
         "F4 > Gameplay > Combat and arenas has Boss HP: base + 40% carried ammo. It starts off. Bars are separate.",
         "The first hit locks base HP plus 40% of damage from your carried ammo and owned weapons. Uncollected map ammo does not count.",
@@ -105,7 +105,7 @@ static const GuidePage guidePages[]={
         "Door options include sparks, shields for locked doors and optional blowouts after three direct rocket hits.",
         "Breachable doors and through-wall damage can bypass map progression. Read each option before enabling it."}},
     {"COMBAT AND MONSTER MOTION",{
-        "F4 controls monster flinches, death falls, body motion, wounds and blood. FluidMonsters smooths ground walking.",
+        "F4 controls monster flinches, death falls, body motion and blood. FluidMonsters smooths ground walking.",
         "Hold V to lean left or C to lean right; remap them in Controls. X is reserved for bullet time and Z for rewind. Peeking works around nearby cover in single-player.",
         "Optional arena and monster-AI settings change combat. Cheats live in F5; scored Arcade restricts some assists."}},
     {"LIGHTING AND GLASS",{

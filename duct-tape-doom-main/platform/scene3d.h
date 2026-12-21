@@ -123,10 +123,9 @@ struct Settings {
     int bloodLevel=2; // Blood: 0 off, 1 splats and pools, 2 full (spray, shine).
     int bloodStyle=0,barrelCorpseGibs=0; // 0 native, 1 Doom Retro; optional barrel corpse reaction.
     int blood=1; // Splats on floors and walls from hitscan hits; pools under corpses.
-    int bloodSpray=1; // With blood: hits and kills throw drops that land as splats; wounds drip, sliding bodies smear, bodies thrown into walls splash them.
+    int bloodSpray=1; // With blood: hits and kills throw drops that land as splats; sliding bodies smear, bodies thrown into walls splash them.
     int bloodShine=1; // Fresh blood glints under dynamic lights, then dries matte.
     int deathMotion=0; // Optional deaths jolt with the killing blow's push and height.
-    int wounds=1; // Hitscan hits shoot holes through monsters' sprites, rimmed with blood; drawing only.
     int deathFalls=0; // Optional procedural falls: 0 off, 1 by hit, 2 legs, 3 chest, 4 head.
     int deathRagdoll=0; // Rigged monsters fall as ragdolls instead: the pain drawing raised into a relief on a small skeleton the hit knocks over.
     int deathGuided=1; // With deathRagdoll: chest blasts from the front sometimes play the shot death on strings (hand rigs that fit it: the zombieman).
@@ -186,6 +185,7 @@ struct Settings {
     int breachDoors=0;
     int keyArena=0,arenaRadius=512,monsterRecovery=1,boostChaingun=0;
     int rewind=1,bulletTime=0,startupGuide=1,romeroCommentary=1;
+    int flashlightHintSeen=0; // One-time tap/hold tutorial, persisted outside the options menu.
     int runReplaySmooth=1;
     float bulletTimeSpeed=30;
     int timedBerserk=0;
@@ -316,7 +316,7 @@ extern GpuTextureRef seamTexture,contactTexture,cloudTexture,wallBakeTexture,fla
 extern GpuTextureRef wallDirectionTexture,flatDirectionTexture;
 extern float reflectionPlane;
 extern bool reflectionActive;
-extern bool worldPending,screenshotPending,flashlightOn;
+extern bool worldPending,screenshotPending,flashlightOn,flashlightHeadlamp;
 extern float pitch;
 
 // Screen layout of the world view and the 4:3 HUD in render-target pixels.

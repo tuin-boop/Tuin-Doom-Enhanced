@@ -19,7 +19,7 @@ struct ModelVertex {V p;float u,v;};
 std::vector<std::array<ModelVertex,3>> mesh;
 V origin{},axis{},right{},up{},lens{},previousForward{};
 float yawMotion=0,pitchMotion=0,strafeMotion=0;
-uint64_t motionClock=0;int motionTick=-1;unsigned level=~0u;bool active=false;
+uint64_t motionClock=0;int motionTick=-1;unsigned level=~0u;bool active=false,lastHeadlamp=false;
 #ifdef DOOM_TEST_DRIVER
 float testMotionStep=-1;
 #endif
@@ -64,13 +64,13 @@ void handheldFlashlightPrepare(const Uniforms &camera){
  // can repeat or retreat slightly at tick boundaries, and bullet time must
  // not make mouse-follow sticky. Only an actual rewind/level jump resets it.
  uint64_t clock=SDL_GetTicksNS();
- bool reset=!motionClock||clock<motionClock||clock-motionClock>500000000ULL||level!=r_levelserial||leveltime<motionTick;
+ bool reset=lastHeadlamp!=flashlightHeadlamp||!motionClock||clock<motionClock||clock-motionClock>500000000ULL||level!=r_levelserial||leveltime<motionTick;
  float dt=reset?0:std::min(.05f,float((clock-motionClock)/1e9));
 #ifdef DOOM_TEST_DRIVER
  if(!reset&&testMotionStep>=0)dt=testMotionStep;
 #endif
  if(reset){yawMotion=pitchMotion=strafeMotion=0;previousForward=forward;level=r_levelserial;}
- motionClock=clock;motionTick=leveltime;
+ motionClock=clock;motionTick=leveltime;lastHeadlamp=flashlightHeadlamp;
  bool frozen=paused||menuactive||I_Render3DSettingsOpen();
  if(frozen){dt=0;previousForward=forward;}
  float turn=std::atan2(dot(previousForward,viewRight),dot(previousForward,forward));
@@ -115,6 +115,14 @@ void handheldFlashlightPrepare(const Uniforms &camera){
  float dx=std::clamp(dot(framed,viewRight),-limit,limit)-dot(framed,viewRight);
  float dz=std::max(0.f,-.75f*depth/std::max(.1f,camera.projection[1])-dot(framed,viewUp));
  V framing=add(mul(viewRight,dx),mul(viewUp,dz));origin=add(origin,framing);lens=add(lens,framing);
+ if(flashlightHeadlamp){
+  // Small symmetric head movement, independent of the tuned handheld grip.
+  float hyaw=yawMotion*.08f+.006f*sway*std::sin(wave)*bob;
+  float hpitch=pitchMotion*.15f+.004f*sway*std::sin(wave*2)*bob;
+  axis=unit(add(forward,add(mul(viewRight,std::tan(hyaw)),mul(viewUp,std::tan(hpitch)))));
+  lens=add(eye,add(mul(viewUp,6.f+.12f*sway*std::sin(wave*2)*bob),mul(forward,2.f)));
+  right=unit(cross(axis,viewUp));up=unit(cross(right,axis));
+ }
  V delta=sub(lens,eye);float distance=std::sqrt(dot(delta,delta));WallHit wall;
  if(distance>1&&firstSolidWall(eye[0],eye[1],eye[2],delta[0]/distance,delta[1]/distance,delta[2]/distance,distance,wall)){
   V safe=add(eye,mul(unit(delta),std::max(.5f,wall.t-1.5f)));origin=add(origin,sub(safe,lens));lens=safe;
@@ -123,7 +131,7 @@ void handheldFlashlightPrepare(const Uniforms &camera){
  struct Face {std::array<Vertex,3> v;float distance;};std::vector<Face> faces;faces.reserve(mesh.size());
  auto *sector=R_PointInSubsector(int(eye[0]*FRACUNIT),int(eye[1]*FRACUNIT))->sector;
  float ambient=.65f+.35f*std::clamp(lighting(sector),0.f,1.f);
- for(const auto &tri:mesh){V p[3]={transform(tri[0].p),transform(tri[1].p),transform(tri[2].p)};
+ if(!flashlightHeadlamp)for(const auto &tri:mesh){V p[3]={transform(tri[0].p),transform(tri[1].p),transform(tri[2].p)};
   // Quake alias triangles use clockwise outward winding.
   V n=unit(cross(sub(p[2],p[0]),sub(p[1],p[0]))),middle=mul(add(add(p[0],p[1]),p[2]),1.f/3);
   if(dot(n,sub(eye,middle))<=0)continue;
@@ -164,7 +172,7 @@ extern "C" int I_TestHandheldFlashlight(){
  using namespace doom3d;
  if(!worldPending||gamestate!=GS_LEVEL||!players[displayplayer].mo)return 0;
  auto fail=[](const char *why){fprintf(stderr,"Handheld flashlight check: %s\n",why);return -1;};
- bool old=flashlightOn;float sway=settings.flashlightSway;
+ bool old=flashlightOn,oldHeadlamp=flashlightHeadlamp;float sway=settings.flashlightSway;
  const auto *player=players[displayplayer].mo;
  Uniforms eye{};eye.eye[0]=units(player->x);eye.eye[1]=units(player->y);eye.eye[2]=units(player->z)+41;
  eye.projection[0]=1;eye.projection[1]=1.6f;
@@ -220,8 +228,19 @@ extern "C" int I_TestHandheldFlashlight(){
  handheldFlashlightPrepare(eye);
  if(handheldFlashlightLight(lamp,direction)||!handheldFlashlightVertices.empty()||!handheldFlashlightBeam.empty())return fail("off must hide model, beam and light");
  G_BuildTiccmd(&cmd);if(!(cmd.buttons&BT_ATTACK)||(p_runaux&RUN_AUX_FLASHLIGHT_TOOL)||!(p_runaux&2))return fail("putting flashlight away must restore weapon input");
+ I_Render3DToggleHeadlamp();motionClock=0;handheldFlashlightPrepare(eye);
+ if(!flashlightOn||!flashlightHeadlamp||!handheldFlashlightVertices.empty()||handheldFlashlightBeam.empty()||!handheldFlashlightLight(lamp,direction))return fail("headlamp must retain beam and light without model");
+ if(lamp[2]<=eye.eye[2]+3)return fail("headlamp must sit above eyes");
+ G_BuildTiccmd(&cmd);
+ if(!(cmd.buttons&BT_ATTACK)||(p_runaux&RUN_AUX_FLASHLIGHT_TOOL))return fail("headlamp must allow weapon input");
+ gamekeydown['3']=true;G_BuildTiccmd(&cmd);gamekeydown['3']=oldSlot;
+ if(!flashlightOn||!flashlightHeadlamp||!(cmd.buttons&BT_CHANGE))return fail("weapon selection must retain headlamp");
+ if(!R_RunReplayLight||R_RunReplayLight()!=2)return fail("headlamp replay encoding");
+ R_RunReplayView(0,1);if(!handheldFlashlightEquipped())return fail("legacy replay handheld mode");
+ R_RunReplayView(0,2);if(!flashlightHeadlamp||handheldFlashlightEquipped())return fail("replay headlamp mode");
+ I_Render3DToggleHeadlamp();if(flashlightOn)return fail("second hold must turn headlamp off");
  players[consoleplayer]=savedPlayer;p_runaux=oldAux;gamekeydown[key_fire]=oldFire;gamekeydown['r']=oldR;mousebuttons[1]=oldAlt;
- flashlightOn=old;settings.flashlightSway=sway;
+ flashlightOn=old;flashlightHeadlamp=oldHeadlamp;settings.flashlightSway=sway;
  fprintf(stderr,"PASS handheld flashlight: bidirectional sway, weapon-number selection, fire/reload/gesture block, delayed-shot cancellation, ammo preservation and input restoration\n");
  return 1;
 }

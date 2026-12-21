@@ -1106,9 +1106,9 @@ bool ragdollView(const mobj_t &thing,DeathView &view) {
 // The card (see internal.h). The posed relief is drawn into a square picture by an orthographic
 // camera, one pixel per unit, nearest texel, the nearest face winning (turned-away ones too: see below): each
 // pixel a texel of the drawing, darkened through COLORMAP where the relief shows an edge (so it stays
-// in the palette); shot-through texels left out, wound rims painted in blood colours. Its normals are
+// in the palette); all original texels retained. Its normals are
 // the sprite normals of the picture itself, so it lights like any sprite. It is drawn again only when
-// the pose, the 45-degree step, the pitch or the wounds change.
+// the pose, the 45-degree step or the pitch change.
 constexpr int cardKeyBase=-0x50000000;     // image keys clear of walls, lumps and blood
 static int cardSerial=0;
 static void dropCard(const Ragdoll &doll) {
@@ -1155,7 +1155,7 @@ bool ragdollWhere(const Ragdoll &doll,float fraction,float &x,float &y,float &z)
     x+=doll.ax[0]*doll.cardMiddle[0]+doll.ay[0]*doll.cardMiddle[1];y+=doll.ax[1]*doll.cardMiddle[0]+doll.ay[1]*doll.cardMiddle[1];
     return doll.landed;
 }
-bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,const std::vector<byte> *holes,RagdollCard &card) {
+bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,RagdollCard &card) {
     const Relief &body=*doll.body;
     if(body.cardSize<=0)return false;
     int size=body.cardSize;
@@ -1212,9 +1212,7 @@ bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,
     int tilt=doll.baked?doll.bakedTilt:(int)std::lround(std::clamp(looks,0.0f,tiltMost)*lying/5);   // pitch in 5-degree steps
     float pitch=tilt*5*doomPi/180;
     V3 fh{std::sin(a),std::cos(a),0},f{fh.x*std::cos(pitch),fh.y*std::cos(pitch),-std::sin(pitch)},r{fh.y,-fh.x,0},u=cross(r,f);
-    uint32_t wounds=0;
-    if(holes)for(size_t i=0;i<holes->size();++i)wounds=wounds*31+(*holes)[i];
-    uint64_t signature=((uint64_t)(uint32_t)doll.shownAt<<32)^((uint64_t)angle<<20)^((uint64_t)tilt<<14)^((uint64_t)doll.mirror<<8)^((uint64_t)wounds*0x9e3779b97f4a7c15ull);
+    uint64_t signature=((uint64_t)(uint32_t)doll.shownAt<<32)^((uint64_t)angle<<20)^((uint64_t)tilt<<14)^((uint64_t)doll.mirror<<8);
     if((!doll.cardKey||found==images.end()||signature!=doll.cardSignature)&&M_CheckParm((char*)"-ragdolllog")) {
         // Test runs: each new picture's camera angle and the body's own heading in it (degrees).
         float heading=std::atan2(ly,lx)*(180/doomPi);
@@ -1223,18 +1221,14 @@ bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,
     }
     if(!doll.cardKey||found==images.end()||signature!=doll.cardSignature) {
         static const byte *palette=nullptr,*colormap=nullptr;
-        static byte rims[4];
         if(!palette) {
             palette=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_STATIC);colormap=(const byte*)W_CacheLumpName((char*)"COLORMAP",PU_STATIC);
-            rims[0]=nearestColour(palette,30,4,4);rims[1]=nearestColour(palette,140,8,8);rims[2]=nearestColour(palette,196,56,48);rims[3]=nearestColour(palette,84,10,8);
         }
         std::vector<float> depth((size_t)size*size,1e9f);
         std::vector<byte> pixels((size_t)size*size*2,0);
         float half=size/2.0f;
         for(const ReliefFace &face:body.faces) {
             size_t texel=(size_t)face.r*body.width+face.c;
-            byte wound=holes&&texel<holes->size()?(*holes)[texel]:0;
-            if(wound==1)continue;                    // shot through
             V3 q[4];
             for(int k=0;k<4;++k) {V3 b=posed[face.corner[k]];q[k]={side*b.x-o.x,b.y-o.y,b.z-o.z};}
             // Faces turned away from the camera are drawn too, darker and a unit behind (a face toward it
@@ -1243,7 +1237,6 @@ bool ragdollCard(const Ragdoll &doll,float fraction,float sink,const float *eye,
             // three monsters, five shots, front and back), at the chest and hips most.
             bool away=dot(cross(q[3]-q[1],q[2]-q[0])*side,f)>=0;
             byte colour=face.kind==FACE_BACK?body.backColour[texel]:body.colour[texel];
-            if(wound>=2&&face.kind==FACE_FRONT)colour=rims[std::min(3,wound-2)];
             int level=std::clamp((int)std::lround((1-face.dim)*24)+(away?6:0),0,31);
             colour=colormap[level*256+colour];
             float px[4],py[4],pd[4];

@@ -8,6 +8,7 @@ extern int r_photoactive;
 #include "p_tick.h"
 #include "r_state.h"
 #include "p_rewind.h"
+#include "time_controls.h"
 #include "d_main.h"
 #include "g_game.h"
 #include "d_event.h"
@@ -34,6 +35,12 @@ extern void I_GraffitiFire(int,int),I_GraffitiRelease(void),I_GraffitiPutAway(vo
 static boolean videoUsePadConsumed;
 static boolean accel;
 static boolean guideKeyHeld;
+static time_key_t flashlightKey;
+static unsigned flashlightKeyLevel;
+static void flashlightKeyAction(int action){
+    if(action==TIME_KEY_TAP)I_Render3DToggleFlashlight();
+    else if(action==TIME_KEY_HOLD)I_Render3DToggleHeadlamp();
+}
 static int timeKeyAllowed(int focused) {
     return focused&&gamestate==GS_LEVEL&&!menuactive&&!automapactive&&!paused&&!r_photoactive&&
         !I_PdaOpen()&&!I_Render3DSettingsOpen()&&!I_Render3DWheelOpen();
@@ -59,6 +66,11 @@ void I_TestGuideKeyInput(int scan,int down,int repeat){
     event.key.down=down!=0;event.key.repeat=repeat!=0;
     guideTestKeyboardActive=true;SDL_PushEvent(&event);I_StartTic();guideTestKeyboardActive=false;
 }
+#ifdef DOOM_RENDER3D
+void I_TestFlashlightHold(void){
+    flashlightKeyAction(TimeKeyPoll(&flashlightKey,flashlightKey.pressed+TIME_KEY_HOLD_MS,1));
+}
+#endif
 void I_TestGuideTextInput(const char *text){
     SDL_Event event={0};event.type=SDL_EVENT_TEXT_INPUT;event.text.windowID=SDL_GetWindowID(window);event.text.text=text;
     SDL_PushEvent(&event);I_StartTic();
@@ -699,9 +711,12 @@ void I_StartTic(void)
             if (accel && I_Render3DIsAccelerated() && (translate(scan) && (translate(scan) == key_flashlight || translate(scan) == key_bullettime)))
             {
                 /* Also passed on, so cheats such as "idfly" can be typed. */
+                if(translate(scan)==key_flashlight){
+                    if(flashlightKeyLevel!=r_levelserial){TimeKeyCancel(&flashlightKey);flashlightKeyLevel=r_levelserial;}
+                    flashlightKeyAction(TimeKeyEvent(&flashlightKey,event.type==SDL_EVENT_KEY_DOWN,SDL_GetTicks(),timeKeyAllowed(actionFocused)));
+                }
                 if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat&&timeKeyAllowed(actionFocused)){
-                    if(translate(scan)==key_flashlight)I_Render3DToggleFlashlight();
-                    else P_BulletTimeToggle();
+                    if(translate(scan)==key_bullettime)P_BulletTimeToggle();
                 }
             }
             else if (accel && (scan == SDL_SCANCODE_F4 || scan == SDL_SCANCODE_F7))
@@ -744,7 +759,7 @@ void I_StartTic(void)
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
         {
 #ifdef DOOM_RENDER3D
-            if(accel){I_VideoResetUseTaps();I_GraffitiRelease();P_TinyRelease();if(I_Render3DSettingsOpen())I_Render3DSettingsMouse(-1,-1,-1);}
+            if(accel){TimeKeyCancel(&flashlightKey);I_VideoResetUseTaps();I_GraffitiRelease();P_TinyRelease();if(I_Render3DSettingsOpen())I_Render3DSettingsMouse(-1,-1,-1);}
 #endif
             focused=false;
             releaseGamepadButtons();controllerLastInput=0;G_SetControllerActive(false);
@@ -830,6 +845,12 @@ void I_StartTic(void)
     }
 #ifdef DOOM_RENDER3D
     if(accel) {
+        int flashlightFocused=focused;
+#ifdef DOOM_TEST_DRIVER
+        flashlightFocused|=guideTestKeyboardActive;
+#endif
+        if(flashlightKeyLevel!=r_levelserial){TimeKeyCancel(&flashlightKey);flashlightKeyLevel=r_levelserial;}
+        flashlightKeyAction(TimeKeyPoll(&flashlightKey,SDL_GetTicks(),timeKeyAllowed(flashlightFocused)));
         if(!timeKeyAllowed(focused))P_RewindKey(0);
         if(gamestate!=GS_LEVEL) P_BulletTimeReset();
     }

@@ -10,7 +10,9 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 ## Latest update
 
-The [Controls, HUD transitions and holidays update](docs/changes/RELEASE-2026-12-21-CONTROLS-HUD-HOLIDAYS.md) adds a dedicated main-menu Controls screen, single-press flashlight on **F**, time slow on **X** (off by default), and **H** for animated switching between the two HUDs. It also adds ten calendar greetings, Christmas snow, New Year fireworks and a clear Highscore-mode restriction notice.
+The [headlamp and pickup lighting update](docs/changes/RELEASE-2026-12-21-HEADLAMP-PICKUPS.md) adds **hold F** for a gently moving headlamp with no model and your weapon available. **Tap F** keeps the handheld light. A one-time hint explains both modes using your assigned key. Blue health potions and green armour bonuses now cast small coloured light pools. Wound holes, torn wound edges and wound drips have been removed, together with their menu option; ordinary blood effects remain.
+
+The [Controls, HUD transitions and holidays update](docs/changes/RELEASE-2026-12-21-CONTROLS-HUD-HOLIDAYS.md) adds a dedicated main-menu Controls screen, handheld flashlight on **F**, time slow on **X** (off by default), and **H** for animated switching between the two HUDs. It also adds ten calendar greetings, Christmas snow, New Year fireworks and a clear Highscore-mode restriction notice.
 
 The [QuakeVR marks and netmode update](docs/changes/RELEASE-2026-12-20-QUAKE-MARKS-NETMODE.md) adds texture-preserving scorch marks and bullet chips with cracks, dust halos and debris flecks. Hits on monsters can leave nearby ground craters, and the optional new rocket explosion replaces the old sprite/voxel blast. Type **netmode** in the console for local respawning at the map start while keeping world progress.
 
@@ -22,7 +24,7 @@ The [carved impacts update](docs/changes/RELEASE-2026-12-20-CARVED-IMPACTS.md) a
 
 The [December 20 release](docs/changes/RELEASE-2026-12-20-FLASHLIGHT-SMOKE.md) adds a [handheld flashlight](HANDHELD-FLASHLIGHT.md), optional [QuakeVR rocket effects](QUAKEVR-ROCKET-IMPACTS.md), and softer, longer-lasting indoor smoke.
 
-**Press F** to equip or put away the flashlight; **X** toggles bullet time when enabled. The weapon lowers while the light is out. A weapon number key puts the light away and selects that weapon. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.
+**Tap F** to equip or put away the handheld flashlight; **hold F** toggles the headlamp. **X** toggles bullet time when enabled. The weapon lowers only in handheld mode. A weapon number key puts the handheld light away and selects that weapon; the headlamp stays on. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.
 
 Enable **QuakeVR rocket explosions** in **F4 > Environment > Blasts and rubble** for textured fireballs, sparks, glowing debris and smoke. The new effect replaces the original explosion sprite or voxel; flying rockets keep their normal appearance. **Indoor smoke buildup** defaults on: rockets and barrels fill rooms, while repeated small-arms fire builds a lighter haze that lingers for 25-30 seconds. Smoke fades softly against walls and ceilings. Footsteps now default off.
 

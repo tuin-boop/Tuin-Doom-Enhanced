@@ -7,6 +7,7 @@
 #include "frame_workers.h"
 extern "C" {
 #include "p_local.h"
+extern int prndindex;
 }
 
 namespace doom3d {
@@ -361,8 +362,8 @@ void collectFlashes(float fraction,const Uniforms &camera) {
         std::array<float,3> color={1,.72f,.04f};
         switch(thing.sprite){
         case SPR_RKEY:case SPR_RSKU:case SPR_PSTR:color={1,.06f,.025f};break;
-        case SPR_BKEY:case SPR_BSKU:case SPR_ARM2:case SPR_SOUL:color={.08f,.22f,1};break;
-        case SPR_ARM1:case SPR_SUIT:case SPR_PVIS:color={.12f,1,.18f};break;
+        case SPR_BKEY:case SPR_BSKU:case SPR_ARM2:case SPR_SOUL:case SPR_BON1:color={.08f,.22f,1};break;
+        case SPR_ARM1:case SPR_SUIT:case SPR_PVIS:case SPR_BON2:color={.12f,1,.18f};break;
         case SPR_MEGA:color={1,.65f,.16f};break;
         case SPR_PINV:color={.45f,1,.2f};break;
         case SPR_PINS:color={.7f,.18f,1};break;
@@ -370,8 +371,9 @@ void collectFlashes(float fraction,const Uniforms &camera) {
         default:break;
         }
         bool key=thing.sprite==SPR_RKEY||thing.sprite==SPR_RSKU||thing.sprite==SPR_BKEY||thing.sprite==SPR_BSKU||thing.sprite==SPR_YKEY||thing.sprite==SPR_YSKU;
+        bool bonus=thing.sprite==SPR_BON1||thing.sprite==SPR_BON2;
         // Normalize clustered powerups locally, without dimming isolated ones.
-        float strength=key?1.5f:.65f;
+        float strength=key?1.5f:bonus?.55f:.65f;
         if(!key){int neighbors=0;for(const auto& other:keys)if(other.thing!=&thing&&
             std::hypot(units(other.thing->x)-x,units(other.thing->y)-y)<160)++neighbors;
             strength/=std::sqrt(1.f+neighbors*.5f);}
@@ -379,7 +381,8 @@ void collectFlashes(float fraction,const Uniforms &camera) {
         // angles. Lift it into the pickup and retain a broad diffuse pool.
         // Negative cone marker identifies pickup light for the surface tint;
         // it remains an ordinary omnidirectional, occluded dynamic light.
-        appendLight(x,y,z+(key?16:24),key?144:112,strength*std::clamp((640-keys[n].distance)/128,0.f,1.f),color,&thing,.35f,true,0,{0,0,0,-1});
+        // Bonus bottles/helmets cast a smaller pool from close to the floor.
+        appendLight(x,y,z+(key?16:bonus?8:24),key?144:bonus?80:112,strength*std::clamp((640-keys[n].distance)/128,0.f,1.f),color,&thing,.35f,true,0,{0,0,0,-1});
     }
     std::sort(projectiles.begin(),projectiles.end(),[](const Candidate &a,const Candidate &b) {return a.distance<b.distance;});
     lightKind=I_RENDER3D_LIGHT_PROJECTILE;
@@ -656,21 +659,25 @@ extern "C" void I_TestKeyLights() {
     mobj_t *player=players[displayplayer].mo;
     Uniforms camera={};camera.eye[0]=units(player->x);camera.eye[1]=units(player->y);camera.eye[2]=units(player->z)+41;
     bool savedBeam=flashlightOn,savedBake=bakeOnlyActive;flashlightOn=false;
-    for(bool only:{false,true})for(int number:{5,6,13,38,39,40}) {
+    for(bool only:{false,true})for(int number:{5,6,13,38,39,40,2014,2015}) {
         int type=0;while(type<NUMMOBJTYPES&&mobjinfo[type].doomednum!=number)++type;
         if(type==NUMMOBJTYPES)I_Error((char*)"Missing key fixture type");
         mobj_t *key=P_SpawnMobj(player->x,player->y,player->floorz,(mobjtype_t)type);
+        int flags=key->flags,health=key->health,random=prndindex;
         bakeOnlyActive=only;collectFlashes(1,camera);
         const Flash *found=nullptr;
         for(unsigned n=0;n<flashes.count;++n)if(lightSources[n]==key)found=&flashes.lights[n];
-        if(!found||found->baked!=0||flashAt(camera.eye[0]+24,camera.eye[1],units(player->floorz)+1,*found)<.5f)
+        bool bonus=number==2014||number==2015;
+        if(!found||found->baked!=0||flashAt(camera.eye[0]+24,camera.eye[1],units(player->floorz)+1,*found)<(bonus?.025f:.5f))
             I_Error((char*)"Key %d missing useful dynamic floor light (bake-only %d)",number,only);
-        int channel=(number==5||number==40)?2:0;
+        int channel=number==2015?1:(number==5||number==40||number==2014)?2:0;
         if(found->color[channel]<.99f)I_Error((char*)"Wrong key light color");
+        if(bonus&&(!glowingPickup(key->sprite)||found->position[3]!=80||key->flags!=flags||key->health!=health||prndindex!=random))
+            I_Error((char*)"Bonus glow changed gameplay or lost its small light pool");
         P_RemoveMobj(key);collectFlashes(1,camera);
         for(unsigned n=0;n<flashes.count;++n)if(lightSources[n]==key)I_Error((char*)"Collected key retained its light");
     }
     flashlightOn=savedBeam;bakeOnlyActive=savedBake;
-    puts("All six key lights passed: floor illumination, colors, bake-only mode, and removal.");
+    puts("All six key lights and both bonus lights passed: blue health, green armor, floor illumination, bake-only mode, gameplay unchanged, and removal.");
 }
 } // namespace doom3d

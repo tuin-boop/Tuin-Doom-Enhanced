@@ -1,3 +1,4 @@
+#include "handheld_flashlight.h"
 #include "../../assets/keyhands/images.h"
 /* The relit weapon: its light probe of the surroundings, draws, and the
    crosshair. */
@@ -28,7 +29,7 @@ static std::map<std::string,int> fluidImageKeys;
 static bool fluidAlt=false,fluidReload=false,fluidUse=false;
 static int fluidAmbientHandle=0;
 static std::string fluidAmbientName;
-void fluidWeaponAux(int alt,int reload,int use){fluidAlt=alt!=0&&!flashlightOn;fluidReload=reload!=0&&!flashlightOn;fluidUse=use!=0&&!flashlightOn;}
+void fluidWeaponAux(int alt,int reload,int use){fluidAlt=alt!=0&&!handheldFlashlightEquipped();fluidReload=reload!=0&&!handheldFlashlightEquipped();fluidUse=use!=0&&!handheldFlashlightEquipped();}
 static bool fluidEnabled() {return P_FluidWeaponsEnabled()!=0;}
 static int playFluidSound(const std::string&event,float volume=127,float pitch=1) {
     std::string sound="MRIntW/HQ/"+event;
@@ -110,9 +111,9 @@ void snapshotWeaponPositions() {
             // The chainsaw's raise sound is already emitted by the Doom state.
             if(weaponType>=0&&weaponType<NUMWEAPONS&&weaponType!=wp_chainsaw)playFluidSound(select[weaponType]);
         }
-        bool ready=!flashlightOn&&player.health>0&&player.pendingweapon==wp_nochange&&player.psprites[ps_weapon].state==&states[weaponinfo[weaponType].readystate];
+        bool ready=!handheldFlashlightEquipped()&&player.health>0&&player.pendingweapon==wp_nochange&&player.psprites[ps_weapon].state==&states[weaponinfo[weaponType].readystate];
         fluidAnimation.effects(settings.fluidFiringSmoke,settings.fluidReloadSmoke,settings.fluidHotSmoke,
-            settings.fluidSawSmoke,settings.fluidSawBlood,settings.fluidIdleGestures&&!flashlightOn);
+            settings.fluidSawSmoke,settings.fluidSawBlood,settings.fluidIdleGestures&&!handheldFlashlightEquipped());
         fluidAnimation.barrelSmokeDuration(settings.fluidSmokeDuration);
         // GetAge() in a psprite action is the player's age, not gesture time.
         static const mobj_t* ageOwner=nullptr;static unsigned ageLevel=~0u;
@@ -122,7 +123,7 @@ void snapshotWeaponPositions() {
         ageOwner=player.mo;wasAlive=player.health>0;
         fluidAnimation.actorAge(std::max(0,leveltime-born));
         fluidAnimation.availableRockets(player.ammo[am_misl]);
-        fluidAnimation.input(fluidAlt&&!flashlightOn,fluidReload&&!flashlightOn,ready,fluidUse&&!flashlightOn);
+        fluidAnimation.input(fluidAlt&&!handheldFlashlightEquipped(),fluidReload&&!handheldFlashlightEquipped(),ready,fluidUse&&!handheldFlashlightEquipped());
         fluidAnimation.movement(player.cmd.angleturn,tourpitch,units(player.bob),units(player.mo->momz),player.mo->z>player.mo->floorz,player.cmd.forwardmove||player.cmd.sidemove,leveltime);
         fluidAnimation.tick(weaponType);
         if(weaponType==wp_fist&&fluidAnimation.attackActive()&&P_TimedBerserkActive(&player)&&((-player.powers[pw_strength])&1)==0)fluidAnimation.tick(weaponType);
@@ -139,7 +140,7 @@ void snapshotWeaponPositions() {
         for(const auto&e:fluidAnimation.takeFireSmoke())fluidFiringSmoke(&players[displayplayer],e.weapon,e.x,e.y,e.power,e.rotation,e.offset);
         for(const auto&event:fluidAnimation.takeSounds())playFluidSound(event);
         for(const auto&event:fluidAnimation.takeGestureSounds())playFluidSound(event.name,127*event.volume,event.pitch);
-        std::string ambient=player.health>0&&!flashlightOn?fluidAnimation.ambientSound():"";
+        std::string ambient=player.health>0&&!handheldFlashlightEquipped()?fluidAnimation.ambientSound():"";
         int ambientVolume=int(40*fluidAnimation.ambientLevel());
         if(ambientVolume<1||player.pendingweapon!=wp_nochange)ambient.clear();
         if(ambient!=fluidAmbientName){if(fluidAmbientHandle)I_StopSound(fluidAmbientHandle);fluidAmbientHandle=0;fluidAmbientName=ambient;}
@@ -340,10 +341,10 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
     static unsigned flashlightDropLevel=~0u;
     float dropTime=gameSeconds();
     if(lastFlashlightDrop<0||dropTime<lastFlashlightDrop||flashlightDropLevel!=r_levelserial){
-        flashlightDrop=flashlightOn?1.f:0.f;flashlightDropLevel=r_levelserial;
+        flashlightDrop=handheldFlashlightEquipped()?1.f:0.f;flashlightDropLevel=r_levelserial;
     }else{
         float step=std::clamp(dropTime-lastFlashlightDrop,0.f,.1f)/.18f;
-        flashlightDrop=flashlightOn?std::min(1.f,flashlightDrop+step):std::max(0.f,flashlightDrop-step);
+        flashlightDrop=handheldFlashlightEquipped()?std::min(1.f,flashlightDrop+step):std::max(0.f,flashlightDrop-step);
     }
     lastFlashlightDrop=dropTime;
     if(flashlightDrop>=1.f)return draws;

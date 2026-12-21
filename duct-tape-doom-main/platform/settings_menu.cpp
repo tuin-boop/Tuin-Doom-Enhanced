@@ -1013,7 +1013,7 @@ extern "C" int I_TestStartupGuide(void){
     I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);if(guide.warning||settings.destruction2)return fail("Destruction 2.0 default cancel");
     I_Render3DSettingsClick(580,266,1);I_Render3DSettingsClick(420,252,1);if(!settings.destruction2)return fail("Destruction 2.0 enable");
     I_Render3DSettingsClick(580,266,1);if(settings.destruction2)return fail("Destruction 2.0 disable");
-    settings.rewind=settings.bulletTime=settings.romeroCommentary=settings.startupGuide=1;
+    settings.flashlightHintSeen=1;settings.rewind=settings.bulletTime=settings.romeroCommentary=settings.startupGuide=1;
     guide.page=0;guideRefresh();settingsChanged();
     I_Render3DSettingsClick(580,238,1);if(settings.rewind||p_rewind)return fail("rewind live switch");
     I_Render3DSettingsClick(580,266,1);if(settings.bulletTime||p_bullettime)return fail("bullet time live switch");
@@ -1060,7 +1060,7 @@ extern "C" int I_TestStartupGuide(void){
     guide.focus=0;I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);if(guide.focus!=1)return fail("tab focus");
     Settings parsed;int arg=M_CheckParm((char*)"-graphics");const char *path=arg&&arg+1<myargc?myargv[arg+1]:"graphics.cfg";FILE *f=fopen(path,"r");if(!f)return fail("config file");
     char key[64];double value;while(fscanf(f,"%63s %lf",key,&value)==2)readOption(parsed,key,value);fclose(f);finishReading(parsed);
-    if(parsed.rewind||parsed.romeroCommentary||parsed.startupGuide||parsed.bulletTimeSpeed!=settings.bulletTimeSpeed||parsed.bloodStyle!=settings.bloodStyle||parsed.outdoorWallFinish)return fail("persisted values");
+    if(!parsed.flashlightHintSeen||parsed.rewind||parsed.romeroCommentary||parsed.startupGuide||parsed.bulletTimeSpeed!=settings.bulletTimeSpeed||parsed.bloodStyle!=settings.bloodStyle||parsed.outdoorWallFinish)return fail("persisted values");
     I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);if(guide.open||paused)return fail("close pause restoration");
     settings=parsed;guide.startupChecked=false;guideStartup();if(guide.open)return fail("startup preference ignored");
     I_Render3DSettingsKey(SDL_SCANCODE_F1,0);if(!guide.open||!paused)return fail("F1 opens with startup off");

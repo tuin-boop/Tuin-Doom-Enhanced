@@ -1,9 +1,11 @@
+#include <cctype>
 #include "p_bosshealth.h"
 #include "p_run_replay.h"
 #include "p_berserk.h"
 #include "p_corpse_gibs.h"
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestGuideKeyInput(int,int,int);
+extern "C" void I_TestFlashlightHold(void);
 extern "C" void I_CheckDentPixels(const unsigned char*,int,int,int);
 #endif
 extern "C" {
@@ -16,6 +18,7 @@ extern "C" int Menu_BrandOpen(void);
 extern "C" int (*M_CycleHUD)(void);
 extern "C" int (*M_ControlsExtraKey)(int,int);
 extern "C" int I_KeyboardScanKey(int),I_KeyboardKeyScan(int);
+extern "C" int key_flashlight;
 extern "C" void M_StartControlPanel(void);
 /* The scene's public state, its lifecycle and the per-frame entry points
    (prepareFrame), plus the backend-independent I_Render3D calls. */
@@ -72,7 +75,7 @@ extern "C" void I_SilenceRewindEffects(void);
 
 namespace doom3d {
 void rewindImpacts(),rewindBodies(),rewindFalls(),rewindRagdolls(),rewindRagdollsRestored();
-void rewindWounds(),rewindBlood(),rewindSplashes(),rewindGlass(),rewindShotLights(),rewindWeapon(),silenceRewindWeapon();
+void rewindBlood(),rewindSplashes(),rewindGlass(),rewindShotLights(),rewindWeapon(),silenceRewindWeapon();
 GpuTextureRef arcadePodiumTexture;
 GpuTextureRef arcadeRankTexture;
 Profile profile;
@@ -89,7 +92,9 @@ GpuTextureRef seamTexture,contactTexture,cloudTexture,wallBakeTexture,flatLightT
 GpuTextureRef wallDirectionTexture,flatDirectionTexture;
 float reflectionPlane=0;
 bool reflectionActive=false;
-bool worldPending,screenshotPending,flashlightOn=false;
+bool worldPending,screenshotPending,flashlightOn=false,flashlightHeadlamp=false;
+static int flashlightHintTick=-1;
+static unsigned flashlightHintLevel=~0u;
 float pitch;
 static float controllerAimPitch;
 static bool controllerAimPitchActive;
@@ -116,11 +121,11 @@ static uint64_t previousFrame;
 static float framePeak;
 static std::unordered_map<const mobj_t*, std::array<float,3>> oldThings;
 static void rewindState() {
-    REWIND_STATE(pitch);REWIND_STATE(flashlightOn);
+    REWIND_STATE(pitch);REWIND_STATE(flashlightOn);REWIND_STATE(flashlightHeadlamp);
     // Discoveries are player knowledge, retained across maps and rewinds.
     doomrewind::vector(lampDrop);
     rewindWeapon();rewindImpacts();rewindBodies();rewindFalls();rewindRagdolls();
-    rewindWounds();rewindBlood();rewindSplashes();rewindGlass();rewindShotLights();
+    rewindBlood();rewindSplashes();rewindGlass();rewindShotLights();
 }
 static void rewindRestored() {
     /* No simulation tick, actor callbacks, map rebuild or light bake here. */
@@ -233,8 +238,8 @@ void applySettings() {
     R_CorpseGib=settings.accelerated?retroCorpseGibbed:nullptr;
     R_BloodGib=settings.accelerated&&settings.bloodStyle==1?+[](mobj_t *m){retroBloodGib(*m);}:nullptr;
     if(!p_bullettime&&!RunReplay_Playing())P_BulletTimeSet(0);
-    R_RunReplayView=+[](float value,int light){pitch=tourpitch=value;flashlightOn=light!=0;controllerAimPitchActive=false;};
-    R_RunReplayLight=+[]()->int{return flashlightOn;};
+    R_RunReplayView=+[](float value,int light){pitch=tourpitch=value;flashlightOn=light!=0;flashlightHeadlamp=light==2;controllerAimPitchActive=false;};
+    R_RunReplayLight=+[]()->int{return flashlightOn?(flashlightHeadlamp?2:1):0;};
     R_FlashlightPutAway=+[]{flashlightOn=false;};
     R_RewindState=settings.accelerated?rewindState:nullptr;
     R_RewindRestored=settings.accelerated?rewindRestored:nullptr;
@@ -799,6 +804,15 @@ std::vector<unsigned> hudPixels(const unsigned *pixels) {
     monsterScanPanel(overlay);
     commentaryDraw(overlay);
     if(!r_photoactive&&!(director_demo&&demoplayback)){
+    if(flashlightHintTick>=0&&flashlightHintLevel==r_levelserial&&worldPending&&!menuactive&&!pdaActive){
+        int age=leveltime-flashlightHintTick;
+        if(age>=0&&age<8*TICRATE){
+            const char *name=SDL_GetScancodeName((SDL_Scancode)I_KeyboardKeyScan(key_flashlight));
+            std::string key=name&&*name?name:"FLASHLIGHT KEY";
+            for(char &c:key)c=(char)std::toupper((unsigned char)c);
+            drawNotice(overlay,"TAP "+key+": HANDHELD","HOLD "+key+": HEADLAMP / WEAPON READY",0x78d8ff,1.f,112);
+        }else flashlightHintTick=-1;
+    }
     keyNotice(overlay);
     keyHandNotice();
     toastyNotice();
@@ -1062,13 +1076,25 @@ extern "C" int I_Render3DPeekOrigin(mobj_t *actor,fixed_t *x,fixed_t *y,fixed_t 
 
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestTimeKeys(void){
-    int saved=p_bullettime;bool light=flashlightOn;
+    int saved=p_bullettime;bool light=flashlightOn,headlamp=flashlightHeadlamp;
+    int oldSeen=settings.flashlightHintSeen;settings.flashlightHintSeen=0;
     p_bullettime=1;P_BulletTimeReset();flashlightOn=false;
     I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);
-    if(!flashlightOn||P_BulletTimeActive())I_Error((char*)"F must immediately toggle only flashlight");
+    if(flashlightOn||P_BulletTimeActive())I_Error((char*)"F must wait to distinguish tap and hold");
     I_TestGuideKeyInput(SDL_SCANCODE_F,1,1);
-    if(!flashlightOn)I_Error((char*)"Repeated F toggled flashlight");
+    if(flashlightOn)I_Error((char*)"Repeated F toggled flashlight");
     I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
+    if(!flashlightOn||flashlightHeadlamp)I_Error((char*)"F tap must equip handheld light");
+    if(!settings.flashlightHintSeen||flashlightHintTick!=leveltime)I_Error((char*)"First activation must show flashlight hint");
+    flashlightHintTick=-1;
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);I_TestFlashlightHold();
+    if(!flashlightOn||!flashlightHeadlamp)I_Error((char*)"F hold must switch to headlamp");
+    if(flashlightHintTick!=-1)I_Error((char*)"Flashlight hint repeated");
+    I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
+    if(!flashlightOn||!flashlightHeadlamp)I_Error((char*)"Hold release must not toggle handheld");
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);I_TestFlashlightHold();I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
+    if(flashlightOn)I_Error((char*)"Second hold must put headlamp away");
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
     I_TestGuideKeyInput(SDL_SCANCODE_X,1,0);
     if(!P_BulletTimeActive()||!flashlightOn)I_Error((char*)"X must toggle only bullet time");
     I_TestGuideKeyInput(SDL_SCANCODE_X,1,1);
@@ -1100,7 +1126,15 @@ extern "C" void I_TestTimeKeys(void){
     if(flashlightOn!=oldLight)I_Error((char*)"Automap F follow key toggled flashlight");
     if(I_Render3DPeekKey(SDL_SCANCODE_C,1))I_Error((char*)"Lean stole automap C clear key");
     automapactive=oldMap;
-    P_BulletTimeReset();p_bullettime=saved;flashlightOn=light;
+    int oldFlashlight=key_flashlight;key_flashlight='j';flashlightOn=false;
+    I_TestGuideKeyInput(SDL_SCANCODE_F,1,0);I_TestGuideKeyInput(SDL_SCANCODE_F,0,0);
+    if(flashlightOn)I_Error((char*)"Old flashlight binding still active");
+    I_TestGuideKeyInput(SDL_SCANCODE_J,1,0);I_TestFlashlightHold();I_TestGuideKeyInput(SDL_SCANCODE_J,0,0);
+    if(!flashlightOn||!flashlightHeadlamp)I_Error((char*)"Remapped flashlight hold ignored");
+    I_TestGuideKeyInput(SDL_SCANCODE_J,1,0);automapactive=true;I_TestGuideKeyInput(SDL_SCANCODE_J,0,0);automapactive=oldMap;
+    if(!flashlightOn||!flashlightHeadlamp)I_Error((char*)"Modal UI must cancel pending flashlight tap");
+    key_flashlight=oldFlashlight;
+    P_BulletTimeReset();p_bullettime=saved;flashlightOn=light;flashlightHeadlamp=headlamp;settings.flashlightHintSeen=oldSeen;
 }
 extern "C" void I_TestCornerPeek(void){
     Settings saved=settings;settings.cornerPeek=settings.accelerated=1;
@@ -1253,7 +1287,19 @@ int I_Render3DControllerBinding(int action) {
         default:return -1;
     }
 }
-void I_Render3DToggleFlashlight(void) {if(!RunReplay_Playing()&&settings.accelerated&&Game_HasEffect(GAME_EFFECT_FLASHLIGHT)){flashlightOn=!flashlightOn;if(flashlightOn)lowerWeaponForFlashlight();}}
+static void toggleFlashlightMode(bool headlamp){
+    if(RunReplay_Playing()||!settings.accelerated||!Game_HasEffect(GAME_EFFECT_FLASHLIGHT))return;
+    flashlightOn=!(flashlightOn&&flashlightHeadlamp==headlamp);flashlightHeadlamp=headlamp;
+    if(flashlightOn){
+        if(!headlamp)lowerWeaponForFlashlight();
+        if(!settings.flashlightHintSeen){
+            flashlightHintTick=leveltime;flashlightHintLevel=r_levelserial;
+            rememberFlashlightHint();
+        }
+    }
+}
+void I_Render3DToggleFlashlight(void){toggleFlashlightMode(false);}
+void I_Render3DToggleHeadlamp(void){toggleFlashlightMode(true);}
 void I_Render3DScreenshot(void) {photoSavedAt=0;r_photoNoticeUntil=0;screenshotPending=true;}
 const I_Render3DFrameProfile *I_Render3DLastFrame(void) {return &profile.frame;}
 void I_Render3DProfileTeleported(void) {surfaceSelection.clear();surfaceLightTime=0;}
@@ -1265,7 +1311,7 @@ void I_Render3DScreenshotTo(const char *path) {photoSavedAt=0;r_photoNoticeUntil
 extern "C" void I_TestCombatPresentation(void) {
     using namespace doom3d;
     Settings saved=settings;int oldtime=leveltime;
-    settings.hitFlinch=settings.deathMotion=settings.deathDirector=settings.deathFalls=settings.wounds=1;
+    settings.hitFlinch=settings.deathMotion=settings.deathDirector=settings.deathFalls=1;
     mobj_t *player=players[consoleplayer].mo;
     const int types[]={MT_POSSESSED,MT_SHOTGUY,MT_CHAINGUY,MT_TROOP,MT_SERGEANT,MT_HEAD,MT_KNIGHT,MT_BRUISER,MT_UNDEAD,MT_VILE,MT_FATSO};
     int directed=0,procedural=0;

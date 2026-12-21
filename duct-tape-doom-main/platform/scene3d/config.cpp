@@ -18,5 +18,6 @@ static void saveSettings() {
     writeOptions(file,settings);
     fclose(file);
 }
+void rememberFlashlightHint(){settings.flashlightHintSeen=1;saveSettings();}
 void settingsChanged() {applySettings();R_SetViewSize(screenblocks,detailLevel);saveSettings();tickTime=0;++settingsSerial;}
 } // namespace doom3d

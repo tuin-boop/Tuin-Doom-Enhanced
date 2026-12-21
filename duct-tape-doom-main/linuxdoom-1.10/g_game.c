@@ -361,7 +361,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	consistancy[consoleplayer][maketic%BACKUPTICS];
 
 
-    int flashlightTool=R_RunReplayLight&&R_RunReplayLight()&&!netgame&&!demoplayback&&!demorecording;
+    int flashlightTool=R_RunReplayLight&&R_RunReplayLight()==1&&!netgame&&!demoplayback&&!demorecording;
     p_runaux=(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
         |(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(gamekeydown[key_gesture]||controllergesture)?2:0)
         |(!menuactive&&!paused&&(gamekeydown[key_use]||(P_UseUZMovement()&&key_use_alt&&gamekeydown[key_use_alt])||joybuttons[joybuse])?4:0);
