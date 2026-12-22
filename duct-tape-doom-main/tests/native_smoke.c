@@ -2070,6 +2070,17 @@ void I_TestFrame(void)
             puts("PASS sliding doors native: default off, actual manual trigger, centre/edge shots, native movement, blocked close reverses, toggle");I_Quit();}
         return;
     }
+    if(getenv("DOOM_CAPTURE_CHEAT_HEAD")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void I_CaptureMenuHeadTime(double);
+        extern boolean M_Responder(event_t *);
+        if(++frames==1){event_t e={ev_keydown,KEY_F5,0,0};I_CaptureMenuHeadTime(2);M_Responder(&e);return;}
+        if(frames==3)I_Render3DScreenshotTo("cheat-head-flight-a.png");
+        if(frames==4)I_CaptureMenuHeadTime(14);
+        if(frames==6)I_Render3DScreenshotTo("cheat-head-flight-b.png");
+        if(frames>7){I_CaptureMenuHeadTime(-1);I_Quit();}return;
+    }
     if(getenv("DOOM_TEST_ENGINE_BRAND")){
         static int frames;
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
@@ -2497,6 +2508,11 @@ void I_TestFrame(void)
         }
         if(gametic-start>1200)I_Error("Arena failed to start or finish, active %d",unsafe);
         return;
+    }
+    if(getenv("DOOM_TEST_SPRITE_FLINCH_GROUNDING")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||gametic<12)return;
+        extern void I_TestSpriteFlinchGrounding(void);
+        I_TestSpriteFlinchGrounding();I_Quit();return;
     }
     if(getenv("DOOM_TEST_KEYED_SHIELDS")){
         if(gamestate!=GS_LEVEL||!players[0].mo||gametic<12)return;

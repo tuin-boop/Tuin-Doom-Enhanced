@@ -18,6 +18,8 @@ This is a presentation filter, not an emulation of Doom Retro's software rendere
 
 ## Supplied 3D head
 
+In the F5 cheats menu, the head roams smoothly across the drawable screen with ten rotating dance routines: full turns, barrel rolls, somersaults, double spins, wiggles, nods, figure-eights, twisting rolls, bounces and backward glances. Routines vary direction and ease in and out, using the render clock and cosmetic randomness. It stays within the display edges, including widescreen margins, and does not intercept menu controls. The title screen shows matching tilted F4 FOR OPTIONS and F5 FOR CHEATS (INGAME) prompts, fitted to the left margin.
+
 The supplied tuin-head.glb and tuin-head_0.png are copied unchanged under assets/menu-head. The indexed model is rendered as actual geometry into a bounded menu overlay, with perspective-correct depth and texture sampling, key/fill lighting, a 512-by-512 supersampled render and a dedicated 256-by-256 antialiased overlay. It updates every rendered frame, independently of paused simulation; it no longer has a 15-fps cap or uses the low-resolution font image. Both heads are another 15% smaller than the earlier 30% reduction. It never creates a world actor or consumes gameplay randomness. The F4 page has 48 short rotating tips, no immediate repeats, and gentle head movement. The main menu gets a lower-right floating head with randomly selected short nod/tilt/look-around dances, clear of the menu controls and title logo.
 
 Original source model: 11,032 vertices, 6,456 triangles. Its texture is embedded with the geometry, so there is no separate runtime asset requirement.

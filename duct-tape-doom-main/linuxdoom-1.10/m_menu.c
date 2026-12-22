@@ -516,6 +516,7 @@ menu_t  CheatDef =
 };
 
 static int	cheatepisode;
+int Menu_CheatsOpen(void){return menuactive&&currentMenu==&CheatDef&&!messageToPrint;}
 static int	cheatmap;
 
 //

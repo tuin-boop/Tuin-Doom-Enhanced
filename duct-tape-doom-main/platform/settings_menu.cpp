@@ -32,6 +32,7 @@ extern "C" {
 extern boolean paused;
 extern void M_OpenLanMenu(void);
 extern int Menu_BrandOpen(void);
+extern int Menu_CheatsOpen(void);
 extern void I_ResetRomeroNotes(void);
 #ifdef DOOM_TEST_DRIVER
 extern int p_breakablewalls,p_throughwalls,p_breachdoors,p_sidewaysdoors,p_destruction2;
@@ -699,17 +700,19 @@ void drawOptionsPrompt(){
     // Original IWAD Doom lettering, with a dark bevel/extrusion and a gentle
     // upward tilt. Cached artwork stays separate from menu selection state.
     static std::vector<unsigned> badge;
-    int artWidth=std::min(width-20,textWidth("F4 FOR OPTIONS")*2+20),artHeight=46;
+    int artWidth=std::min(width-20,std::max(textWidth("F4 FOR OPTIONS"),textWidth("F5 FOR CHEATS (INGAME)"))*2+20),artHeight=70;
     if(badge.empty()){
         badge.assign(width*height,0);auto *target=image;image=badge.data();
-        for(int d=3;d>=1;--d)doomHomeText("F4 FOR OPTIONS",8+d,10+d,2,0xff380707);
-        for(auto offset:std::array<std::array<int,2>,4>{{{{-1,0}},{{1,0}},{{0,-1}},{{0,1}}}})
-            doomHomeText("F4 FOR OPTIONS",8+offset[0],10+offset[1],2,0xff100303);
-        doomHomeText("F4 FOR OPTIONS",8,10,2,0xffff5438);image=target;
+        for(int row=0;row<2;++row){const char *text=row?"F5 FOR CHEATS (INGAME)":"F4 FOR OPTIONS";int y=10+row*24;
+            for(int d=3;d>=1;--d)doomHomeText(text,8+d,y+d,2,0xff380707);
+            for(auto offset:std::array<std::array<int,2>,4>{{{{-1,0}},{{1,0}},{{0,-1}},{{0,1}}}})
+                doomHomeText(text,8+offset[0],y+offset[1],2,0xff100303);
+            doomHomeText(text,8,y,2,0xffff5438);
+        }image=target;
     }
     constexpr float angle=-.15f;float c=std::cos(angle),s=std::sin(angle);
     float centerX=40+artWidth*.5f,centerY=28+artHeight*.5f;
-    for(int y=0;y<106;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
+    for(int y=0;y<130;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
         float dx=x-centerX,dy=y-centerY;
         int sx=int(std::floor(c*dx+s*dy+artWidth*.5f)),sy=int(std::floor(-s*dx+c*dy+artHeight*.5f));
         if(sx<0||sx>=artWidth||sy<0||sy>=artHeight)continue;
@@ -761,13 +764,26 @@ void drawChangedMark(int row,bool enabled) {
 }
 
 void I_Render3DStartupGuide(void){guideStartup();}
+float I_Render3DShortcutPromptWidth(void){return std::min(width-20,std::max(textWidth("F4 FOR OPTIONS"),textWidth("F5 FOR CHEATS (INGAME)"))*2+20)+40.f;}
 void I_Render3DGuideShutdown(void){guideShutdown();}
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_CaptureMenuHeadTime(double seconds){headTestTime=seconds;}
+#endif
 int I_Render3DGuidePortrait(const unsigned **pixels,int *artWidth,int *artHeight,int rect[4]){
     if(!guide.open){
         bool home=panel.open&&panel.home,main=!panel.open&&!lan_menu&&menuactive;
         if(!home&&!main)return 0;
-        prepareMenuHead(main);*pixels=headFrame.data();*artWidth=*artHeight=256;
+        bool roaming=main&&Menu_CheatsOpen();
+        prepareMenuHead(main,roaming);*pixels=headFrame.data();*artWidth=*artHeight=256;
         rect[0]=home?506:496;rect[1]=home?8:170;rect[2]=rect[3]=128;
+        if(roaming){
+            double t=menuHeadSeconds();
+            // Fractions of the available drawable travel area, in ten-
+            // thousandths, retain subpixel motion at widescreen resolutions.
+            rect[0]=int((.5+.46*std::sin(t*.24))*10000);
+            rect[1]=int((.5+.46*std::sin(t*.19+1.4))*10000);
+            return 3;
+        }
         return 2; // Animated high-resolution overlay; upload every frame.
     }
     if(guide.warning==4||guide.warning==5){

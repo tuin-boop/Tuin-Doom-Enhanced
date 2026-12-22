@@ -30,6 +30,7 @@ void I_Render3DGuideShutdown(void);
 /* Original portrait pixels and its logical menu rectangle. Composite after
    scaling the menu, so the portrait never passes through its small canvas. */
 int I_Render3DGuidePortrait(const unsigned **pixels, int *width, int *height, int rect[4]);
+float I_Render3DShortcutPromptWidth(void);
 int I_Render3DSettingsOpen(void);
 void I_Render3DSettingsKey(int scancode, int shift);
 void I_Render3DSettingsText(const char *text);

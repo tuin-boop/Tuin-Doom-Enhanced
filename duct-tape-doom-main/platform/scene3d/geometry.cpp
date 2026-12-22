@@ -2,6 +2,11 @@
 /* The visible world each frame: leaf visibility, walls, flats and things
    batched per texture. */
 #include "internal.h"
+#ifdef DOOM_TEST_DRIVER
+extern "C" {
+#include "p_local.h"
+}
+#endif
 #include "teleporter_preview.h"
 #include "secret_dissolve.h"
 #include "frame_workers.h"
@@ -710,7 +715,9 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
             return;
         }
         if(death.fall.rig)fallQuads(vertices,{0,0,0,0,0,light,m},death.fall,x,y,z-sink,rx,ry,flipped(seen));
-        else if(posed)bodyQuads(vertices,pose,{0,0,0,0,0,light,m},x,y,z-sink,rx,ry,left,right,image.top,image.height,u0,u1);
+        // The flinch strips need the same fitted sprite origin as the plain
+        // quad; vanilla patch offsets often extend several rows below z.
+        else if(posed)bodyQuads(vertices,pose,{0,0,0,0,0,light,m},x,y,fittedFeet-sink,rx,ry,left,right,image.top,image.height,u0,u1);
         else quad(vertices,{x+rx*left,y+ry*left,top,u0,0,light,m},{x+rx*right,y+ry*right,top,u1,0,light,m},
             {x+rx*right,y+ry*right,bottom,u1,(float)image.height,light,m},{x+rx*left,y+ry*left,bottom,u0,(float)image.height,light,m});
         finish(vertices,first);
@@ -718,6 +725,36 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     if(!self)emit(preview?*preview:batches,rotation,camera.right[0],camera.right[1],!preview);
     if(mirror)emit(mirrorBatches,rotationFrom(mirror->eye),mirror->right[0],mirror->right[1],false);
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestSpriteFlinchGrounding(){
+    auto saved=settings;int time=leveltime;settings.voxelModels=0;settings.splashes=0;
+    settings.hitFlinch=1;settings.bodyMotionStrength=1;settings.deathDirector=0;
+    settings.blood=settings.bloodSpray=0;
+    mobj_t *player=players[displayplayer].mo;int checked=0;
+    for(int type:{MT_POSSESSED,MT_SHOTGUY,MT_TROOP,MT_SERGEANT,MT_BRUISER}){
+        auto *actor=P_SpawnMobj(player->x,player->y,ONFLOORZ,(mobjtype_t)type);
+        int sector=int(actor->subsector->sector-sectors);
+        watchBodies();actor->health-=5;watchBodies();leveltime+=3;
+        Uniforms view{};view.right[0]=1;view.up[2]=1;
+        float x=units(actor->x),y=units(actor->y),floor=floorZ(&sectors[sector]);
+        ThingLighting lit{actor,sector,x,y,units(actor->z),false};
+        std::vector<Caster> casters;
+        for(int angle=0;angle<8;++angle)for(float fraction:{0.f,.5f,1.f}){
+            float a=angle*doomPi/4;view.eye[0]=x+128*std::cos(a);view.eye[1]=y+128*std::sin(a);view.eye[2]=floor+48;
+            BodyPose pose;if(!bodyPose(*actor,fraction,pose))I_Error("Flinch grounding fixture has no active pose");
+            std::map<int,std::vector<Vertex>> output;
+            addThing(actor,sector,view,fraction,nullptr,casters,nullptr,lit,&output);
+            float bottom=1e30f;size_t count=0;
+            for(const auto &batch:output)for(const auto &v:batch.second){bottom=std::min(bottom,v.z);++count;}
+            if(!count||bottom<floor-.001f)I_Error("Hit flinch sinks below floor: monster %d rotation %d fraction %.1f bottom %.3f floor %.3f",type,angle,fraction,bottom,floor);
+            ++checked;
+        }
+        P_RemoveMobj(actor);
+    }
+    leveltime=time;settings=saved;bodyMotionShutdown();
+    printf("PASS sprite flinch grounding: %d monster/rotation/interpolation cases stay above dry floor\n",checked);
+}
+#endif
 // The player's own shadow: the player sprite as seen from the strongest
 // light above (not the flashlight or the player's own shots), or from
 // the sun where the player stands in it.

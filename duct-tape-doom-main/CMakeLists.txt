@@ -511,6 +511,10 @@ if(DOOM_BUILD_SDL)
                 -warp 1 2 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-keyed-door-shields PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_KEYED_SHIELDS=1;DOOM_TEST_MAP=2" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS keyed door shields:")
+            add_test(NAME gpu-sprite-flinch-grounding COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -nosound -window)
+            set_tests_properties(gpu-sprite-flinch-grounding PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_SPRITE_FLINCH_GROUNDING=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS sprite flinch grounding:")
             add_test(NAME gpu-console COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-console PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

@@ -178,14 +178,14 @@ static void layoutSettingsPanel(Uint32 drawableWidth,Uint32 drawableHeight,std::
     if(!I_Render3DSettingsOpen()&&(Menu_BrandOpen()||(!menuactive&&gamestate==GS_DEMOSCREEN))){
         // Anchor the prompt to the actual display corner, even when the
         // integer-scaled settings image would otherwise sit in the centre.
-        float promptScale=std::min(settingsScale,drawableWidth*.28f/230.f);
+        float promptScale=std::min(settingsScale,drawableWidth*.28f/I_Render3DShortcutPromptWidth());
         settingsQuad.clear();screenQuad(settingsQuad,-1,1,2,2,0,0,
             drawableWidth/(DOOM_SETTINGS_WIDTH*promptScale),drawableHeight/(DOOM_SETTINGS_HEIGHT*promptScale));
     }
     const unsigned *art=nullptr;int aw=0,ah=0,rect[4];
     int portraitKind=I_Render3DGuidePortrait(&art,&aw,&ah,rect);
     if(portraitKind){
-        if(portraitKind==2||!guidePortraitTexture||guidePortraitPixels!=art){
+        if(portraitKind>=2||!guidePortraitTexture||guidePortraitPixels!=art){
             bool replace=!guidePortraitTexture||guidePortraitPixels!=art;
             std::vector<unsigned> rgba((size_t)aw*ah);
             for(size_t i=0;i<rgba.size();++i){unsigned c=art[i];rgba[i]=(c&0xff00ff00u)|(c&255)<<16|(c>>16&255);}
@@ -195,7 +195,11 @@ static void layoutSettingsPanel(Uint32 drawableWidth,Uint32 drawableHeight,std::
         }
         float x=settingsOrigin[0]+rect[0]*settingsScale,y=settingsOrigin[1]+rect[1]*settingsScale;
         float pw=rect[2]*settingsScale,ph=rect[3]*settingsScale;
-        guidePortraitSmooth=portraitKind==2||(int)pw%aw!=0||(int)ph%ah!=0;
+        if(portraitKind==3){
+            x=8+std::max(0.f,drawableWidth-pw-16)*rect[0]/10000.f;
+            y=8+std::max(0.f,drawableHeight-ph-16)*rect[1]/10000.f;
+        }
+        guidePortraitSmooth=portraitKind>=2||(int)pw%aw!=0||(int)ph%ah!=0;
         screenQuad(guidePortraitQuad,2*x/drawableWidth-1,1-2*y/drawableHeight,2*pw/drawableWidth,2*ph/drawableHeight,0,0,1,1);
     }
     if(!logged){fprintf(stderr,"F4 settings: panel draw ready.\n");fflush(stderr);logged=true;}

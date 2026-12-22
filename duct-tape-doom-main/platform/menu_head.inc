@@ -11,7 +11,13 @@ static unsigned headRand(){headRandom^=headRandom<<13;headRandom^=headRandom>>17
 #ifdef DOOM_TEST_DRIVER
 static double headTestTime=-1;
 #endif
-void prepareMenuHead(bool playful){
+double menuHeadSeconds(){
+#ifdef DOOM_TEST_DRIVER
+    if(headTestTime>=0)return headTestTime;
+#endif
+    return SDL_GetTicksNS()*1e-9;
+}
+void prepareMenuHead(bool playful,bool roaming=false){
     if(headTexture.empty()){
         headRandom^=unsigned(SDL_GetTicksNS());
         auto png=SDL_LoadPNG_IO(SDL_IOFromConstMem(menuHeadPNG,sizeof(menuHeadPNG)),true);
@@ -20,10 +26,7 @@ void prepareMenuHead(bool playful){
         for(int x=0;x<rgba->w;++x){auto c=(const byte*)rgba->pixels+x*4;headTexture[x]=0xff000000u|(unsigned(c[0])<<16)|(unsigned(c[1])<<8)|c[2];}
         SDL_DestroySurface(rgba);
     }
-    headFrameTime=SDL_GetTicksNS();double t=headFrameTime*1e-9;
-#ifdef DOOM_TEST_DRIVER
-    if(headTestTime>=0)t=headTestTime;
-#endif
+    headFrameTime=SDL_GetTicksNS();double t=menuHeadSeconds();
     // Pose follows the render clock, not the 35-Hz simulation or a 15-fps cache.
     float dance=playful?1.f:.35f;
     static uint64_t lastDance=~uint64_t(0);static int move=0;uint64_t cycle=uint64_t(t/9);
@@ -33,15 +36,36 @@ void prepareMenuHead(bool playful){
     float yaw=.12f*std::sin(t*.6)+dance*active*(move==0?.55f*std::sin(t*4):move==3?.8f:0);
     float pitch=.06f*std::sin(t*.8)+dance*active*(move==1?.3f*std::sin(t*6):0);
     float roll=dance*active*(move==2?.25f*std::sin(t*5):0);
+    float bounce=0,stretch=1;
+    if(roaming){
+        yaw+=.3f*std::cos(t*.24);pitch+=.1f*std::cos(t*.19+1.4);roll+=.12f*std::sin(t*.19);
+        static uint64_t lastFlightDance=~uint64_t(0);static int flightMove=-1;static float direction=1;
+        uint64_t flightCycle=uint64_t(t/7);
+        if(flightCycle!=lastFlightDance){int next=int(headRand()%10);if(next==flightMove)next=(next+1)%10;flightMove=next;direction=headRand()&1?1.f:-1.f;lastFlightDance=flightCycle;}
+        float beat=float(t-std::floor(t/7)*7),p=std::clamp(beat/4.5f,0.f,1.f);
+        float turn=p*p*(3-2*p),envelope=std::sin(doomPi*p),dance=envelope*envelope;
+        switch(flightMove){
+        case 0:yaw+=direction*2*doomPi*turn;break; // Look all the way around.
+        case 1:roll+=direction*2*doomPi*turn;break; // Barrel roll.
+        case 2:pitch+=direction*2*doomPi*turn;break; // Somersault.
+        case 3:yaw+=direction*4*doomPi*turn;roll+=dance*.35f;break;
+        case 4:roll+=dance*.5f*std::sin(beat*7);bounce=dance*std::sin(beat*9)*5;break;
+        case 5:pitch+=dance*.5f*std::sin(beat*8);yaw+=dance*.25f*std::sin(beat*4);break;
+        case 6:yaw+=dance*.8f*std::sin(beat*4);pitch+=dance*.3f*std::sin(beat*8);break;
+        case 7:roll+=direction*2*doomPi*turn;yaw+=dance*.6f*std::sin(beat*5);break;
+        case 8:bounce=dance*std::sin(beat*10)*7;stretch=1+dance*.07f*std::sin(beat*10);pitch+=dance*.2f;break;
+        case 9:yaw+=direction*doomPi*dance;roll+=dance*.4f*std::sin(beat*6);break;
+        }
+    }
     float cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch),cr=std::cos(roll),sr=std::sin(roll);
     constexpr int raster=512,output=256;constexpr float supersample=raster/128.f;
     // Another 15% smaller than the previously reduced head. Translation is
     // subpixel inside the image, so floating never jumps whole menu pixels.
-    float centerX=64+(playful?float(std::sin(t*.35))*12:0);
-    float centerY=64+(playful?float(std::sin(t*.28))*18:0)+dance*active*std::sin(float(t*6))*2;
+    float centerX=64+(playful&&!roaming?float(std::sin(t*.35))*12:0);
+    float centerY=64+(playful&&!roaming?float(std::sin(t*.28))*18:0)+dance*active*std::sin(float(t*6))*2+bounce;
     std::vector<HeadPoint> points;points.reserve(std::size(menuHeadVertices));
     for(auto v:menuHeadVertices){float x=v.x*cy+v.z*sy,z=-v.x*sy+v.z*cy,y=v.y*cp-z*sp;z=v.y*sp+z*cp;
-        float xx=x*cr-y*sr;y=x*sr+y*cr;x=xx;float inv=1/(4-z);
+        float xx=x*cr-y*sr;y=(x*sr+y*cr)*stretch;x=xx/stretch;float inv=1/(4-z);
         points.push_back({x,y,z,v.u,(centerX+x*76.16f*inv)*supersample,(centerY-y*76.16f*inv)*supersample,inv});}
     headRaster.assign(raster*raster,0);headDepth.assign(raster*raster,-1e9f);
     for(size_t i=0;i<std::size(menuHeadIndices);i+=3){auto a=points[menuHeadIndices[i]],b=points[menuHeadIndices[i+1]],c=points[menuHeadIndices[i+2]];
