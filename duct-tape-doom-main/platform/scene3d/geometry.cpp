@@ -5,10 +5,13 @@
 #include "teleporter_preview.h"
 #include "secret_dissolve.h"
 #include "frame_workers.h"
+#include <atomic>
 #include "p_digwall.h"
 extern "C" {
 #include "p_solid.h"
 #include "p_destruction2.h"
+#include "p_rewind.h"
+extern int p_breakablewalls;
 }
 #include "../../../scene.h"
 #include "../../../map_world.h"
@@ -16,6 +19,8 @@ extern "C" {
 extern "C" int director_view_active;
 extern const lab::Scene *SV_Scene();
 extern const lab::MapWorld *SV_MapWorld();
+extern const lab::MapWorld *SV_PreviewDestruction(uint64_t*);
+extern uint64_t SV_PublishedDestruction();
 extern float SV_DoorRenderZ(float fraction);
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestProtectedBulletMarks(int,int,float,float,float);
@@ -748,6 +753,18 @@ static void playerShadow(const Uniforms &camera,float fraction) {
 }
 void geometry(const Uniforms &camera,float fraction) {
     prepareVoxelModels();
+#ifdef DOOM_TEST_DRIVER
+    testSolidSkinStage();
+    testSolidCraterSections();
+#endif
+    // Material decoding/palette conversion and first uploads belong to level
+    // warm-up, before a rocket starts the time-budgeted preparation path.
+    static unsigned craterWarmLevel=~0u;
+    if(p_destruction2&&p_breakablewalls&&craterWarmLevel!=r_levelserial){
+        craterWarmLevel=r_levelserial;
+        int rock=W_CheckNumForName((char*)"DIGROCK"),fallback=rock>=0?-1-rock:R_TextureNumForName((char*)"GRAY1");
+        for(int material=0;material<D2_MATERIALS;++material)d2Interior(material,fallback);
+    }
     const bool spike=M_CheckParm((char*)"-profilespikes")!=0;
     const bool detailed=spike||M_CheckParm((char*)"-profilegeometry")!=0;
     uint64_t mark=detailed?SDL_GetTicksNS():0;
@@ -787,6 +804,7 @@ void geometry(const Uniforms &camera,float fraction) {
         buildDigMesh();
         auto solidDiag=SDL_GetTicksNS();
         buildSolidMapMesh();
+        prepareSolidCraterTiles();
         auto doneDiag=SDL_GetTicksNS();
         if(M_CheckParm((char*)"-profileskins")&&gametic%5==0)printf("DOORGEOM tic %d wall %.3f dig %.3f solid %.3f ms\n",gametic,(digDiag-wallDiag)/1e6,(solidDiag-digDiag)/1e6,(doneDiag-solidDiag)/1e6);
     }

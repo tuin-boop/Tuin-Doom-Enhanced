@@ -1,0 +1,3 @@
+User-supplied kame.wav from C:/HansBubby/doom2016snds/kame.wav. Original WAV retained unchanged; audio.h embeds its unchanged stereo 16-bit PCM. Duration 17.28 s at 44100 Hz. User cues: charge 0–8.24 s; beam 8.24–14.09 s; explosion 14.09 s; tail ends 17.28 s. SHA256: 4cb6e4667971743526c1652e8aa12b7ffc00f8d6ca0ed68d4fe5b6cb2371ac90
+
+Final hand artwork is supplied by the user: charge-hands.png and fire-hands.png (837 x 471 RGBA, preserved unchanged). The first charges; the second is shown for beam/explosion phases. The engine samples them at 320 x 180 with nearest-neighbor pixels and the loaded Doom palette. Generated prototypes were replaced at the user's request and are not used in the game.

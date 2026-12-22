@@ -100,7 +100,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 slider("fov","Field of view",&s.fov,60,120,5,"Measured against the classic 4:3 view."),
                 check("widescreen","Widescreen",&s.widescreen,"Show more world at the sides rather than stretching it.")}},
             {"View",{
-                choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen"},{3,4},"Choose the minimal corner HUD or the full widescreen status bar. Press H during play to switch between them; rebind Change HUD in Main menu > Controls.",[](const Settings &d){return d.accelerated!=0;}),
+                choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen","Classic status bar"},{3,4,5},"Choose the minimal HUD, full widescreen bar or original-width classic bar. Press H during play to cycle through them; rebind Change HUD in Main menu > Controls.",[](const Settings &d){return d.accelerated!=0;}),
                 check("look","Mouse look",&s.look,"Mouse look tilts the camera; combat keeps DOOM's automatic aiming."),
                 check("invert_look","Invert mouse look",&s.invertLook,"Moving the mouse forward tilts the view down, like a flight stick.",
                     [](const Settings &d){return d.look!=0;}),
@@ -114,11 +114,14 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("key_pickup_hands","Key pickup hands",&s.keyPickupHands,"Quickly lower your weapon and show the collected keycard or skull. Firing cancels the animation.",[](const Settings &d){return d.accelerated!=0;}),
                 choice("helmet_face","Doomguy portrait",&s.helmetFace,{"Original","Silver helmet","Tan helmet","Silver helmet 2.0","Tan helmet 2.0"},{0,3,4,1,2},"Optional Boxart Doomguy helmets. Silver/Tan use the original artwork; 2.0 has the revised visor and faceplate. Works with classic and modern HUDs; keeps all 42 face states, including damage, turns, god mode and death."),
                 check("combat_notices","Combat achievements",&s.combatNotices,"Show close calls, multi-kills, barrel chains, fist kills and perfect clears. Boss, pickup and secret messages stay enabled."),
+                check("lag_indicator","Lag warning picture",&s.lagIndicator,"Show the supplied LAG picture in the top-right after a slow gameplay frame. Shakes briefly, then fades. Hidden during loading, menus, pause, photo mode and focus loss."),
+                slider("lag_threshold","Lag warning threshold (ms)",&s.lagThreshold,20,200,10,"A frame longer than this triggers the warning. Default 50 ms: a noticeable hitch, rather than normal frame variation. The first five seconds after loading or returning to play are ignored.",[](const Settings &d){return d.lagIndicator!=0;}),
                 check("fps","Show FPS and frame time",&s.fps,"Fullscreen counter: FPS, average frame time and the slowest frame in the last second. FPS also appears in the window title.")}},
             {"Saving",{
                 check("quick_confirm","Confirm quicksave and quickload",&s.quickConfirm,
                     "Ask before a quicksave overwrites its slot or a quickload replaces the game in progress. Off: the keys act at once.")}},
             {"Retro look",{
+                choice("retro_pixels","Retro rendering",&s.retroPixels,{"Off","Classic pixels","Fine pixels"},{0,200,400},"Chunky Doom-sized pixels and palette colours for the scene; HUD and menus stay sharp. Off restores normal presentation.",[](const Settings &d){return d.accelerated!=0;}),
                 check("ps2_style","PS2-style filter",&s.ps2Style,"Chunkier surface textures, stepped shading and a subtle warm color finish. Keeps geometry, collision, HUD and menus unchanged. Off restores your normal rendering settings.",[](const Settings &d){return d.accelerated!=0;}),
                 check("retro","Retro scanlines",&s.retro,"Dark lines between the rows of the picture, like an old CRT monitor."),
                 check("palette","Doom palette colors",&s.palette,"Quantize the final lighting and fog to the current WAD palette.")}}}},
@@ -593,6 +596,7 @@ template<class Visit> void eachOption(Settings &s,Visit visit) {
 static double oldDeath[4]={1,1,0,0},oldHit[2]={1,1},oldBlood[3]={1,1,1};   // varied, falls, ragdoll, blast; motion, flinch; blood, spray, shine
 static bool readOld[3],readNew[3];
 void readOption(Settings &s,const char *key,double value) {
+    if(!strcmp(key,"appearance_preset")){if(value>=-1&&value<=2&&value==std::floor(value))s.appearancePreset=(int)value;return;}
     if(!strcmp(key,"flashlight_hint_seen")){s.flashlightHintSeen=value!=0;return;}
     if(!strcmp(key,"hud_style")&&value>=0&&value<3){s.hudStyle=3;return;}
     static const char *const olds[][4]={{"varied_deaths","death_falls","death_ragdoll","death_blast"},{"death_motion","hit_flinch"},{"blood","blood_spray","blood_shine"}};
@@ -612,7 +616,7 @@ void readOption(Settings &s,const char *key,double value) {
 }
 void finishReading(Settings &s) {
     if(s.breakableWalls)s.impactDents=0;
-    if(s.hudStyle!=3&&s.hudStyle!=4)s.hudStyle=3;
+    if(s.hudStyle!=3&&s.hudStyle!=4&&s.hudStyle!=5)s.hudStyle=3;
     // Reserve Z for rewind and X for bullet time; migrate legacy lean bindings.
     if(M_ControlKeyAssigned(I_KeyboardScanKey(s.peekLeft)))s.peekLeft=s.peekRight==SDL_SCANCODE_V?SDL_SCANCODE_C:SDL_SCANCODE_V;
     if(M_ControlKeyAssigned(I_KeyboardScanKey(s.peekRight)))s.peekRight=s.peekLeft==SDL_SCANCODE_C?SDL_SCANCODE_V:SDL_SCANCODE_C;
@@ -622,6 +626,7 @@ void finishReading(Settings &s) {
     for(int g=0;g<3;++g)readOld[g]=readNew[g]=false;
 }
 void writeOptions(FILE *file,Settings &s) {
+    fprintf(file,"appearance_preset %d\n",s.appearancePreset);
     fprintf(file,"flashlight_hint_seen %d\n",s.flashlightHintSeen);
     eachOption(s,[&](Option &option) {
         if(option.kind==OptionKind::Slider)fprintf(file,"%s %g\n",option.key,*option.number);

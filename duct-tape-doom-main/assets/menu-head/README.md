@@ -1,0 +1,1 @@
+User-supplied tuin-head.glb and tuin-head_0.png, copied unchanged from HellDeck/assets/models. embedded.h contains the same indexed geometry and texture, with only the Y origin centered for menu presentation. Original model has 11032 vertices and 6456 triangles. No gameplay actor or RNG is used.

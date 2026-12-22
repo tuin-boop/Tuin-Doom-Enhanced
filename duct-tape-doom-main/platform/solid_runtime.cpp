@@ -6,6 +6,7 @@
 #include <cstring>
 #include <algorithm>
 #include <future>
+#include <memory>
 extern "C" {
 #include "doomstat.h"
 #include "p_local.h"
@@ -241,7 +242,7 @@ static std::vector<PendingCollapse> pendingCollapses;
 static std::vector<FallingSupport> fallingSupports;
 static unsigned collapseLevel=~0u;
 static int collapseGeneration=0,collapseTic=-1;
-static void impact(float *point,int owner,float radius,float depth,bool smallChips=false);
+static void impact(float *point,int owner,float radius,float depth,bool smallChips=false,bool spherical=false);
 static void collapseSync(){
  if(collapseLevel!=r_levelserial||(!sv_chain_collapses&&!p_destruction2)||!p_breakablewalls){pendingCollapses.clear();fallingSupports.clear();collapseLevel=r_levelserial;}
 }
@@ -249,16 +250,19 @@ struct D2BlastRequest {
  lab::MapCut cut;int material,texture,generation,due;float chipScale=1;
 };
 struct D2BlastResult {
- lab::MapWorld world;std::vector<size_t> indices;std::vector<lab::Vec> crumbled;uint64_t version;double ms=0;
+ lab::MapWorld world;std::vector<size_t> indices;std::vector<lab::Vec> crumbled;uint64_t version,ticket=0;double ms=0;
 };
 static std::vector<D2BlastRequest> d2BlastQueue;
 static std::future<D2BlastResult> d2BlastJob;
 static size_t d2BlastCount=0;
+static std::unique_ptr<D2BlastResult> d2Prepared;
+static uint64_t d2Ticket=0,d2PublishedTicket=0;
 static bool d2LastPublishPrepared=false; // Profiling/test observation only.
 static void d2CancelBlasts(){
  // Worker reads private C++ data only. Join before forgetting its future,
  // never apply an old level's or a rewound timeline's result.
  if(d2BlastJob.valid()){d2BlastJob.wait();try{d2BlastJob.get();}catch(...){}}
+ d2Prepared.reset();++d2Ticket;d2PublishedTicket=0;
  d2BlastCount=0;d2BlastQueue.clear();
 }
 static bool d2ApplyCut(lab::MapWorld& world,const lab::MapCut& c){
@@ -276,13 +280,13 @@ static void d2FinishedCut(const D2BlastRequest& request,size_t index){
  else if(pendingCollapses.size()<16)pendingCollapses.push_back({index,leveltime+18,request.generation});
 }
 static void d2StartBlasts(){
- if(d2BlastJob.valid()||d2BlastQueue.empty())return;
+ if(d2BlastJob.valid()||d2Prepared||d2BlastQueue.empty())return;
  // Batch same-tick blast faces together. The bounded queue has one worker;
  // it cannot create a thread per fragment or read mutable engine globals.
  d2BlastCount=0;std::vector<lab::MapCut> cuts;
  for(const auto& r:d2BlastQueue){if(r.due!=d2BlastQueue.front().due)break;cuts.push_back(r.cut);++d2BlastCount;}
  auto start=std::chrono::steady_clock::now();
- auto snapshot=mapWorld.blastSnapshot(cuts);auto version=mapWorld.editVersion();
+ auto snapshot=mapWorld.blastSnapshot(cuts);auto version=mapWorld.editVersion();auto ticket=++d2Ticket;
  // SV_Tick runs before the movers. Predict their intervening normal steps
  // using copied values only. A blocked/reversed door fails validation at
  // publication and takes the conservative current-height rebase path.
@@ -297,8 +301,8 @@ static void d2StartBlasts(){
  }
  if(M_CheckParm((char*)"-profilesolid"))printf("SOLID background snapshot tic %d faces %zu %.3f ms\n",leveltime,d2BlastCount,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
  try{
-  d2BlastJob=std::async(std::launch::async,[world=std::move(snapshot),cuts=std::move(cuts),heights=std::move(heights),version]()mutable{
-   auto start=std::chrono::steady_clock::now();D2BlastResult result;result.version=version;
+  d2BlastJob=std::async(std::launch::async,[world=std::move(snapshot),cuts=std::move(cuts),heights=std::move(heights),version,ticket]()mutable{
+   auto start=std::chrono::steady_clock::now();D2BlastResult result;result.version=version;result.ticket=ticket;
    for(const auto& h:heights)world.heights(int(h[0]),h[1],h[2]);
    for(const auto& c:cuts){bool applied=d2ApplyCut(world,c);result.indices.push_back(applied?world.cutCount()-1:size_t(-1));
     if(applied&&c.sector>=0){auto removed=world.crumble();result.crumbled.insert(result.crumbled.end(),removed.begin(),removed.end());}}
@@ -324,13 +328,14 @@ static void d2PollBlasts(bool finish){
   size_t count=d2BlastCount?d2BlastCount:d2BlastQueue.size();bool installed=false;
   std::vector<size_t> indices;std::vector<lab::Vec> crumbled;double workerMs=0;
   auto start=std::chrono::steady_clock::now();
-  if(d2BlastJob.valid())try{
-   auto result=d2BlastJob.get();indices=std::move(result.indices);crumbled=std::move(result.crumbled);workerMs=result.ms;
+  if(d2Prepared||d2BlastJob.valid())try{
+   auto result=d2Prepared?std::move(*d2Prepared):d2BlastJob.get();d2Prepared.reset();indices=std::move(result.indices);crumbled=std::move(result.crumbled);workerMs=result.ms;
    installed=mapWorld.commitBlasts(std::move(result.world),result.version);
+   d2PublishedTicket=installed?result.ticket:0;
   }catch(...){installed=false;}
   // Gunfire, a moving sector or a collapse may have changed the field while
   // it was built. Reapply against that field; never overwrite newer damage.
-  if(!installed){indices.clear();crumbled.clear();for(size_t n=0;n<count;++n){const auto& c=d2BlastQueue[n].cut;
+  if(!installed){d2PublishedTicket=0;indices.clear();crumbled.clear();for(size_t n=0;n<count;++n){const auto& c=d2BlastQueue[n].cut;
    bool applied=d2ApplyCut(mapWorld,c);indices.push_back(applied?mapWorld.cutCount()-1:size_t(-1));
    if(applied&&c.sector>=0){auto removed=mapWorld.crumble();crumbled.insert(crumbled.end(),removed.begin(),removed.end());}}}
   d2LastPublishPrepared=installed;
@@ -341,6 +346,24 @@ static void d2PollBlasts(bool finish){
   d2StartBlasts();
  }
 }
+// Renderer-only preview. Taking a ready result never changes live collision or
+// the deterministic publication tick. The private field stays immutable here.
+const lab::MapWorld *SV_PreviewDestruction(uint64_t *ticket){
+ if(!p_destruction2||!p_breakablewalls||d2BlastQueue.empty())return nullptr;
+ // Moving surfaces keep the existing predicted-height publication path.
+ size_t count=0;for(const auto& request:d2BlastQueue){if(request.due!=d2BlastQueue.front().due)break;++count;}
+ for(size_t n=0;n<count;++n){const auto& cut=d2BlastQueue[n].cut;
+  if(cut.sector>=0&&sectorMoves(cut.sector,cut.plane))return nullptr;
+ }
+ // Start between ticks as soon as the complete impact batch is available.
+ d2StartBlasts();
+ if(!d2Prepared&&d2BlastJob.valid()&&d2BlastJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+  try{d2Prepared=std::make_unique<D2BlastResult>(d2BlastJob.get());}catch(...){return nullptr;}
+ }
+ if(!d2Prepared)return nullptr;
+ *ticket=d2Prepared->ticket;return &d2Prepared->world;
+}
+uint64_t SV_PublishedDestruction(){return d2PublishedTicket;}
 extern "C" void SV_FinishDestruction(){d2PollBlasts(true);}
 extern "C" int I_TestBackgroundBlasts(){
  auto fail=[](const char* why){fprintf(stderr,"FAIL background destruction: %s\n",why);return -1;};
@@ -362,9 +385,13 @@ extern "C" int I_TestBackgroundBlasts(){
  ++leveltime;d2PollBlasts();P_RewindCapture();
  if(!d2BlastJob.valid())return fail("worker was not launched");
  d2BlastJob.wait(); // Even a completed worker must not publish before its tick.
+ uint64_t previewTicket=0;const auto *preview=SV_PreviewDestruction(&previewTicket);
+ if(!preview||preview->cutCount()!=expectedCount||!d2Prepared)return fail("ready immutable preview missing");
+ d2StartBlasts();if(d2BlastJob.valid())return fail("preview started duplicate worker");
  if(mapWorld.cutCount()!=original)return fail("worker published early");
  ++leveltime;d2PollBlasts();P_RewindCapture();
  if(!d2BlastQueue.empty()||mapWorld.cutCount()!=expectedCount)return fail("deadline did not publish");
+ if(SV_PublishedDestruction()!=previewTicket||d2Prepared)return fail("preview publication ticket did not match");
  for(const auto& entry:expected.tiles())if(mapWorld.tile(entry.first).volume.density!=entry.second.volume.density)return fail("serial field differs");
  P_RewindKey(1);P_RewindTicker();P_RewindKey(0);P_RewindTicker();
  if(leveltime!=start+1||mapWorld.cutCount()!=original||d2BlastQueue.size()!=1)return fail("rewind lost pending request");
@@ -411,7 +438,7 @@ extern "C" int I_TestBackgroundBlasts(){
   d2BlastQueue.push_back(reversed);d2StartBlasts();p_breachdoors=0;d2PollBlasts(true);
   if(!d2BlastQueue.empty()||d2BlastJob.valid()||mapWorld.cutCount()!=protectedCount)return fail("door-breach disable left queued damage active");
  }
- P_RewindClear();fprintf(stderr,"PASS background destruction: real impact dispatch, fixed deadline, serial-equivalent field, pending rewind, pending save/load, stale rebase, disable cancellation\n");
+ P_RewindClear();fprintf(stderr,"PASS background destruction: real impact dispatch, immutable preview and publication ticket, fixed deadline, serial-equivalent field, pending rewind, pending save/load, stale rebase, disable cancellation\n");
  fprintf(stderr,"PASS background door damage: bullet dispatch, predicted opening height, worker publication, anchored crater, reversal rebase\n");
  return 1;
 }
@@ -501,7 +528,7 @@ float SV_Trace(float x,float y,float z,float dx,float dy,float dz,float *point,i
  if(owner)*owner=selected;
  return hit.distance/distance;
 }
-static void impact(float *point,int owner,float radius,float depth,bool smallChips){
+static void impact(float *point,int owner,float radius,float depth,bool smallChips,bool spherical){
  if(!SV_Active())return;
  if(SV_MapMode()){
   if(!p_breakablewalls)return;
@@ -513,7 +540,7 @@ static void impact(float *point,int owner,float radius,float depth,bool smallChi
   }
   int sector=-1,plane=0;float anchor=0;
   lab::Vec origin{point[0],point[1],point[2]},inward{-point[3],-point[4],-point[5]};
-  float gain=std::abs(point[5])>.8f?1.f:std::clamp(float(p_wall_damage)/100,1.f,5.f);
+  float gain=spherical||std::abs(point[5])>.8f?1.f:std::clamp(float(p_wall_damage)/100,1.f,5.f);
   float stretch=depth>0?std::max(.01f,depth*2/radius)*gain:gain;
   lab::Vec center=origin+inward*(depth>0?-depth*gain:radius*.4f*gain);
   // Include the entire anisotropic cut and its inward offset, not just the hit.
@@ -528,7 +555,7 @@ static void impact(float *point,int owner,float radius,float depth,bool smallChi
   if(sector>=0&&!sectorMoves(sector,plane))sector=-1;
   int material=D2_CONCRETE,texture=-1;
   if(p_destruction2){material=D2_Surface(origin.x,origin.y,origin.z,point[3],point[4],point[5],&texture);
-   float scale=D2_Strength(material);radius=std::clamp(radius*std::sqrt(scale),1.f,64.f);depth*=scale;
+   float scale=D2_Strength(material);radius=std::clamp(radius*std::sqrt(scale),1.f,spherical?128.f:64.f);depth*=scale;
    stretch=depth>0?std::max(.01f,depth*2/radius)*gain:gain;
    center=origin+inward*(depth>0?-depth*gain:radius*.4f*gain);
   }
@@ -592,6 +619,9 @@ static void impact(float *point,int owner,float radius,float depth,bool smallChi
  scene.blast({point[0]-point[3]*radius*.4f,point[1]-point[4]*radius*.4f,point[2]-point[5]*radius*.4f},radius,owner);
  if(M_CheckParm((char*)"-profilesolid"))printf("SOLID impact owner %d radius %.0f: %.3f ms\n",owner,radius,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());
 }
+// A single isotropic volume for the energy-test explosion. Reuse normal
+// surface shields, material strength, depth caps and background publication.
+void SV_SphericalImpact(float *point,float radius){impact(point,0,radius,0,false,true);}
 void SV_Impact(float *point,int owner,float radius){
  if(SV_MapMode()&&radius<=2)impact(point,owner,4,.12f,true);
  else impact(point,owner,radius,0);
@@ -612,13 +642,11 @@ void SV_Missile(mobj_t *m){
 // Actor collisions stop a missile before its forward surface trace. Probe
 // the victim's actual support, including excavated floors, before death moves it.
 int SV_ActorGroundImpact(mobj_t *m,mobj_t *victim){
- if(!m||!victim||!SV_MapMode()||!SV_Active()||!p_breakablewalls)return 0;
+ if(!m||!victim||m->type!=MT_ROCKET||!SV_MapMode()||!SV_Active()||!p_breakablewalls)return 0;
  if(!(m->target&&m->target->player?p_player_surface_damage:p_monster_surface_damage))return 0;
  float hit[6];int owner;
  if(SV_Trace(unit(victim->x),unit(victim->y),unit(victim->z)+2,0,0,-6,hit,&owner)>=1||hit[5]<.5f)return 0;
- float radius=m->type==MT_PLASMA?8.f:24.f;
- float depth=m->type==MT_ROCKET?4.f:m->type==MT_BFG?8.f:m->type==MT_PLASMA?.35f:.5f;
- impact(hit,owner,radius,depth,m->type==MT_PLASMA);
+ impact(hit,owner,24.f,4.f);
  if(R_RubbleImpact)R_RubbleImpact(m->type,hit[0],hit[1],hit[2],hit[3],hit[4],hit[5]);
  return 1;
 }

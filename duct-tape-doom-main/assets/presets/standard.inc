@@ -1,0 +1,22 @@
+// User-selected Standard appearance, captured from the applied profile.
+s.retroPixels=0;
+s.palette=1;
+s.retro=0;
+s.filter=0;
+s.spriteFilter=0;
+s.ps2Style=1;
+s.msaa=0;
+s.emissive=0;
+s.detail=0;
+s.fog=0;
+s.reflections=0;
+s.sun=0;
+s.bounce=0;
+s.voxelModels=1;
+s.hudStyle=5;
+s.quakeRocketImpact=0;
+s.impactDents=1;
+s.breakableWalls=0;
+s.destruction2=0;
+s.playerSurfaceDamage=1;
+s.monsterSurfaceDamage=1;

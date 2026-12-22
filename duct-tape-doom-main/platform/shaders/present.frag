@@ -9,10 +9,35 @@ layout(std140,set=3,binding=0) uniform HudRect { vec4 hudRect; vec4 hudDock; };
 layout(std140,set=3,binding=1) uniform Camera CAMERA_BLOCK c;
 layout(set=2,binding=4) uniform sampler2D photoDepth;
 layout(std140,set=3,binding=2) uniform Photo { vec4 photo; vec4 shutter; };
+layout(set=2,binding=5) uniform sampler2D retroHud;
 layout(location=0) out vec4 outColor;
+// Preserve all UI at native overlay resolution, including animated HUDs.
+float uiCoverage(vec2 at){
+    vec2 uv=(at-hudRect.xy)/hudRect.zw;
+    float a=0.;
+    if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThanEqual(uv,vec2(1))))a=textureLod(hud,vec2(uv.x,uv.y*.5),0).a;
+    if(at.y>=hudDock.z)a=1.;
+    for(int group=0;group<3;++group){
+        float shift=hudDock.x*(group==0?-hudRect.x:group==2?1.-hudRect.x-hudRect.z:0.);
+        vec2 p=(at-hudRect.xy-vec2(shift,0))/hudRect.zw;
+        float lo=group==0?0.:group==1?136./320.:202./320.;
+        float hi=group==0?136./320.:group==1?202./320.:1.;
+        if(p.x>=lo&&p.x<hi&&p.y>=0.&&p.y<=1.)a=max(a,textureLod(hud,vec2(p.x,.5+p.y*.5),0).a);
+        p.y-=max(0.,hudDock.w);
+        if(hudDock.w>=0.&&p.x>=lo&&p.x<hi&&p.y>=0.&&p.y<=1.)a=max(a,textureLod(retroHud,p,0).a);
+    }
+    return a;
+}
 float photoZ(vec2 uv){float d=textureLod(photoDepth,uv,0).r;return c.projection.z*c.projection.w/(c.projection.w-d*(c.projection.w-c.projection.z));}
 void main() {
-    vec4 color=textureLod(image,vUV,0.0);
+    vec2 sceneUV=vUV;
+    bool chunky=hudDock.y>0.;
+    if(chunky){
+        vec2 grid=vec2(hudDock.y*1.6*float(textureSize(image,0).x)/float(textureSize(image,0).y)/(4./3.),hudDock.y);
+        vec2 snapped=(floor(vUV*grid)+.5)/grid;
+        if(uiCoverage(vUV)<.01&&uiCoverage(snapped)<.01)sceneUV=snapped;else chunky=false;
+    }
+    vec4 color=chunky?texelFetch(image,clamp(ivec2(sceneUV*vec2(textureSize(image,0))),ivec2(0),textureSize(image,0)-1),0):textureLod(image,vUV,0.0);
     if(photo.x>0.5&&photo.y>0.0){
         float z=photoZ(vUV),coc=clamp(abs(z-photo.z)/max(z,1.0)*photo.y*5.0,0.0,12.0);
         vec3 sum=color.rgb;float total=1.0;
@@ -47,14 +72,14 @@ void main() {
                 coverage=max(coverage,textureLod(hud,vec2(panel.x,.5+panel.y*.5),0.0).a);
         }
         // Screen-like additive glow retains detail without clipping to white.
-        vec3 glow=textureLod(bloom,vUV,0.0).rgb*(1.0-coverage)*0.8;
+        vec3 glow=textureLod(bloom,sceneUV,0.0).rgb*(1.0-coverage)*0.8;
         color.rgb=1.0-(1.0-color.rgb)*exp(-glow);
     }
     // Detailed skies keep continuous cloud and haze gradients. The sky
     // marks them with alpha 254/255, below the heat-haze threshold; solid
     // world surfaces retain their palette option and ordinary alpha.
     bool smoothSky=color.a>0.995&&color.a<0.998;
-    if(c.materials.w>0.0&&!smoothSky) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
+    if((c.materials.w>0.0&&!smoothSky)||chunky) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
     if(photo.x>0.5){
         float l=dot(color.rgb,vec3(.2126,.7152,.0722));
         if(photo.w==1.0)color.rgb=vec3(l);

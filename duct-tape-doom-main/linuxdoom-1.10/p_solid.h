@@ -21,6 +21,7 @@ int SV_ActorGroundImpact(mobj_t *missile,mobj_t *victim);
 void SV_MonsterContact(mobj_t *missile,mobj_t *victim);
 float SV_Trace(float x,float y,float z,float dx,float dy,float dz,float *point,int *owner);
 void SV_Impact(float *point,int owner,float radius);
+void SV_SphericalImpact(float *point,float radius);
 void SV_Blast(mobj_t *thing,int radius);
 int SV_Sight(mobj_t *a,mobj_t *b);
 int SV_SaveSize(void);

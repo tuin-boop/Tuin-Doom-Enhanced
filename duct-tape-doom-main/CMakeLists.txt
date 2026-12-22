@@ -427,6 +427,9 @@ if(DOOM_BUILD_SDL)
     endif()
     # Heretic is intentionally omitted from this Doom distribution.
     if(BUILD_TESTING)
+        add_executable(doom-lag-indicator-tests tests/lag_indicator.cpp)
+        target_compile_features(doom-lag-indicator-tests PRIVATE cxx_std_17)
+        add_test(NAME lag-indicator COMMAND doom-lag-indicator-tests)
         add_executable(doom-romero-notes-tests tests/romero_notes.cpp)
         target_compile_features(doom-romero-notes-tests PRIVATE cxx_std_17)
         add_test(NAME romero-commentary COMMAND doom-romero-notes-tests)
@@ -508,6 +511,11 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-console PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_CONSOLE=1" TIMEOUT 60)
+            add_test(NAME gpu-options-home COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -nosound -window)
+            set_tests_properties(gpu-options-home PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_ENV_MENU=1" TIMEOUT 90
+                PASS_REGULAR_EXPRESSION "PASS simple F4 home")
             add_test(NAME gpu-settings-search COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-settings-search PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
@@ -537,6 +545,26 @@ if(DOOM_BUILD_SDL)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/moving-door-data")
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data")
             file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nbreakable_walls 1\ndestruction2 1\n")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/kamehameha-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/kamehameha-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nbreakable_walls 1\ndestruction2 1\n")
+            add_test(NAME gpu-rocket-actor-ground COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window)
+            set_tests_properties(gpu-rocket-actor-ground PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_ACTOR_GROUND=1"
+                PASS_REGULAR_EXPRESSION "PASS actor ground impacts: rockets only")
+            add_test(NAME gpu-kamehameha COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window)
+            set_tests_properties(gpu-kamehameha PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/kamehameha-data"
+                TIMEOUT 90 ENVIRONMENT "DOOM_TEST_KAMEHAMEHA=1" PASS_REGULAR_EXPRESSION "PASS Kamehameha timed charge")
+            add_test(NAME gpu-crater-sections COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000 -testcratersections -verifycratersections)
+            set_tests_properties(gpu-crater-sections PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 PASS_REGULAR_EXPRESSION "PASS crater section reuse:")
+            add_test(NAME gpu-staged-skins COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000 -teststagedskins -verifystagedskins)
+            set_tests_properties(gpu-staged-skins PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"
+                TIMEOUT 90 PASS_REGULAR_EXPRESSION "PASS staged wall/floor clipping:")
             add_test(NAME gpu-destruction2 COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-destruction2 PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/destruction2-data"

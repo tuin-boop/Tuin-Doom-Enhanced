@@ -10,6 +10,7 @@ static const ConsoleCommand consoleCommands[]={
     {"god","iddqd","Toggle god mode"},{"giveall","idkfa","Weapons, ammo, armor and keys"},
     {"noclip","idclip","Walk through walls"},{"notarget","notarget","Monsters ignore you"},
     {"fly","idfly","Toggle flight"},
+    {"kamehameha","kamehameha","BFG destruction test: timed charge, beam and explosion"},
     {"netmode",nullptr,"Local respawns at map start; netmode on/off"},
     {"johnromeroboomstick","johnromeroboomstick","Give and equip the super shotgun"},
     {"johnromerogod","johnromerogod","Toggle Romero rockets"},

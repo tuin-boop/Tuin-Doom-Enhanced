@@ -8,5 +8,6 @@ extern std::vector<Vertex> retroWideHudQuad;
 void drawRetroHud();
 void beginRetroHudChange(int from,int to);
 float retroHudStatusHeight();
+float retroHudWorldStatusHeight();
 void buildRetroWideHud(float uiWidth,int screenWidth);
 }

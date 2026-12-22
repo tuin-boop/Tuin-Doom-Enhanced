@@ -12,6 +12,9 @@ int gametic = 100, consoleplayer = 1, gamemap = 1, snd_SfxVolume = 15;
 int numflats = 2, firstflat, numlumps;
 unsigned r_levelserial = 1;
 gamestate_t gamestate = GS_LEVEL;
+boolean paused, menuactive;
+double (*R_KamehamehaAudio)(int,double);
+int P_RewindActive(void) { return 0; }
 player_t players[MAXPLAYERS];
 thinker_t thinkercap;
 lumpinfo_t *lumpinfo;

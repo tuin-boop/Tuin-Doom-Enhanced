@@ -272,7 +272,7 @@ void applySettings() {
     if(gameWindow&&bool(SDL_GetWindowFlags(gameWindow)&SDL_WINDOW_FULLSCREEN)!=bool(settings.fullscreen))
         SDL_SetWindowFullscreen(gameWindow,settings.fullscreen!=0);
     R_AcceleratedView=settings.accelerated?acceleratedView:nullptr;
-    if(settings.hudStyle!=3&&settings.hudStyle!=4)settings.hudStyle=3;
+    if(settings.hudStyle!=3&&settings.hudStyle!=4&&settings.hudStyle!=5)settings.hudStyle=3;
     r_modernhud=settings.accelerated;
     M_CycleHUD=settings.accelerated?I_Render3DCycleHUD:nullptr;
     st_helmet_style=settings.helmetFace;
@@ -567,7 +567,7 @@ FrameView prepareFrame(int w,int h) {
     float worldW=uiWidth*scaledviewwidth/320,worldH=uiHeight*viewheight/200.0f;
     if(settings.widescreen&&scaledviewwidth==320)
     { worldX=0;worldY=0;worldW=w;worldH=h-uiHeight*(1-viewheight/200.0f); }
-    const float statusHeight=retroHudStatusHeight();
+    const float statusHeight=retroHudWorldStatusHeight();
     worldH=std::max(1.f,worldH-uiHeight*statusHeight/200.f);
     float referenceAspect=(4.0f/3)*(scaledviewwidth/320.0f)/((viewheight-statusHeight)/200.0f);
     camera.projection[1]=referenceAspect/tan(settings.fov*doomPi/360);
@@ -1255,8 +1255,8 @@ void I_Render3DWheelStick(float x,float y) {
 int I_Render3DModernHUD(void) {return settings.accelerated;}
 int I_Render3DCycleHUD(void) {
     if(!settings.accelerated)return 0;
-    beginRetroHudChange(settings.hudStyle,settings.hudStyle==3?4:3);
-    settings.hudStyle=settings.hudStyle==3?4:3;
+    beginRetroHudChange(settings.hudStyle,settings.hudStyle==5?3:settings.hudStyle+1);
+    settings.hudStyle=settings.hudStyle==5?3:settings.hudStyle+1;
     settingsChanged();return 1;
 }
 void I_Render3DFullscreenChanged(int enabled) {settings.fullscreen=enabled!=0;}

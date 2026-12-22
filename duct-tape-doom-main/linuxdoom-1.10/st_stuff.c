@@ -1,3 +1,4 @@
+#include "p_kamehameha.h"
 // Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
 //
@@ -489,6 +490,8 @@ static unsigned char cheat_notarget_seq[] = {
 unsigned p_romero_serial;
 static unsigned char cheat_romero_seq[] = {SCRAMBLE('j'),SCRAMBLE('o'),SCRAMBLE('h'),SCRAMBLE('n'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('m'),SCRAMBLE('e'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('g'),SCRAMBLE('o'),SCRAMBLE('d'),0xff};
 static cheatseq_t cheat_romero={cheat_romero_seq,0};
+static unsigned char cheat_kame_seq[]={SCRAMBLE('k'),SCRAMBLE('a'),SCRAMBLE('m'),SCRAMBLE('e'),SCRAMBLE('h'),SCRAMBLE('a'),SCRAMBLE('m'),SCRAMBLE('e'),SCRAMBLE('h'),SCRAMBLE('a'),0xff};
+static cheatseq_t cheat_kame={cheat_kame_seq,0};
 static unsigned char cheat_boomstick_seq[]={SCRAMBLE('j'),SCRAMBLE('o'),SCRAMBLE('h'),SCRAMBLE('n'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('m'),SCRAMBLE('e'),SCRAMBLE('r'),SCRAMBLE('o'),SCRAMBLE('b'),SCRAMBLE('o'),SCRAMBLE('o'),SCRAMBLE('m'),SCRAMBLE('s'),SCRAMBLE('t'),SCRAMBLE('i'),SCRAMBLE('c'),SCRAMBLE('k'),0xff};
 static cheatseq_t cheat_boomstick={cheat_boomstick_seq,0};
 static cheatseq_t cheat_notarget = { cheat_notarget_seq, 0 };
@@ -586,6 +589,7 @@ ST_Responder (event_t* ev)
       plyr->message = debugnotarget ? "NOTARGET ON" : "NOTARGET OFF";
     }
 
+    if(!netgame&&!demoplayback&&!demorecording&&!arcade_active&&P_DebugAllowed()&&cht_CheckCheat(&cheat_kame,ev->data1))P_KamehamehaToggle(plyr);
     if (!netgame && !demoplayback && !demorecording && cht_CheckCheat(&cheat_romero, ev->data1)) {
       plyr->cheats ^= CF_ROMERO;
       ++p_romero_serial;

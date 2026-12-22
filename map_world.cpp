@@ -200,7 +200,7 @@ bool MapWorld::blast(Vec c,float r,int sector,int plane,float anchor,Vec capOrig
 }
 MapWorld MapWorld::blastSnapshot(const std::vector<MapCut>& batch)const{
  MapWorld copy;copy.source=source.workerSnapshot();copy.cuts=cuts;copy.planes=planes;
- copy.nextRevision=nextRevision;copy.editGeneration=editGeneration;
+ copy.nextRevision=nextRevision;copy.rewindEpoch=rewindEpoch;copy.editGeneration=editGeneration;
  copy.structureGeneration=structureGeneration;copy.snapshotBaseCuts=cuts.size();
  // Copy only the affected tiles, never all accumulated map damage.
  for(const auto& cut:batch){

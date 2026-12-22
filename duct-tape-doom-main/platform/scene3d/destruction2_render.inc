@@ -39,16 +39,19 @@ static int d2Interior(int material,int fallback,int source=-1){
     }
     return key;
 }
+// Private, immutable worker result used only while staging crater vertices.
+static const lab::MapWorld *d2MaterialWorldOverride=nullptr;
 static int d2SurfaceMaterial(lab::Vec p,lab::Vec normal,int *texture=nullptr){
     static unsigned serial=~0u,revision=~0u;
     static std::map<std::array<int,4>,std::pair<int,int>> cache;
     static std::map<std::array<float,6>,std::pair<int,int>> sourceMaterials;
     struct Source {lab::Vec center,normal;float radius,stretch;int material,texture;};
     static std::vector<Source> sources;
-    const auto *world=SV_MapWorld();
-    if(serial!=r_levelserial||revision!=(world?world->revision():0)){
+    const auto *world=d2MaterialWorldOverride?d2MaterialWorldOverride:SV_MapWorld();
+    static const lab::MapWorld *materialWorld=nullptr;
+    if(materialWorld!=world||serial!=r_levelserial||revision!=(world?world->revision():0)){
         if(serial!=r_levelserial)sourceMaterials.clear();
-        serial=r_levelserial;revision=world?world->revision():0;cache.clear();sources.clear();
+        materialWorld=world;serial=r_levelserial;revision=world?world->revision():0;cache.clear();sources.clear();
         if(world)for(const auto &cut:world->damageCuts()){
             if(lab::length(cut.capNormal)<.5f)continue;
             auto origin=cut.capOrigin,center=cut.center;

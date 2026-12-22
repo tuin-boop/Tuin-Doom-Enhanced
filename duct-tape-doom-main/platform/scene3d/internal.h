@@ -770,5 +770,6 @@ void windHeading(float &x,float &y); float windAmount();
 void addDoorwayLights(std::vector<BakeLight>&,std::vector<int>&,int);
 bool gpuSunBake(const std::vector<std::array<float,4>>&,const float*,std::vector<uint8_t>&);
 void roomPulseBegin();void roomPulseAdd(float,float,float,float);float roomPulse(const sector_t*,float);void roomPulseShutdown();
+void drawKamehameha(const Uniforms &camera);void kamehamehaLights(const Uniforms &camera);
 } // namespace doom3d
 #endif

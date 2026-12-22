@@ -75,6 +75,12 @@ int main(){try{
    check(actual.chunks.size()==entry.second.volume.chunks.size(),"Worker mesh differs from serial blasts");
   }
   seams(live);
+  live.rewindRestore(live.rewindState());
+  auto stamped=live.blastSnapshot(batch);
+  for(const auto& entry:stamped.tiles()){
+   auto lo=entry.second.volume.origin,hi=lo+Vec{8,8,8};
+   check(stamped.skinStamp(lo,hi)==live.skinStamp(lo,hi),"Worker lost rewind epoch in skin fingerprint");
+  }
   Hit expectedHit;bool expectedRay=reference.ray({0,0,64},{1,0,0},400,expectedHit);
   check(live.ray({0,0,64},{1,0,0},400,hit)==expectedRay&&(!expectedRay||std::abs(hit.distance-expectedHit.distance)<.001f),"Published crater did not update collision");
   version=live.editVersion();auto stale=live.blastSnapshot(batch);

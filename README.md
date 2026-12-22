@@ -6,9 +6,13 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [December 22 update](docs/changes/RELEASE-2026-12-22-OPTIONS-DESTRUCTION.md) adds the Doom-font F4 menu, Standard/Classic/Explosive 2.0 presets, optional Retro pixels, a 3D Doomguy helper, a third classic HUD, smoother Destruction 2.0, a lag indicator and the experimental Kamehameha cheat. It fixes weapon-switch settling and makes Classic restore normal chaingun speed.
+
 ![Tuin Engine pixel logo](assets/branding/tuin-engine-logo.png)
 
 ## Latest update
+
+The [new F4 options page](RETRO-OPTIONS-MENU.md) uses Doom lettering, with detailed controls behind **Advanced options**. It adds Standard, Classic and Explosive 2.0 presets, an off-by-default Retro rendering filter, and the supplied animated 3D Doomguy head with 48 rotating tips. The head also performs small idle dances in the main menu.
 
 The [HUD feedback and monster sight update](docs/changes/RELEASE-2026-12-21-HUD-SIGHT.md) adds a brief damage shake to the minimal HUD's face and health percentage, centers full-HUD key icons, and speeds up monster sight checks through unchanged geometry. Excavations and sliding doors keep detailed checks. The repeatable Arachnotron sight hitch in the WALLTEST save was absent after the fix.
 

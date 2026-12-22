@@ -66,6 +66,7 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 
 #include "p_local.h"
 #include "p_solid.h"
+#include "p_kamehameha.h"
 #include "p_digwall.h"
 
 #include "s_sound.h"
@@ -361,8 +362,9 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	consistancy[consoleplayer][maketic%BACKUPTICS];
 
 
+    int kameTool=players[consoleplayer].readyweapon==wp_bfg&&P_KamehamehaEnabled(&players[consoleplayer]);
     int flashlightTool=R_RunReplayLight&&R_RunReplayLight()==1&&!netgame&&!demoplayback&&!demorecording;
-    p_runaux=(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
+    p_runaux=(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(mousebuttons[1]||controlleraltgesture)&&!kameTool&&!(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))?1:0)
         |(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&(gamekeydown[key_gesture]||controllergesture)?2:0)
         |(!menuactive&&!paused&&(gamekeydown[key_use]||(P_UseUZMovement()&&key_use_alt&&gamekeydown[key_use_alt])||joybuttons[joybuse])?4:0);
     if(flashlightTool)p_runaux|=RUN_AUX_FLASHLIGHT_TOOL;
@@ -449,7 +451,7 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 
     // Cheat alternate fire uses an otherwise unused command bit (single player only).
     if(!r_spraytool&&!flashlightTool&&!menuactive&&!paused&&!netgame&&!demoplayback&&!demorecording&&mousebuttons[1]
-       &&players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))
+       &&(kameTool||(players[consoleplayer].readyweapon==wp_missile&&(players[consoleplayer].cheats&CF_ROMERO))))
         cmd->buttons|=BT_ATTACK|BT_ROMERO_ALT;
     // buttons
     cmd->chatchar = HU_dequeueChatChar();

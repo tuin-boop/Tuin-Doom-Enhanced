@@ -20,6 +20,7 @@ extern "C" {
 #include "m_argv.h"
 #include "g_game.h"
 #include "p_tiny.h"
+#include "p_kamehameha.h"
 #include "p_tick.h"
 #include "p_rewind.h"
 #include "p_run_replay.h"
@@ -30,6 +31,7 @@ extern "C" {
 #include "i_lan.h"
 extern boolean paused;
 extern void M_OpenLanMenu(void);
+extern int Menu_BrandOpen(void);
 extern void I_ResetRomeroNotes(void);
 #ifdef DOOM_TEST_DRIVER
 extern int p_breakablewalls,p_throughwalls,p_breachdoors,p_sidewaysdoors,p_destruction2;
@@ -39,6 +41,7 @@ extern int p_breakablewalls,p_throughwalls,p_breachdoors,p_sidewaysdoors,p_destr
 #include "i_render3d.h"
 #include "scene3d.h"
 #include "settings_panel.h"
+#include "scene3d/retro_hud.h"
 #include "video_player.h"
 #include "scene3d/picture_wall.h"
 #include "scene3d/graffiti.h"
@@ -51,7 +54,9 @@ namespace {
 struct Line { const OptionSection *section; Option *option; std::string location; };
 
 struct Panel {
-    bool open=false,wasPaused=false;
+    bool open=false,wasPaused=false,home=true;
+    int homeRow=0,preset=0;
+    Settings opened;
     int aiWarning=0;
     bool wallWarning=false,wallWarningYes=false,secretWarning=false,d2Warning=false;
     bool binding=false,colorWheel=false;
@@ -93,7 +98,10 @@ void addVideoTab(){
         action("Clear wall pictures","Remove all placed PNG pictures from this level.",pictureWallClear)
     }}}});
 }
+void markCustomPreset(){panel.preset=-1;panel.draft.appearancePreset=-1;}
 void closePanel();
+void previewHud();
+void discardPanel();
 void showGuideFromSettings();
 void recordRun(){closePanel();RunReplay_Record();}
 void stopRun(){closePanel();RunReplay_Stop();}
@@ -240,6 +248,8 @@ void loadFont() {
 }
 
 const Glyph *glyphFor(char c) {
+    // Input can measure a value before the first menu frame is drawn.
+    loadFont();
     int upper=std::toupper((unsigned char)c);
     if(upper<firstGlyph||upper>lastGlyph)return nullptr;
     const Glyph &glyph=glyphs[(size_t)(upper-firstGlyph)];
@@ -491,6 +501,7 @@ void filterOptions(){
 }
 void beginSearch(){panel.searching=true;searchInput(true);filterOptions();}
 void selectTab(int tab) {
+    panel.home=false;
     searchInput(false);panel.searching=false;panel.query.clear();
     int count=(int)panel.tabs.size();
     panel.tab=(tab%count+count)%count;
@@ -523,7 +534,7 @@ void moveSelection(int direction) {
 
 Option &selectedOption() { return *panel.lines[(size_t)panel.selected].option; }
 
-void setSlider(Option &option,double value) { *option.number=option.snap(value); }
+void setSlider(Option &option,double value) { float next=option.snap(value);if(next!=*option.number&&option.key&&*option.key)markCustomPreset();*option.number=next; }
 
 // The options point into panel.draft; this is the same member of panel.defaults.
 template<class T> T *defaultOf(T *member) {
@@ -543,6 +554,8 @@ void resetOption() {
     if(!option.isEnabled(panel.draft)||isDefault(option)) {S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}
     if(option.kind==OptionKind::Slider)*option.number=*defaultOf(option.number);
     else *option.flag=*defaultOf(option.flag);
+    if(option.key&&*option.key)markCustomPreset();
+    if(option.flag==&panel.draft.hudStyle)previewHud();
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));
 }
 
@@ -570,14 +583,27 @@ void changeOption(int direction) {
         for(int i=0;i<count;++i)if(option.values[(size_t)i]==*option.flag)index=i;
         *option.flag=option.values[(size_t)(((index+direction)%count+count)%count)];
     } else setSlider(option,*option.number+direction*option.step);
+    if(option.kind!=OptionKind::Slider&&option.key&&*option.key)markCustomPreset();
+    if(option.flag==&panel.draft.hudStyle)previewHud();
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));
 }
 
 void confirmWallFinish(bool enable) {
-    if(enable){if(panel.d2Warning)panel.draft.destruction2=1;else if(panel.secretWarning)panel.draft.secretDissolve=1;else panel.draft.outdoorWallFinish=1;}
+    if(enable){markCustomPreset();if(panel.d2Warning)panel.draft.destruction2=1;else if(panel.secretWarning)panel.draft.secretDissolve=1;else panel.draft.outdoorWallFinish=1;}
     if(panel.draft.breakableWalls)panel.draft.impactDents=0;
     panel.wallWarning=false;panel.wallWarningYes=false;
     S_StartSound(NULL,Game_MenuSound(enable?GAME_MENU_CHANGE:GAME_MENU_CLOSE));
+}
+
+void previewHud(){
+    if(settings.hudStyle==panel.draft.hudStyle)return;
+    beginRetroHudChange(settings.hudStyle,panel.draft.hudStyle);
+    settings.hudStyle=panel.draft.hudStyle;
+}
+void discardPanel(){
+    searchInput(false);panel.colorWheel=false;
+    if(settings.hudStyle!=panel.opened.hudStyle){beginRetroHudChange(settings.hudStyle,panel.opened.hudStyle);settings.hudStyle=panel.opened.hudStyle;}
+    paused=panel.wasPaused;panel.open=false;settingsChanged();
 }
 
 void closePanel() {
@@ -588,6 +614,121 @@ void closePanel() {
     panel.open=false;
     settingsChanged();
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_CLOSE));
+}
+
+#include "menu_head.inc"
+// F4 opens on everyday settings; the existing complete catalogue is Advanced.
+void presetFields(Settings &to,const Settings &from){
+#define COPY_PRESET(k) to.k=from.k
+    COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
+    COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
+    COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
+    COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
+    COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);
+#undef COPY_PRESET
+}
+Settings standardAppearance(){
+    Settings s;fitGame(s);
+#include "../assets/presets/standard.inc"
+    return s;
+}
+Settings presetAppearance(int next){
+    auto s=standardAppearance();
+    if(next==1){
+        s.retroPixels=200;s.palette=1;s.retro=s.filter=s.spriteFilter=s.ps2Style=0;s.msaa=0;
+        s.emissive=s.detail=s.fog=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
+        s.quakeRocketImpact=s.breakableWalls=s.destruction2=s.impactDents=0;
+        s.boostChaingun=0;
+    }else if(next==2){
+        s.retroPixels=0;s.breakableWalls=s.destruction2=s.quakeRocketImpact=1;s.impactDents=0;
+        s.playerSurfaceDamage=s.monsterSurfaceDamage=1;s.voxelModels=1;
+    }
+    return s;
+}
+bool matchesPreset(const Settings &a,int mode){
+    auto b=presetAppearance(mode);
+    if(mode==1&&a.boostChaingun!=b.boostChaingun)return false;
+#define SAME(k) if(a.k!=b.k)return false
+    SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(ps2Style);SAME(msaa);
+    SAME(emissive);SAME(detail);SAME(fog);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
+    SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
+#undef SAME
+    return true;
+}
+void choosePreset(int next){
+    if(next==2&&(arcade_active||netgame||demoplayback||demorecording)){S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}
+    auto appearance=presetAppearance(next);presetFields(panel.draft,appearance);
+    if(next==1)panel.draft.boostChaingun=appearance.boostChaingun;
+    panel.preset=panel.draft.appearancePreset=next;
+    previewHud();
+}
+
+void homeChange(int direction){
+    auto &s=panel.draft;auto before=s;
+    switch(panel.homeRow){
+    case 0:choosePreset(panel.preset<0?(direction>0?0:2):(panel.preset+direction+3)%3);break;
+    case 1:s.retroPixels=s.retroPixels==0?(direction>0?200:400):s.retroPixels==200?(direction>0?400:0):(direction>0?0:200);break;
+    case 2:s.hudStyle=3+(s.hudStyle-3+direction+3)%3;previewHud();break;
+    case 3:s.fullscreen=!s.fullscreen;break;
+    case 4:s.fov=std::clamp(s.fov+direction*5,60.f,120.f);break;
+    case 5:selectTab(panel.tab);break;
+    case 6:closePanel();break;
+    case 7:discardPanel();break;
+    }
+    if(panel.homeRow>=1&&panel.homeRow<=4&&(before.retroPixels!=s.retroPixels||before.hudStyle!=s.hudStyle||before.fullscreen!=s.fullscreen||before.fov!=s.fov))markCustomPreset();
+    S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));
+}
+void homeKey(int key){
+    if(key==SDL_SCANCODE_UP||key==SDL_SCANCODE_DOWN){panel.homeRow=(panel.homeRow+(key==SDL_SCANCODE_UP?7:1))%8;S_StartSound(NULL,Game_MenuSound(GAME_MENU_MOVE));}
+    else if(key==SDL_SCANCODE_LEFT)homeChange(-1);
+    else if(key==SDL_SCANCODE_RIGHT||key==SDL_SCANCODE_RETURN||key==SDL_SCANCODE_KP_ENTER||key==SDL_SCANCODE_SPACE)homeChange(1);
+    else if(key==SDL_SCANCODE_ESCAPE||key==SDL_SCANCODE_F4)closePanel();
+    else if(key==SDL_SCANCODE_F10)discardPanel();
+}
+void doomHomeText(const std::string &value,int x,int y,int scale,unsigned color){
+    for(char c:value){auto g=glyphFor(c);if(!g){x+=spaceWidth*scale;continue;}
+        for(int yy=0;yy<g->height;++yy)for(int xx=0;xx<g->width;++xx){int shade=g->shade[yy*g->width+xx];
+            if(shade)fill(x+(xx-g->left)*scale,y+(yy-g->top)*scale,scale,scale,shaded(color,shade));}
+        x+=(g->width+Game_FontSpacing())*scale;
+    }
+}
+void drawOptionsPrompt(){
+    // Original IWAD Doom lettering, with a dark bevel/extrusion and a gentle
+    // upward tilt. Cached artwork stays separate from menu selection state.
+    static std::vector<unsigned> badge;
+    int artWidth=std::min(width-20,textWidth("F4 FOR OPTIONS")*2+20),artHeight=46;
+    if(badge.empty()){
+        badge.assign(width*height,0);auto *target=image;image=badge.data();
+        for(int d=3;d>=1;--d)doomHomeText("F4 FOR OPTIONS",8+d,10+d,2,0xff380707);
+        for(auto offset:std::array<std::array<int,2>,4>{{{{-1,0}},{{1,0}},{{0,-1}},{{0,1}}}})
+            doomHomeText("F4 FOR OPTIONS",8+offset[0],10+offset[1],2,0xff100303);
+        doomHomeText("F4 FOR OPTIONS",8,10,2,0xffff5438);image=target;
+    }
+    constexpr float angle=-.15f;float c=std::cos(angle),s=std::sin(angle);
+    float centerX=40+artWidth*.5f,centerY=28+artHeight*.5f;
+    for(int y=0;y<106;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
+        float dx=x-centerX,dy=y-centerY;
+        int sx=int(std::floor(c*dx+s*dy+artWidth*.5f)),sy=int(std::floor(-s*dx+c*dy+artHeight*.5f));
+        if(sx<0||sx>=artWidth||sy<0||sy>=artHeight)continue;
+        unsigned color=badge[sy*width+sx];if(color>>24)image[y*width+x]=color;
+    }
+}
+void drawHome(unsigned *pixels){
+    image=pixels;loadFont();fill(0,0,width,height,0xb0080808);
+    doomHomeText("OPTIONS",80,30,3,0xffff4444);
+    const char *names[]={"PRESET","RETRO RENDERING","HUD STYLE","FULLSCREEN","FIELD OF VIEW","ADVANCED OPTIONS","APPLY AND RETURN","DISCARD CHANGES"};
+    const char *presets[]={"STANDARD","CLASSIC","EXPLOSIVE 2.0"};
+    auto &s=panel.draft;
+    std::string values[]={panel.preset<0?"CUSTOM":presets[panel.preset],s.retroPixels==0?"OFF":s.retroPixels==200?"CLASSIC":"FINE",s.hudStyle==3?"MINIMAL":s.hudStyle==4?"WIDESCREEN":"CLASSIC",s.fullscreen?"ON":"OFF","< "+std::to_string(int(s.fov))+" >",">","",""};
+    for(int row=0;row<8;++row){int y=84+row*28;
+        doomHomeText(names[row],80,y,2,row==panel.homeRow?0xffffeeee:0xffe05544);
+        if(row==panel.homeRow)doomHomeText(">",52,y,2,0xffffc060);
+        doomHomeText(values[row],std::max(285,420-textWidth(values[row])*2),y,2,0xffdddddd);
+    }
+    drawHeadTip();
+    const char *tips[]={"STANDARD RESTORES THE USUAL TUIN ENGINE LOOK.","DOOM-SIZED PIXELS. HUD AND MENUS STAY SHARP.","PRESS H DURING PLAY TO CYCLE THE THREE HUDS.","USE YOUR WHOLE DISPLAY.","LEFT / RIGHT ARROWS OR MOUSE BUTTONS CHANGE FOV.","ALL DETAILED SETTINGS ARE IN HERE.","SAVE YOUR CHANGES AND RETURN TO THE GAME.","RETURN WITHOUT APPLYING CHANGES."};
+    drawTextAt(tips[panel.homeRow],48,21,description);
+    drawTextAt("ARROWS: SELECT / CHANGE   ENTER: CHOOSE   ESC: APPLY",48,23,description);
 }
 
 int sliderLeft() { return (rightColumn-valueColumns-sliderColumns)*cellWidth; }
@@ -619,7 +760,13 @@ void drawChangedMark(int row,bool enabled) {
 void I_Render3DStartupGuide(void){guideStartup();}
 void I_Render3DGuideShutdown(void){guideShutdown();}
 int I_Render3DGuidePortrait(const unsigned **pixels,int *artWidth,int *artHeight,int rect[4]){
-    if(!guide.open)return 0;
+    if(!guide.open){
+        bool home=panel.open&&panel.home,main=!panel.open&&!lan_menu&&menuactive;
+        if(!home&&!main)return 0;
+        prepareMenuHead(main);*pixels=headFrame.data();*artWidth=*artHeight=256;
+        rect[0]=home?506:496;rect[1]=home?8:170;rect[2]=rect[3]=128;
+        return 2; // Animated high-resolution overlay; upload every frame.
+    }
     if(guide.warning==4||guide.warning==5){
         static const auto rescue=guideDecode(emergencyPortraitRuns,emergencyPortraitWidth*emergencyPortraitHeight);
         *pixels=rescue.data();*artWidth=emergencyPortraitWidth;*artHeight=emergencyPortraitHeight;
@@ -638,7 +785,8 @@ void I_Render3DSettingsMenu(void) {
     panel.aiWarning=0;
     panel.wallWarning=false;panel.wallWarningYes=false;
     panel.binding=false;panel.colorWheel=false;
-    panel.draft=settings;
+    panel.draft=settings;panel.opened=settings;panel.homeRow=0;panel.preset=std::clamp(panel.draft.appearancePreset,-1,2);
+    if(panel.preset>=0&&!matchesPreset(panel.draft,panel.preset))markCustomPreset();
     if(auto *window=SDL_GetKeyboardFocus())panel.draft.fullscreen=(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0;
     panel.defaults=Settings{};fitGame(panel.defaults);
     panel.tabs=optionTabs(panel.draft);
@@ -653,6 +801,7 @@ void I_Render3DSettingsMenu(void) {
     if(M_CheckParm((char*)"-rendergraffitimenu"))panel.tab=(int)panel.tabs.size()-1;
     if(M_CheckParm((char*)"-rendertinymenu"))panel.tab=1;
     selectTab(panel.tab);
+    panel.home=!(M_CheckParm((char*)"-rendervideomenu")||M_CheckParm((char*)"-renderrunmenu")||M_CheckParm((char*)"-rendergraffitimenu")||M_CheckParm((char*)"-rendertinymenu")||M_CheckParm((char*)"-rendercolorwheel"));
     panel.wasPaused=paused;if(!netgame)paused=true;
     panel.open=true;
     if(M_CheckParm((char*)"-verifycolorwheel"))checkPaintWheel();
@@ -693,6 +842,7 @@ void I_Render3DSettingsKey(int scancode,int shift) {
         if(key)M_LanKey(key);return;
     }
     if(!panel.open)return;
+    if(panel.home){homeKey(scancode);return;}
     if(panel.colorWheel){paintWheelKey(scancode,shift);return;}
     if(panel.wallWarning){
         switch(scancode){
@@ -715,7 +865,7 @@ void I_Render3DSettingsKey(int scancode,int shift) {
         int *chosen=selectedOption().flag;
         int *other=chosen==&panel.draft.peekLeft?&panel.draft.peekRight:&panel.draft.peekLeft;
         if(code&&*other==code)*other=0;
-        *chosen=code;panel.binding=false;S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));return;
+        if(*chosen!=code)markCustomPreset();*chosen=code;panel.binding=false;S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));return;
     }
     if(panel.aiWarning){panel.aiWarning=0;return;}
     if(panel.searchEditing){
@@ -726,7 +876,7 @@ void I_Render3DSettingsKey(int scancode,int shift) {
         case SDL_SCANCODE_RETURN:case SDL_SCANCODE_KP_ENTER:case SDL_SCANCODE_DOWN:searchInput(false);break;
         case SDL_SCANCODE_ESCAPE:selectTab(panel.tab);break;
         case SDL_SCANCODE_F4:closePanel();break;
-        case SDL_SCANCODE_F10:searchInput(false);paused=panel.wasPaused;panel.open=false;break;
+        case SDL_SCANCODE_F10:discardPanel();break;
         default:break;
         }
         return;
@@ -746,8 +896,9 @@ void I_Render3DSettingsKey(int scancode,int shift) {
     case SDL_SCANCODE_R: resetOption(); break;
     case SDL_SCANCODE_HOME: if(!panel.lines.empty())panel.selected=1;panel.scroll=0;break;
     case SDL_SCANCODE_END: panel.selected=(int)panel.lines.size()-1;keepSelectionVisible();break;
-    case SDL_SCANCODE_F10: searchInput(false);paused=panel.wasPaused;panel.open=false;S_StartSound(NULL,Game_MenuSound(GAME_MENU_CLOSE));break;
-    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F4: closePanel(); break;
+    case SDL_SCANCODE_F10: discardPanel();S_StartSound(NULL,Game_MenuSound(GAME_MENU_CLOSE));break;
+    case SDL_SCANCODE_ESCAPE: panel.home=true;panel.homeRow=5;break;
+    case SDL_SCANCODE_F4: closePanel(); break;
     default:
         if(scancode>=SDL_SCANCODE_1&&scancode<SDL_SCANCODE_1+std::min(9,(int)panel.tabs.size())) {
             selectTab(scancode-SDL_SCANCODE_1);S_StartSound(NULL,Game_MenuSound(GAME_MENU_MOVE));
@@ -761,6 +912,20 @@ void I_Render3DSettingsClick(int x,int y,int button) {
     if(guide.open){guideMouse(x,y,button);return;}
     if(panel.open&&panel.colorWheel){if(button==4||button==5)I_Render3DSettingsKey(button==4?SDL_SCANCODE_UP:SDL_SCANCODE_DOWN,0);else paintWheelMouse(x,y,button);return;}
     if(button<0)return;
+    if(panel.open&&panel.home){
+        int row=(y-80)/28;bool hit=x>=42&&x<440&&y>=80&&row>=0&&row<8;
+        if(button==4||button==5){
+            if(hit&&row<5&&x>=285){panel.homeRow=row;homeChange(button==4?1:-1);}
+            else homeKey(button==4?SDL_SCANCODE_UP:SDL_SCANCODE_DOWN);return;
+        }
+        if(hit){panel.homeRow=row;
+            if(button==3&&row<5)homeChange(-1);
+            else if(button==1){
+                float left=420-textWidth("< "+std::to_string(int(panel.draft.fov))+" >")*2;
+                homeChange(row==4&&x>=left&&x<(left+420)*.5f?-1:1);
+            }else if(button==3)closePanel();
+        }else if(button==3)closePanel();return;
+    }
     // Wheel events already use panel coordinates, just like clicks.
     if(button==4||button==5){
         if(panel.open&&!panel.binding&&!panel.wallWarning&&!panel.aiWarning){
@@ -824,6 +989,11 @@ void I_Render3DSettingsClick(int x,int y,int button) {
 void I_Render3DSettingsDraw(unsigned *pixels) {
     if(console.open){consoleDraw(pixels);return;}
     if(guide.open){guideDraw(pixels);return;}
+    if(panel.open&&panel.home){drawHome(pixels);return;}
+    if(!panel.open&&!lan_menu&&(menuactive||gamestate==GS_DEMOSCREEN)){
+        image=pixels;loadFont();fill(0,0,width,height,0);
+        if(Menu_BrandOpen()||(!menuactive&&gamestate==GS_DEMOSCREEN))drawOptionsPrompt();return;
+    }
     if(lan_menu){
         image=pixels;loadFont();fill(0,0,width,height,backdrop);
         fill(8,24,(leftColumn-2)*cellWidth,280,0xe0101010);
@@ -860,7 +1030,7 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
     fill(0,0,width,height,backdrop);
 
     fill(8,24,(leftColumn-2)*cellWidth,280,0xe0101010);
-    drawText("SETTINGS",2,0,heading);
+    drawText("ADVANCED",2,0,heading);
     if(panel.tabScroll>0)drawText("^ PREVIOUS",2,1,heading);
     else drawText("CATEGORIES",2,1,dim);
     for(int row=0;row<sidebarLines&&panel.tabScroll+row<(int)panel.tabs.size();++row) {
@@ -902,7 +1072,7 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
         fill(width-232,rowY(helpRow),100,cellHeight,0xff303030);
         drawTextAt("F10 Discard",width-228,helpRow,text);
         fill(width-128,rowY(helpRow),120,cellHeight,selectionBar);
-        drawTextAt("Esc Apply / close",width-124,helpRow,bright);
+        drawTextAt("F4 Apply / close",width-124,helpRow,bright);
         return;
     }
     const Option &option=selectedOption();
@@ -923,7 +1093,7 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
     fill(width-232,rowY(helpRow),100,cellHeight,0xff303030);
     drawTextAt("F10 Discard",width-228,helpRow,text);
     fill(width-128,rowY(helpRow),120,cellHeight,selectionBar);
-    drawTextAt("Esc Apply / close",width-124,helpRow,bright);
+    drawTextAt("F4 Apply / close",width-124,helpRow,bright);
     if(panel.colorWheel){drawPaintWheel();return;}
     if(panel.aiWarning){
         fill(24,128,width-48,144,0xff180c08);
@@ -1148,6 +1318,8 @@ extern "C" int I_TestConsoleControls(){
     command("giveall");for(int a=0;a<NUMAMMO;++a)if(p.ammo[a]!=p.maxammo[a])return 0;
     p.weaponowned[wp_supershotgun]=false;command("johnromeroboomstick");
     if(P_SuperShotgunAvailable()!=bool(p.weaponowned[wp_supershotgun]))return 0;
+    command("kamehameha");if(!P_KamehamehaEnabled(&p))return 0;
+    command("kamehameha");if(P_KamehamehaEnabled(&p))return 0;
     int romero=p.cheats&CF_ROMERO;command("johnromerogod");if((p.cheats&CF_ROMERO)==romero)return 0;
     int flags=p.cheats;netgame=true;command("god");netgame=false;if(p.cheats!=flags)return 0;
     int previousNetmode=g_localrespawn;g_localrespawn=0;
@@ -1168,6 +1340,55 @@ extern "C" int I_TestConsoleControls(){
 extern "C" int I_TestSettingsControls(void) {
     I_Render3DSettingsMenu();
     Settings saved=panel.draft;
+    if(!panel.home||panel.draft.retroPixels!=settings.retroPixels||Settings{}.retroPixels)return 0;
+    panel.draft.boostChaingun=1;
+    choosePreset(1);if(panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
+    panel.draft.boostChaingun=1;if(matchesPreset(panel.draft,1))return 0;
+    panel.draft.boostChaingun=0;
+    choosePreset(2);if(!panel.draft.voxelModels||!panel.draft.destruction2||!panel.draft.breakableWalls||panel.draft.impactDents||!panel.draft.quakeRocketImpact)return 0;
+    if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
+    auto standard=standardAppearance();choosePreset(0);if(!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
+    if(panel.preset!=0||panel.draft.appearancePreset!=0)return 0;
+    Settings custom;readOption(custom,"appearance_preset",-1);if(custom.appearancePreset!=-1)return 0;
+    readOption(custom,"appearance_preset",3);if(custom.appearancePreset!=-1)return 0;
+    FILE *presetFile=tmpfile();if(!presetFile)return 0;writeOptions(presetFile,custom);rewind(presetFile);
+    Settings loaded;char presetKey[128];double presetValue;while(fscanf(presetFile,"%127s %lf",presetKey,&presetValue)==2)readOption(loaded,presetKey,presetValue);
+    fclose(presetFile);if(loaded.appearancePreset!=-1)return 0;
+    int oldArcade=arcade_active;arcade_active=1;choosePreset(2);arcade_active=oldArcade;if(panel.preset!=0)return 0;
+    Settings pixelSettings;readOption(pixelSettings,"retro_pixels",400);finishReading(pixelSettings);if(pixelSettings.retroPixels!=400)return 0;
+    readOption(pixelSettings,"retro_pixels",123);if(pixelSettings.retroPixels!=400)return 0;
+    panel.homeRow=4;panel.draft.fov=90;
+    I_Render3DSettingsKey(SDL_SCANCODE_LEFT,0);if(panel.draft.fov!=85||panel.preset!=-1||panel.draft.appearancePreset!=-1)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);if(panel.draft.fov!=90)return 0;
+    I_Render3DSettingsClick(400,200,3);if(!panel.open||panel.draft.fov!=85)return 0;
+    I_Render3DSettingsClick(400,200,4);if(panel.draft.fov!=90)return 0;
+    I_Render3DSettingsClick(400,200,5);if(panel.draft.fov!=85)return 0;
+    I_Render3DSettingsClick(422-textWidth("< "+std::to_string(int(panel.draft.fov))+" >")*2,200,1);if(panel.draft.fov!=80)return 0;
+    panel.draft.fov=60;homeChange(-1);if(panel.draft.fov!=60)return 0;
+    panel.draft.fov=120;homeChange(1);if(panel.draft.fov!=120)return 0;
+    panel.homeRow=0;homeChange(1);if(panel.preset!=0||panel.draft.appearancePreset!=0||!panel.draft.voxelModels)return 0;
+    panel.draft.fov=saved.fov;panel.homeRow=2;
+    int beforeHud=settings.hudStyle;homeChange(1);if(settings.hudStyle!=panel.draft.hudStyle||settings.hudStyle==beforeHud)return 0;
+    homeChange(-1);if(settings.hudStyle!=beforeHud)return 0;
+    homeChange(1);discardPanel();if(settings.hudStyle!=saved.hudStyle)return 0;
+    I_Render3DSettingsMenu();panel.draft=saved;previewHud();
+    #ifdef DOOM_TEST_DRIVER
+    headTestTime=1.;prepareMenuHead(false);auto firstHead=headFrame;
+    headTestTime=1.+1./120;prepareMenuHead(false);headTestTime=-1;
+    if(firstHead==headFrame||headFrame.size()!=256*256)return 0;
+    if(std::count_if(headFrame.begin(),headFrame.end(),[](unsigned c){auto a=c>>24;return a>0&&a<255;})<20)return 0;
+    #else
+    prepareMenuHead(false);
+    #endif
+    const unsigned *headPixels=nullptr;int hw=0,hh=0,headRect[4];
+    if(I_Render3DGuidePortrait(&headPixels,&hw,&hh,headRect)!=2||hw!=256||hh!=256||headRect[2]!=128)return 0;
+    std::vector<unsigned> homePixels(width*height);drawHome(homePixels.data());
+    if(headTexture.empty()||std::count_if(headFrame.begin(),headFrame.end(),[](unsigned c){return c!=0;})<500)return 0;
+    if(std::size(headTips)<40)return 0;
+    panel.homeRow=5;I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);if(panel.home)return 0;
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);if(!panel.home)return 0;
+    I_Render3DSettingsClick(140,84+5*28+4,1);if(panel.home)return 0;
+    puts("PASS simple F4 home, Doom font, advanced route, three presets, Standard preset, persistent Custom label after manual edits, reversible mouse/keyboard FOV, live HUD preview/discard, retro defaults and high-resolution 3D head/tip pool");
     auto choose=[](const char *key){
         for(size_t t=0;t<panel.tabs.size();++t) {
             selectTab((int)t);
@@ -1178,6 +1399,7 @@ extern "C" int I_TestSettingsControls(void) {
         }
         return false;
     };
+    if(!choose("retro_pixels"))return 0;choosePreset(0);changeOption(1);if(panel.preset!=-1)return 0;choosePreset(0);
     if(!choose("peek_left"))return 0;
     panel.draft.cornerPeek=panel.draft.accelerated=1;
     panel.draft.peekLeft=SDL_SCANCODE_Z;panel.draft.peekRight=SDL_SCANCODE_C;

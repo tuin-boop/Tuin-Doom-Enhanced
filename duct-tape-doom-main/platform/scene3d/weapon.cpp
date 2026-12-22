@@ -1,5 +1,9 @@
 #include "handheld_flashlight.h"
 #include "../../assets/keyhands/images.h"
+#include "../../assets/kamehameha/hands.h"
+extern "C" {
+#include "p_kamehameha.h"
+}
 /* The relit weapon: its light probe of the surroundings, draws, and the
    crosshair. */
 #include "internal.h"
@@ -196,6 +200,25 @@ static Image &pickupHandImage(int card,bool relit){
     }
     return relit?relitWeaponImage(key-100,found->second):found->second;
 }
+static Image& kameHandImage(int pose){
+ int key=-4100200-pose;auto found=images.find(key);
+ if(found==images.end()){
+  const unsigned char* data=pose?kame_fire_png:kame_charge_png;size_t bytes=pose?sizeof(kame_fire_png):sizeof(kame_charge_png);
+  SDL_Surface *png=SDL_LoadPNG_IO(SDL_IOFromConstMem(data,bytes),true);
+  SDL_Surface *rgba=png?SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32):nullptr;SDL_DestroySurface(png);
+  if(!rgba)I_Error("Cannot decode energy hand atlas");
+  const int w=320,h=std::max(1,int(std::lround(320.f*rgba->h/rgba->w)));std::vector<byte> pixels(w*h*2);
+  const byte* palette=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
+  for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+   int sx=std::min(rgba->w-1,int((x+.5f)*rgba->w/w)),sy=std::min(rgba->h-1,int((y+.5f)*rgba->h/h));
+   const byte* c=(const byte*)rgba->pixels+sy*rgba->pitch+sx*4;int best=0,distance=INT_MAX;
+   if(c[3])for(int n=0;n<256;++n){int error=0;for(int k=0;k<3;++k){int d=int(c[k])-palette[n*3+k];error+=d*d;}if(error<distance){distance=error;best=n;}}
+   pixels[2*(y*w+x)]=byte(best);pixels[2*(y*w+x)+1]=c[3];
+  }
+  SDL_DestroySurface(rgba);found=images.emplace(key,upload(w,h,pixels.data())).first;
+ }
+ return found->second;
+}
 static Image &weaponImage(int lump) {return relitWeaponImage(INT_MIN/2-lump,lumpImage(lump,false));}
 static Image &fluidImage(const std::string&name,bool relit,int bloodTint=-1) try {
     static std::array<float,7> gloveSettings{};
@@ -348,12 +371,25 @@ std::vector<SpriteDraw> weaponDraws(const Uniforms &camera) {
     }
     lastFlashlightDrop=dropTime;
     if(flashlightDrop>=1.f)return draws;
+    if(P_KamehamehaEnabled(player)&&player->readyweapon==wp_bfg&&player->health>0){
+        doom_kame_view_t wave{};P_KamehamehaView(displayplayer,&wave);int pose=wave.phase>=2?1:0;
+        // Decode both poses before the audio cue can switch to the firing frame.
+        kameHandImage(0);kameHandImage(1);
+        Image &image=kameHandImage(pose);std::vector<Vertex> hand;
+        float power=wave.phase?std::clamp(wave.seconds/float(KAME_LAUNCH_SECONDS),0.f,1.f):0;
+        float h=1.6f,w=h*image.width/image.height*.625f,bottom=1-(viewwindowy+viewheight-retroHudStatusHeight())/100.f;
+        float shake=power*.003f*std::sin(wave.seconds*41),push=pose?std::exp(-std::max(0.f,wave.seconds-float(KAME_LAUNCH_SECONDS))*12)*.06f:0;
+        float light=std::max(.55f+.4f*power,lighting(player->mo->subsector->sector));
+        screenQuad(hand,.08f-w*.5f+shake,bottom+h-push,w,h,0,0,image.width,image.height,light,MODE_SCREEN|MODE_SPRITE);
+        for(auto& v:hand){v.red=.025f*power;v.green=.12f*power;v.blue=.25f*power;}
+        draws.push_back({&image,std::move(hand),false});return draws;
+    }
     const int invisibility=player->powers[pw_invisibility];
     const bool invisible=invisibility>4*32||(invisibility&8);
     initializeFluidTextures();
     auto fluid=fluidEnabled()?fluidAnimation.layers(renderFraction,settings.fluidBareHands):std::vector<doomfluid::Layer>{};
     if(fluidEnabled()&&fluidSwitch.active()){
-        fluid=fluidSwitch.layers(renderFraction,settings.fluidBareHands);
+        fluid=fluidSwitch.layers(renderFraction,settings.fluidBareHands,fluid);
         // Invisible control frames must not fall back to vanilla artwork.
         if(fluid.empty())return {};
     }

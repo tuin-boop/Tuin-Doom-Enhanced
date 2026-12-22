@@ -134,7 +134,12 @@ void beginRetroHudChange(int from,int to){
     hudMotion=current;
 }
 float retroHudStatusHeight(){
-    return retroWideHudVisible&&hudMotion.style==4?std::max(0.f,32-hudMotion.drop):0.f;
+    return retroWideHudVisible&&(hudMotion.style==4||hudMotion.style==5)?std::max(0.f,32-hudMotion.drop):0.f;
+}
+// Classic-width bar overlays the full scene. Keep weapon clearance above the
+// bar, while allowing real world pixels to fill the exposed side margins.
+float retroHudWorldStatusHeight(){
+    return hudMotion.style==5?0.f:retroHudStatusHeight();
 }
 void drawRetroHud(){
     hudMotion=sampleHudChange(SDL_GetTicksNS());
@@ -156,7 +161,10 @@ void drawRetroHud(){
         float x=276;for(int key=NUMCARDS-1;key>=0;--key)if(p.cards[key]){auto name="STKEYS"+std::to_string(key);x-=art.width(name,.5f)+2.5f;art.patch(name,x,184.5f,.5f,204);}
         return;
     }
-    if(hudMotion.style!=4)return;retroWideHudVisible=true;
+    if(hudMotion.style!=4&&hudMotion.style!=5)return;retroWideHudVisible=true;
+    // The third style uses the IWAD's original 320-wide bar, without extended
+    // artwork or stretching its widgets to the screen edges.
+    if(hudMotion.style==5)art.patch("STBAR",0,168);
     // Classic Doom widget positions, over DOOM Retro's wider original art.
     if(ammo>=0&&ammo<NUMAMMO)art.number(p.ammo[ammo],44,171);
     art.number(std::max(0,p.health),90,171);art.patch("STTPRCNT",90,171);
@@ -188,13 +196,13 @@ void buildRetroWideHud(float uiWidth,int screenWidth){
         const float edges[]={0,136,202,320};const float uiX=(screenWidth-uiWidth)/2;
         auto v=[](float x,float y,float u,float t){return Vertex{x,y-hudMotion.drop/100,0,u,t,hudMotion.alpha,MODE_SCREEN};};
         for(int group=0;group<3;++group){
-            float shift=hudMotion.style==4?0:group==0?-uiX:group==2?uiX:0;
+            float shift=(hudMotion.style==4||hudMotion.style==5)?0:group==0?-uiX:group==2?uiX:0;
             float left=2*(uiX+shift+edges[group]*uiWidth/320)/screenWidth-1;
             float right=2*(uiX+shift+edges[group+1]*uiWidth/320)/screenWidth-1;
             quad(retroHudQuad,v(left,1,edges[group]/320,0),v(right,1,edges[group+1]/320,0),v(right,-1,edges[group+1]/320,1),v(left,-1,edges[group]/320,1));
         }
     }
-    if(!retroWideHudVisible)return;
+    if(!retroWideHudVisible||hudMotion.style==5)return;
     int width=std::max(320,int(std::ceil(screenWidth*320.f/std::max(1.f,uiWidth))));
     static int oldWidth=0,oldGamma=-1;
     if(!retroWideHudTexture||oldWidth!=width||oldGamma!=usegamma){auto pixels=widePixels(width);
@@ -212,13 +220,13 @@ extern "C" int I_TestRetroHUD(){
  if(legacy.hudStyle!=3)I_Error("Old HUD setting did not migrate to minimal");
  bool catalogue=false;
  for(auto &tab:optionTabs(legacy))for(auto &section:tab.sections)for(auto &option:section.options){
-  if(!strcmp(option.key,"hud_style")){catalogue=true;if(option.values!=std::vector<int>{3,4})I_Error("Old HUD style remains in menu");}
+  if(!strcmp(option.key,"hud_style")){catalogue=true;if(option.values!=std::vector<int>{3,4,5})I_Error("Three HUD choices are missing from menu");}
   if(!strcmp(option.key,"hud_face")||!strcmp(option.key,"hud_scale")||!strcmp(option.key,"hud_layout"))I_Error("Unused old HUD controls remain in menu");
  }
  if(!catalogue)I_Error("HUD style option missing");
  auto wasMenu=menuactive,wasMap=automapactive;menuactive=automapactive=false;
  settings.accelerated=1;settings.hudStyle=3;int oldBlocks=screenblocks;
- for(int key:{key_hud,key_hud,key_hud,key_hud}){
+ for(int key:{key_hud,key_hud,key_hud,key_hud,key_hud,key_hud}){
   int before=settings.hudStyle;event_t event={ev_keydown,key,0,0};
   if(!M_Responder(&event)||settings.hudStyle==(before)||screenblocks!=oldBlocks)I_Error("HUD hotkey did not toggle without resizing view");
  }
@@ -226,12 +234,12 @@ extern "C" int I_TestRetroHUD(){
  for(int key:{KEY_MINUS,KEY_EQUALS}){event_t e={ev_keydown,key,0,0};M_Responder(&e);if(settings.hudStyle!=3||screenblocks!=oldBlocks)I_Error("Old HUD key still changes view");}
  int oldKey=key_hud;key_hud='j';
  event_t old={ev_keydown,oldKey,0,0};M_Responder(&old);if(settings.hudStyle!=3)I_Error("Old HUD binding still active");
- for(int i=0;i<2;++i){int before=settings.hudStyle;event_t e={ev_keydown,'j',0,0};M_Responder(&e);if(settings.hudStyle==before)I_Error("Remapped HUD key ignored");}
+ for(int i=0;i<3;++i){int before=settings.hudStyle;event_t e={ev_keydown,'j',0,0};M_Responder(&e);if(settings.hudStyle==before)I_Error("Remapped HUD key ignored");}
  key_hud=oldKey;
  // Sample the transition with a synthetic clock: no timing-sensitive sleeps.
  const uint64_t base=1000000000ULL;
- for(int from:{3,4}){
-  int to=from==3?4:3;
+ for(int from:{3,4,5}){
+  int to=from==5?3:from+1;
   hudChange={from,to,displayplayer,r_levelserial,base,1,true};
   auto initial=sampleHudChange(base),out=sampleHudChange(base+60000000),in=sampleHudChange(base+230000000),done=sampleHudChange(base+400000000);
   if(initial.style!=from||initial.alpha!=1||initial.drop!=0||out.style!=from||std::abs(out.alpha-.5f)>.001f||in.style!=to||in.alpha<=.5f||done.style!=to||done.alpha!=1||done.drop!=0||hudChange.active)I_Error("HUD slide/fade transition failed");
@@ -243,9 +251,9 @@ extern "C" int I_TestRetroHUD(){
 
  p.damagecount=0;healthShake={};p.health=87;p.armorpoints=63;p.armortype=2;p.readyweapon=wp_pistol;p.ammo[am_clip]=123;
  auto count=[](const std::vector<unsigned>&v,int x,int y,int w,int h){int n=0;for(int yy=y*2;yy<(y+h)*2;++yy)for(int xx=x*2;xx<(x+w)*2;++xx)n+=v[yy*640+xx]!=0;return n;};
- for(int style:{3,4}){
+ for(int style:{3,4,5}){
   settings.hudStyle=style;retroWideHudVisible=false;drawRetroHud();auto before=retroHudPixels;
-  if(retroWideHudVisible!=(style==4))I_Error("Retro HUD status-bar visibility mismatch");
+  if(retroWideHudVisible!=(style==4||style==5))I_Error("Retro HUD status-bar visibility mismatch");
   if(!count(before,0,160,100,40)||!count(before,235,168,85,32))I_Error("Retro HUD missing health/ammo art");
   p.health=12;p.ammo[am_clip]=7;drawRetroHud();
   if(before==retroHudPixels)I_Error("Retro HUD health/ammo did not update");
@@ -262,6 +270,19 @@ extern "C" int I_TestRetroHUD(){
     if(retroHudPixels[(y+yy)*640+x+xx]!=wanted)I_Error("Minimal HUD discarded source face texels");
    }
    p.armorpoints=0;drawRetroHud();if(count(retroHudPixels,47,160,28,40))I_Error("Zero armour should be hidden");p.armorpoints=63;
+  }
+  if(style==5){
+   drawRetroHud();HudArt art{retroHudPixels};auto bar=art.image("STBAR");
+   if(!bar||bar->width!=320||bar->height!=32)I_Error("Classic HUD did not load original IWAD bar");
+   if(!count(retroHudPixels,0,168,320,32)||count(retroHudPixels,0,0,320,168))I_Error("Classic HUD escaped status area");
+   auto pixels=retroHudPixels;std::vector<unsigned> original(640*400);HudArt baseArt{original};baseArt.patch("STBAR",0,168);
+   for(int y=168;y<171;++y)for(int x=0;x<8;++x)if(pixels[(y*2)*640+x*2]!=original[(y*2)*640+x*2])I_Error("Classic bar source pixels changed");
+   for(int width:{640,1280,2560}){
+    float uiWidth=width*.75f;buildRetroWideHud(uiWidth,width);
+    if(!retroWideHudQuad.empty()||retroHudQuad.size()!=18||std::abs(retroHudStatusHeight()-32)>.001f||retroHudWorldStatusHeight()!=0)I_Error("Classic HUD acquired a widescreen extension");
+    if(std::abs(retroHudQuad.front().x+.75f)>.001f||std::abs(retroHudQuad[13].x-.75f)>.001f)I_Error("Classic bar did not remain centered at its original proportions");
+   }
+   Settings parsed;readOption(parsed,"hud_style",5);finishReading(parsed);if(parsed.hudStyle!=5)I_Error("Classic HUD selection did not load");
   }
   if(style==4){
    drawRetroHud();HudArt art{retroHudPixels};auto face=art.image(faceName());
@@ -335,8 +356,9 @@ extern "C" int I_TestRetroHUD(){
  hudMotion={4,.5f,18};retroHudVisible=retroWideHudVisible=true;
  buildRetroWideHud(320,1280);
  if(retroHudQuad.empty()||retroWideHudQuad.empty()||std::abs(retroHudQuad[0].y-.82f)>.001f||retroHudQuad[0].light!=.5f||retroWideHudQuad[0].light!=.5f||std::abs(retroHudStatusHeight()-14)>.001f)I_Error("HUD animation did not transform both layers together");
+ if(std::abs(retroHudWorldStatusHeight()-14)>.001f)I_Error("Widescreen status bar lost its reserved world space");
  hudChange.active=false;hudMotion={saved.hudStyle,1,0};
  settings=saved;settingsChanged();players[displayplayer]=player;retroWideHudVisible=retroHudVisible=false;retroWideHudQuad.clear();retroHudQuad.clear();
- puts("PASS Retro HUDs: single-key HUD toggle, slide/fade animation, smooth reversal, remapping, old +/- disabled, old-HUD migration, two styles only, source-resolution face, subtle damage shake and rewind reset, centered card/skull keys, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
+ puts("PASS Retro HUDs: single-key HUD toggle, slide/fade animation, smooth reversal, remapping, old +/- disabled, old-HUD migration, three styles including centered original IWAD status bar, source-resolution face, subtle damage shake and rewind reset, centered card/skull keys, zero-armour hiding, live percentages/ammo, offset face and 4:3/widescreen/ultrawide art");return 1;
 }
 #endif

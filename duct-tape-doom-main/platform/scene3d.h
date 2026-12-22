@@ -98,6 +98,8 @@ struct Settings {
     int keyPickupHands=1;
     int helmetFace=0;
     int cornerPeek=1,peekLeft=25,peekRight=6; // SDL scancodes V / C; X is bullet time, Z is rewind.
+    int appearancePreset=0; // -1 Custom, 0 Standard, 1 Classic, 2 Explosive 2.0.
+    int retroPixels=0; // 0 off, otherwise 200/400 logical rows; HUD stays sharp.
     int ps2Style=0; // Optional chunky texture / stepped-lighting preset.
     int detail=1; // Derived normal maps and palette gloss.
     int variedHighlights=1; // Gloss highlights tighten on smooth artwork and spread on busy artwork, per palette ramp.
@@ -203,6 +205,8 @@ struct Settings {
     int weaponLighting=1; // The weapon's painted sheen and light come out at load; lights around the player relight it.
     int fluidGloves=0; int fluidBareHands=1; int fluidFastPistol=1;
     int combatNotices=1;
+    int lagIndicator=1;
+    float lagThreshold=50;
     int fluidWeapons=1,fluidSounds=1,fluidMonsters=1;
     int fluidRocketFire=1;
     int fluidFiringSmoke=1,fluidReloadSmoke=1,fluidHotSmoke=1,fluidSmokeBio=0,fluidIndoorSmoke=1;

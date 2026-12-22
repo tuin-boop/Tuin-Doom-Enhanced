@@ -5,6 +5,11 @@ extern "C" float I_PhotoFlash(void);
    glass reflections, depth for the mist, the main view with mist and overlays,
    bloom), then presented with the HUD and the settings panel. */
 #include "internal.h"
+extern "C" {
+#include "r_state.h"
+}
+#include "../lag_indicator.h"
+#include "../../assets/lag-indicator/embedded.h"
 #include "../impact_mark_ids.h"
 #include "../video_player.h"
 #include "../scene3d/video_wall.h"
@@ -22,6 +27,10 @@ namespace gpu3d {
 // The in-game settings panel: a quad over the whole drawable whose texture
 // coordinates place the 640x400 image at a whole-pixel scale in the middle;
 // beyond it the clamped border texels dim the view.
+static LagIndicator lagIndicator;
+static GpuTextureRef lagTexture;
+static std::vector<Vertex> lagQuad;
+static bool lagCapturePrevious=false;
 static std::vector<Vertex> settingsQuad;
 static std::vector<Vertex> guidePortraitQuad;
 static GpuTextureRef guidePortraitTexture;
@@ -44,14 +53,22 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
     info.texture=target;info.load_op=SDL_GPU_LOADOP_DONT_CARE;info.store_op=SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(command,&info,1,nullptr);
     SDL_BindGPUGraphicsPipeline(pass,presentPipeline);
-    float hudRect[8]={view.uiX/width,view.uiY/height,view.uiWidth/width,view.uiHeight/height,(settings.hudStyle==4||(settings.hudStyle<3&&settings.hudLayout==1))?0.f:1.f,0,0,0};
+    float hudRect[8]={view.uiX/width,view.uiY/height,view.uiWidth/width,view.uiHeight/height,((settings.hudStyle==4||settings.hudStyle==5)||(settings.hudStyle<3&&settings.hudLayout==1))?0.f:1.f,
+        worldPending?float(settings.retroPixels):0.f,
+        retroWideHudQuad.empty()?1.f:(view.uiY+(1-retroWideHudQuad[0].y)*view.uiHeight*.5f)/height,
+        retroHudQuad.empty()?-1.f:(1-retroHudQuad[0].y)*.5f};
     SDL_PushGPUFragmentUniformData(command,0,hudRect,sizeof(hudRect));
     SDL_PushGPUFragmentUniformData(command,1,&view.camera,sizeof(view.camera));
     float photo[8]={(float)r_photoactive,(float)r_photodof,r_photofocus,(float)r_photostyle,I_PhotoFlash(),0,0,0};
     SDL_PushGPUFragmentUniformData(command,2,photo,sizeof(photo));
-    SDL_GPUTextureSamplerBinding samplers[]={{colorTexture,linearClamp},{bloomTexture,linearClamp},{hudTexture,linearClamp},{paletteLUT,nearestClamp},{sampleCount!=SDL_GPU_SAMPLECOUNT_1?sceneDepth:depthTexture,nearestClamp}};
-    SDL_BindGPUFragmentSamplers(pass,0,samplers,5);
+    SDL_GPUTextureSamplerBinding samplers[]={{colorTexture,linearClamp},{bloomTexture,linearClamp},{hudTexture,linearClamp},{paletteLUT,nearestClamp},{sampleCount!=SDL_GPU_SAMPLECOUNT_1?sceneDepth:depthTexture,nearestClamp},{retroHudTexture?gpu(retroHudTexture):hudTexture,nearestClamp}};
+    SDL_BindGPUFragmentSamplers(pass,0,samplers,6);
     SDL_DrawGPUPrimitives(pass,3,1,0,0);
+    if(!lagQuad.empty()&&lagTexture){
+        SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
+        SDL_GPUTextureSamplerBinding badge={gpu(lagTexture),nearestClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&badge,1);drawVertices(pass,lagQuad);
+    }
     if(!scanPanelQuad.empty()&&scanPanelTexture){SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);SDL_GPUTextureSamplerBinding panel={gpu(scanPanelTexture),nearestClamp};SDL_BindGPUFragmentSamplers(pass,0,&panel,1);drawVertices(pass,scanPanelQuad);}
     if(!scanQuad.empty()&&scanColor){
         SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
@@ -158,17 +175,27 @@ static void layoutSettingsPanel(Uint32 drawableWidth,Uint32 drawableHeight,std::
     image.assign((size_t)DOOM_SETTINGS_WIDTH*DOOM_SETTINGS_HEIGHT,0);
     I_Render3DSettingsDraw(image.data());
     settingsQuad=panelQuad(drawableWidth,drawableHeight,settingsOrigin,settingsScale);
+    if(!I_Render3DSettingsOpen()&&(Menu_BrandOpen()||(!menuactive&&gamestate==GS_DEMOSCREEN))){
+        // Anchor the prompt to the actual display corner, even when the
+        // integer-scaled settings image would otherwise sit in the centre.
+        float promptScale=std::min(settingsScale,drawableWidth*.28f/230.f);
+        settingsQuad.clear();screenQuad(settingsQuad,-1,1,2,2,0,0,
+            drawableWidth/(DOOM_SETTINGS_WIDTH*promptScale),drawableHeight/(DOOM_SETTINGS_HEIGHT*promptScale));
+    }
     const unsigned *art=nullptr;int aw=0,ah=0,rect[4];
-    if(I_Render3DGuidePortrait(&art,&aw,&ah,rect)){
-        if(!guidePortraitTexture||guidePortraitPixels!=art){
-            guidePortraitTexture.reset();guidePortraitPixels=art;
+    int portraitKind=I_Render3DGuidePortrait(&art,&aw,&ah,rect);
+    if(portraitKind){
+        if(portraitKind==2||!guidePortraitTexture||guidePortraitPixels!=art){
+            bool replace=!guidePortraitTexture||guidePortraitPixels!=art;
             std::vector<unsigned> rgba((size_t)aw*ah);
             for(size_t i=0;i<rgba.size();++i){unsigned c=art[i];rgba[i]=(c&0xff00ff00u)|(c&255)<<16|(c>>16&255);}
-            guidePortraitTexture=gpuCreateTexture(GpuFormat::RGBA8,aw,ah,rgba.data(),aw*4);
+            if(replace){guidePortraitTexture.reset();guidePortraitTexture=gpuCreateTexture(GpuFormat::RGBA8,aw,ah,rgba.data(),aw*4);}
+            else gpuUpdateTexture(guidePortraitTexture,GpuFormat::RGBA8,{{0,0,aw,ah}},rgba.data(),aw*4);
+            guidePortraitPixels=art;
         }
         float x=settingsOrigin[0]+rect[0]*settingsScale,y=settingsOrigin[1]+rect[1]*settingsScale;
         float pw=rect[2]*settingsScale,ph=rect[3]*settingsScale;
-        guidePortraitSmooth=(int)pw%aw!=0||(int)ph%ah!=0;
+        guidePortraitSmooth=portraitKind==2||(int)pw%aw!=0||(int)ph%ah!=0;
         screenQuad(guidePortraitQuad,2*x/drawableWidth-1,1-2*y/drawableHeight,2*pw/drawableWidth,2*ph/drawableHeight,0,0,1,1);
     }
     if(!logged){fprintf(stderr,"F4 settings: panel draw ready.\n");fflush(stderr);logged=true;}
@@ -596,6 +623,7 @@ static void submitProfiled(SDL_GPUCommandBuffer *render,uint64_t frameStart) {
     profile.frame.cpuMs=(submit-frameStart)/1e6;profile.frame.gpuMs=(done-submit)/1e6;
 }
 void releaseReflection() {
+    lagTexture.reset();lagQuad.clear();lagIndicator={};lagCapturePrevious=false;
     picturePreviewTexture.reset();picturePreviewQuad.clear();
     guidePortraitTexture.reset();guidePortraitPixels=nullptr;guidePortraitQuad.clear();
     videoTexture.reset();videoBackdrop.reset();videoBezel.reset();videoSerial=0;videoWidth=videoHeight=0;
@@ -607,6 +635,8 @@ void releaseReflection() {
 
 using namespace gpu3d;
 void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
+    const uint64_t lagFrameNow=SDL_GetTicksNS();
+    const bool lagLoading=loadPending();
     const bool allFrames=M_CheckParm((char*)"-profileallframes")!=0;
     const bool trace=allFrames||M_CheckParm((char*)"-profilespikes")!=0;
     static uint64_t previousEnd=0;
@@ -640,7 +670,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         width=w;height=h;allocateTargets(w,h);
         fprintf(stderr,"GPU resolution: %dx%d (display %ux%u, %d%%).\n",w,h,drawableWidth,drawableHeight,settings.scale);
     }
-    if(!paletteLUT||((settings.palette||(settings.reflections&&settings.retroReflections))&&worldPending))updatePaletteLUT(palette);
+    if(!paletteLUT||((settings.palette||settings.retroPixels||(settings.reflections&&settings.retroReflections))&&worldPending))updatePaletteLUT(palette);
     std::vector<unsigned> overlay=hudPixels(pixels);
     FrameView view=prepareFrame(w,h);Uniforms &camera=view.camera;
     stage(1);
@@ -663,7 +693,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     // stretching lettering or shifting menus, notices, or the weapon wheel.
     const float edges[]={0,136,202,320};
     for(int group=0;group<3;++group) {
-        float shift=settings.hudStyle==4||(settings.hudStyle<3&&settings.hudLayout==1)?0.f:(group==0?-view.uiX:group==2?width-view.uiX-view.uiWidth+(settings.hudStyle<3?scanPopupSlide*view.uiWidth/320:0):0.f);
+        float shift=(settings.hudStyle==4||settings.hudStyle==5)||(settings.hudStyle<3&&settings.hudLayout==1)?0.f:(group==0?-view.uiX:group==2?width-view.uiX-view.uiWidth+(settings.hudStyle<3?scanPopupSlide*view.uiWidth/320:0):0.f);
         screenQuad(hud,-1+2*edges[group]/320+2*shift/view.uiWidth,1,
             2*(edges[group+1]-edges[group])/320,2,edges[group]/320,.5f,edges[group+1]/320,1);
     }
@@ -842,9 +872,30 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         screenQuad(toastyQuad,1-w,-1+h*toastyVisible,w,h,0,0,1,1);
         transient.push_back(&toastyQuad);
     }
+    lagQuad.clear();
+    bool lagEligible=settings.lagIndicator&&worldPending&&gamestate==GS_LEVEL&&!lagLoading&&!paused&&!menuactive&&!pdaActive&&!r_photoactive&&!director_view_active&&!I_Render3DSettingsOpen()&&!screenshotPending&&!lagCapturePrevious;
+#ifndef DOOM_TEST_DRIVER
+    lagEligible=lagEligible&&(SDL_GetWindowFlags(gameWindow)&SDL_WINDOW_INPUT_FOCUS)!=0;
+#endif
+    auto lagPose=lagIndicator.sample(lagFrameNow,r_levelserial,lagEligible,settings.lagThreshold);
+#ifdef DOOM_TEST_DRIVER
+    if(M_CheckParm((char*)"-renderlagindicator")&&lagEligible)lagPose={true,1,2,-1};
+#endif
+    // Decode during ordinary warm-up, so the first warning adds no asset load.
+    if(lagEligible&&!lagTexture){
+        SDL_Surface *png=SDL_LoadPNG_IO(SDL_IOFromConstMem(lag_indicator_png,sizeof(lag_indicator_png)),true);
+        SDL_Surface *rgba=png?SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32):nullptr;SDL_DestroySurface(png);
+        if(rgba){lagTexture=gpuCreateTexture(GpuFormat::RGBA8,rgba->w,rgba->h,rgba->pixels,rgba->pitch);SDL_DestroySurface(rgba);}
+    }
+    if(lagPose.visible&&lagTexture){
+        float ph=std::round(std::clamp(drawableHeight*.13f,34.f,171.f)),pw=std::round(ph*142/171);
+        float px=std::round(drawableWidth-pw-12+lagPose.x*ph/171),py=std::round(12+lagPose.y*ph/171);
+        screenQuad(lagQuad,px*2/drawableWidth-1,1-py*2/drawableHeight,pw*2/drawableWidth,ph*2/drawableHeight,0,0,1,1,lagPose.alpha,MODE_SCREEN);
+        transient.push_back(&lagQuad);
+    }
     for(const auto &draw:weapons)transient.push_back(&draw.vertices);
     std::vector<unsigned> settingsImage;settingsQuad.clear();guidePortraitQuad.clear();
-    const bool settingsOpen=I_Render3DSettingsOpen();
+    const bool settingsOpen=(I_Render3DSettingsOpen()||menuactive||gamestate==GS_DEMOSCREEN);
     static uint64_t settingsGpuTraceAt=0;
     const uint64_t settingsGpuTraceNow=SDL_GetTicksNS();
     const bool traceSettingsGpu=settingsOpen&&(!settingsGpuTraceAt||settingsGpuTraceNow-settingsGpuTraceAt>=5000000000ULL);
@@ -882,7 +933,8 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: presentation recorded.\n");fflush(stderr);}
     flushUploads();
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: uploads flushed.\n");fflush(stderr);}
-    if(screenshotPending||renderCheckDue()) {screenshotPending=false;capture(command,view,(int)drawableWidth,(int)drawableHeight);}
+    lagCapturePrevious=screenshotPending||renderCheckDue();
+    if(lagCapturePrevious) {screenshotPending=false;capture(command,view,(int)drawableWidth,(int)drawableHeight);}
     else if(!swapchain&&M_CheckParm((char*)"-waitrendercheck")) {
         // Offscreen stress checks have no swapchain to bound frames in flight.
         // Keep this diagnostic path from accumulating unbounded upload buffers.

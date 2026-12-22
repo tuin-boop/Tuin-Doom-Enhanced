@@ -36,6 +36,9 @@
 #include "s_sound.h"
 #include "i_system.h"
 #include "../assets/toasty/voice.h"
+#include "../assets/kamehameha/audio.h"
+#include "p_kamehameha.h"
+#include "p_rewind.h"
 #include "../assets/arena/voices.h"
 #include <SDL3/SDL.h>
 
@@ -85,6 +88,9 @@ static sample_t samples[NUMSFX];
 static mix_channel_t channels[MIX_CHANNELS];
 static SDL_AudioStream *stream;
 static int next_handle = 1;
+#define KAME_AUDIO_GROUP 0x4b414d45u
+static float *kame_audio_samples;static int kame_audio_handle,kame_audio_finished;
+static double kame_audio_control(int operation,double seconds);
 static int acoustics = 1, muffle_walls = 1, muffle_distance = 1;
 static int resampling = RESAMPLE_ORIGINAL;
 static float treble_amount = 1;
@@ -201,6 +207,7 @@ static void audio(void *userdata, SDL_AudioStream *output, int additional, int t
         {
             mix_channel_t *channel = &channels[c];
             if (!channel->handle) continue;
+            if(channel->group==KAME_AUDIO_GROUP&&(paused||menuactive||P_RewindActive()))continue;
             channel->cutoff *= powf(channel->target / channel->cutoff, 1 - expf(-count / (MUFFLE_GLIDE_SECONDS * OUTPUT_RATE)));
             float keep = expf(-2 * SDL_PI_F * channel->cutoff / OUTPUT_RATE);
             /* A sound fills the space it is in and spills through the
@@ -218,7 +225,7 @@ static void audio(void *userdata, SDL_AudioStream *output, int additional, int t
             for (int i = 0; i < count; ++i)
             {
                 int position = (int)channel->position;
-                if (position >= channel->sample.length) { channel->handle = 0; break; }
+                if (position >= channel->sample.length) { if(channel->group==KAME_AUDIO_GROUP)kame_audio_finished=1;channel->handle = 0; break; }
                 float value = channel->sample.pcm ? Resample_Float(channel->sample.pcm,channel->sample.length,channel->sample.pcm_channels,0,channel->position,RESAMPLE_CLEAN)
                     : Resample_At(channel->sample.data, channel->sample.length, channel->position, resampling);
                 float right=value;
@@ -298,6 +305,7 @@ void I_SetFluidSoundAddon(int enabled) {
 void I_SetNearMissSounds(int enabled){near_miss_sounds=enabled!=0;}
 void I_InitSound(void)
 {
+    R_KamehamehaAudio=kame_audio_control;
     if (M_CheckParm("-nosound")) return;
     int packs=M_CheckParm("-modsounds");
     if(packs) {
@@ -348,6 +356,7 @@ void I_ShutdownSound(void)
     memset(channels,0,sizeof(channels));S_WeaponSound=NULL;ModSounds_Clear();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
     free(secret_owned);secret_owned=NULL;memset(&secret_sample,0,sizeof(secret_sample));
+    free(kame_audio_samples);kame_audio_samples=NULL;kame_audio_handle=kame_audio_finished=0;R_KamehamehaAudio=NULL;
 }
 static void play_at(const made_sample_t *sample, float x, float y, float z, float level, float reach);
 static void play_through(const made_sample_t *sample, float x, float y, float z, float level, float reach, float most, int personal);
@@ -470,13 +479,16 @@ static int start_sample(sample_t sample, float volume, int separation, double pi
         int active=0;for(int i=0;i<MIX_CHANNELS;++i)if(channels[i].handle&&channels[i].group==group)++active;
         if(active>=limit){SDL_UnlockAudioStream(stream);return 0;}
     }
-    int slot = 0;
+    int slot = -1;
     for (int i = 0; i < MIX_CHANNELS; ++i)
     {
         if (!channels[i].handle) { slot = i; break; }
+        if(channels[i].group==KAME_AUDIO_GROUP)continue;
+        if(slot<0){slot=i;continue;}
         float level = channels[i].left + channels[i].right, quietest = channels[slot].left + channels[slot].right;
         if (level < quietest || (level == quietest && channels[i].handle < channels[slot].handle)) slot = i;
     }
+    if(slot<0){SDL_UnlockAudioStream(stream);return 0;}
     mix_channel_t *channel = &channels[slot];
     channel->sample = sample;channel->gain=gain;channel->group=group;
     channel->position = 0;
@@ -496,6 +508,28 @@ static int start_sample(sample_t sample, float volume, int separation, double pi
     int handle = channel->handle;
     SDL_UnlockAudioStream(stream);
     return handle;
+}
+static double kame_audio_control(int operation,double seconds){
+ if(!stream)return -1;
+ if(operation==2){if(kame_audio_handle)I_StopSound(kame_audio_handle);kame_audio_handle=kame_audio_finished=0;return -1;}
+ if(operation==1){
+  double time=-1;SDL_LockAudioStream(stream);
+  for(int i=0;i<MIX_CHANNELS;++i)if(channels[i].handle==kame_audio_handle&&kame_audio_handle){time=channels[i].position/KAME_AUDIO_RATE;break;}
+  if(time<0&&kame_audio_finished)time=KAME_END_SECONDS;
+  SDL_UnlockAudioStream(stream);return time;
+ }
+ if(operation!=0||seconds>=KAME_END_SECONDS)return -1;
+ if(kame_audio_handle)I_StopSound(kame_audio_handle);kame_audio_finished=0;
+ if(!kame_audio_samples){
+  kame_audio_samples=(float*)malloc((size_t)KAME_AUDIO_FRAMES*2*sizeof(float));if(!kame_audio_samples)return -1;
+  for(size_t n=0;n<(size_t)KAME_AUDIO_FRAMES*2;++n){int sample=(int)(kame_audio_pcm[n*2]|kame_audio_pcm[n*2+1]<<8);if(sample>=32768)sample-=65536;kame_audio_samples[n]=sample/32768.f;}
+ }
+ sample_t sample={NULL,KAME_AUDIO_FRAMES,KAME_AUDIO_RATE,kame_audio_samples,2};
+ kame_audio_handle=start_sample(sample,snd_SfxVolume,128,128,OCCLUSION_OPEN_HZ,0,0,1,KAME_AUDIO_GROUP,1);
+ if(!kame_audio_handle)return -1;
+ SDL_LockAudioStream(stream);
+ for(int i=0;i<MIX_CHANNELS;++i)if(channels[i].handle==kame_audio_handle)channels[i].position=fmax(0,seconds)*KAME_AUDIO_RATE;
+ SDL_UnlockAudioStream(stream);return fmax(0,seconds);
 }
 int I_StartSound(int id,int volume,int separation,int pitch,int priority)
 {
@@ -754,6 +788,7 @@ void I_SilenceRewindEffects(void) {
  if(!stream)return;
  SDL_LockAudioStream(stream);
  for(int i=0;i<MIX_CHANNELS;++i)channels[i].handle=0;
+ kame_audio_finished=0;
  RoomReverbs_Clear();
  SDL_UnlockAudioStream(stream);
 }

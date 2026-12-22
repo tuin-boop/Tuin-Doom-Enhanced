@@ -63,6 +63,8 @@ boolean P_SuperShotgunAvailable(void){
 #include "p_berserk.h"
 #include "p_solid.h"
 #include "d_deh.h"
+#include "p_kamehameha.h"
+#include <string.h>
 
 #define LOWERSPEED		FRACUNIT*6
 #define RAISESPEED		FRACUNIT*6
@@ -284,6 +286,7 @@ static int flashlightWeaponBlocked(player_t *player) {
 }
 void P_FireWeapon (player_t* player)
 {
+    if(player->readyweapon==wp_bfg&&P_KamehamehaEnabled(player))return;
     statenum_t	newstate;
     if(flashlightWeaponBlocked(player))return;
 	
@@ -320,6 +323,7 @@ void P_FireWeapon (player_t* player)
 //
 void P_DropWeapon (player_t* player)
 {
+    P_KamehamehaCancel(player);
     P_SetPsprite (player,
 		  ps_weapon,
 		  weaponinfo[player->readyweapon].downstate);
@@ -905,8 +909,6 @@ void A_Light2 (player_t *player, pspdef_t *psp)
 //
 void A_BFGSpray (mobj_t* mo) 
 {
-    mobj_t *groundHits[40];
-    int groundHitCount=0;
     int			i;
     int			j;
     int			damage;
@@ -926,12 +928,7 @@ void A_BFGSpray (mobj_t* mo)
 	if (!linetarget)
 	    continue;
 
-        // Forty spray rays can hit one monster; excavate its support once.
-        for(j=0;j<groundHitCount&&groundHits[j]!=linetarget;++j){}
-        if(j==groundHitCount){
-            groundHits[groundHitCount++]=linetarget;
-            SV_ActorGroundImpact(mo,linetarget);
-        }
+
 	if (R_BFGHit) R_BFGHit(mo,linetarget);
 	P_SpawnMobj (linetarget->x,
 		     linetarget->y,
@@ -985,11 +982,13 @@ void P_SetupPsprites (player_t* player)
 // P_MovePsprites
 // Called every tic by player thinking routine.
 //
+#include "p_kamehameha.inc"
 void P_MovePsprites (player_t* player) 
 {
     int		i;
     pspdef_t*	psp;
     state_t*	state;
+    if(kameWeaponTick(player,flashlightWeaponBlocked(player)))return;
     if(flashlightWeaponBlocked(player)) {
         // Cancel pending shots (including charged or delayed projectiles),
         // keeping ammo and the selected weapon. Rendering supplies the drop.
@@ -1028,5 +1027,5 @@ void P_MovePsprites (player_t* player)
 /* Session-local rewind state; existing disk save formats stay unchanged. */
 #include "p_rewind.h"
 void P_WeaponRewindState(void) {
- REWIND_STATE(romeroAlt);REWIND_STATE(fluidShotDamage);
+ REWIND_STATE(romeroAlt);REWIND_STATE(fluidShotDamage);REWIND_STATE(kameState);
 }

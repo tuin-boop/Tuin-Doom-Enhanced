@@ -292,6 +292,7 @@ void collectFlashes(float fraction,const Uniforms &camera) {
     }
     videoWallLights(camera);
     quakeRocketLights(camera);
+    kamehamehaLights(camera);
     // Live WAD missile objects supply continuous light, including their bright
     // impact frames. Keep the nearest eight so rapid fire has a bounded cost.
     struct Candidate {mobj_t *thing;float distance;};

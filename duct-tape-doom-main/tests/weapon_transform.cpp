@@ -53,5 +53,31 @@ int main() {
         }
     }
     CHECK(moved);
+    // Both classic bars use the same weapon clearance. Selection must meet
+    // the live ready position exactly, including pitch/idle sway, for every
+    // weapon and random selection variant (and both fist artworks).
+    for(bool bare:{false,true})for(int weapon=0;weapon<9;++weapon){
+        const char* bodies[]={bare?"PUN3":"PUN1","P1SG","SH1G","CH1G","MI1G","PL1G","BFG1","SAW1","SH12"};
+        for(int repeat=0;repeat<32;++repeat){
+            sw.reset();sw.tick(weapon,1);
+            for(int i=0;i<30;++i)sw.tick(weapon,0);
+            Transform live;live.x=-.8f;live.y=-2.3f;
+            std::vector<doomfluid::Layer> ready={{std::string(bodies[weapon])+"A0",live}};
+            auto before=sw.layers(1,bare,ready);
+            sw.tick(weapon,0);
+            auto boundary=sw.layers(0,bare,ready),settled=sw.layers(1,bare,ready);
+            CHECK(before.size()==boundary.size());
+            for(size_t i=0;i<before.size();++i){
+                CHECK(near(before[i].transform.x,boundary[i].transform.x));
+                CHECK(near(before[i].transform.y,boundary[i].transform.y));
+            }
+            bool found=false;
+            for(const auto&layer:settled)if(layer.sprite.compare(0,4,bodies[weapon])==0){
+                found=true;CHECK(near(layer.transform.x,live.x));
+                CHECK(near(layer.transform.y,32+live.y));
+            }
+            CHECK(found);sw.tick(weapon,0);CHECK(!sw.active());
+        }
+    }
     puts("Weapon transforms: tick interpolation, pivot, scale, rotation, reset and finite-input checks passed");
 }

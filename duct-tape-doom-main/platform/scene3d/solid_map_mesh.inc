@@ -15,15 +15,164 @@ static void retainSolidAssembly(){
  if(it!=batches.end())it->second.swap(solidAssembly.vertices);
  solidAssembly.active=false;
 }
+using SolidInteriorProbes=std::array<std::array<float,4>,3>;
+// Surface preparation is shared by the immediate and staged paths, preserving
+// vertex order, source texture colours and all field/normal sampling exactly.
+static void appendSolidInterior(const lab::MapWorld *world,const lab::WorldTile& tile,
+                                const lab::Triangle& triangle,int concrete,std::map<int,std::vector<Vertex>>& vertices,const SolidInteriorProbes* probes=nullptr,bool ownershipChecked=false){
+    if(!triangle.damaged)return;
+    // The mesh is the zero set of the excavated field, whose samples never
+    // exceed the original field. Its triangles therefore already lie inside
+    // the original solid. Re-clipping near-zero rim vertices at large map
+    // coordinates amplified float error into holes on shallow, slanted cuts.
+    // Drop wholly unchanged faces; retain complete triangles at crater rims.
+    float exposed=probes?std::max({(*probes)[0][0],(*probes)[1][0],(*probes)[2][0]}):std::max({tile.volume.field(triangle.a,true),
+                           tile.volume.field(triangle.b,true),tile.volume.field(triangle.c,true)});
+    if(exposed<=lab::excavationEpsilon)return;
+    std::vector<lab::Vec> polygon{triangle.a,triangle.b,triangle.c};
+    auto midpoint=(triangle.a+triangle.b+triangle.c)*(1.f/3);
+    int owner,plane;float anchor;
+    if(!ownershipChecked&&(!p_destruction2||!movingDoorSectors.empty())&&world->solidOwner(midpoint,owner,plane,anchor)&&plane==1&&movingDoorDamage(owner))return;
+    const sector_t* owning=R_PointInSubsector((fixed_t)(midpoint.x*FRACUNIT),(fixed_t)(midpoint.y*FRACUNIT))->sector;
+    // Orthonormal face coordinates preserve texel size even on steep cuts.
+    // Dominant-axis projection compressed the texture into bands there.
+    auto normal=lab::normalized(triangle.normal);
+    int sourceTexture=-1;
+    int interiorMaterial=p_destruction2?d2SurfaceMaterial(midpoint,normal,&sourceTexture):D2_CONCRETE;
+    int inside=d2Interior(interiorMaterial,concrete,sourceTexture);
+    lab::Vec reference=std::abs(normal.z)>.75f?lab::Vec{1,0,0}:lab::Vec{0,0,1};
+    auto texU=lab::normalized(lab::cross(reference,normal));
+    auto texV=lab::cross(normal,texU);
+    auto vertex=[&](lab::Vec p,int index){
+     Vertex v{};v.x=p.x;v.y=p.y;v.z=p.z;v.mode=sectorMode(owning)|MODE_ROCK;
+     auto field=[&](lab::Vec q){return tile.volume.field(q,false);};
+     lab::Vec gradient=probes?lab::Vec{(*probes)[index][1],(*probes)[index][2],(*probes)[index][3]}:lab::Vec{field(p+lab::Vec{1,0,0})-field(p-lab::Vec{1,0,0}),
+         field(p+lab::Vec{0,1,0})-field(p-lab::Vec{0,1,0}),
+         field(p+lab::Vec{0,0,1})-field(p-lab::Vec{0,0,1})};
+     auto smooth=lab::length(gradient)>.001f?lab::normalized(gradient):normal;
+     v.red=std::abs(smooth.x);v.green=std::abs(smooth.y);v.blue=std::abs(smooth.z);
+     auto tint=rubbleSurfaceColor(p.x,p.y,p.z);
+     v.lampTint=0xff000000u|unsigned(tint[0]*255)|(unsigned(tint[1]*255)<<8)|(unsigned(tint[2]*255)<<16);
+     v.u=lab::dot(p,texU);v.v=lab::dot(p,texV);
+     d2MaterialVertex(v,p,normal,interiorMaterial);
+     float facet=.82f+.10f*std::abs(smooth.z);
+     v.light=facet*(.58f+.42f*std::min(1.f,std::max(0.f,probes?(*probes)[index][0]:tile.volume.field(p,true))/1.5f));
+     return v;
+    };
+    auto& out=vertices[inside];
+    for(size_t n=1;n+1<polygon.size();++n){
+     Vertex a=vertex(polygon[0],0),b=vertex(polygon[n],int(n)),c=vertex(polygon[n+1],int(n+1));
+     excavationNormal(a,b,c);out.insert(out.end(),{a,b,c});
+    }
+}
+static void solidHashBytes(uint64_t& hash,const void* data,size_t size){
+ const auto* bytes=(const unsigned char*)data;for(size_t n=0;n<size;++n)hash=(hash^bytes[n])*1099511628211ULL;
+}
+static uint64_t solidJournalStamp(const lab::MapWorld *world){
+ uint64_t stamp=1469598103934665603ULL;const auto& cuts=world->damageCuts();
+ solidHashBytes(stamp,cuts.data(),cuts.size()*sizeof(lab::MapCut));
+ for(const auto& cut:cuts)if(cut.sector>=0&&cut.sector<numsectors){float height=units(cut.plane?sectors[cut.sector].ceilingheight:sectors[cut.sector].floorheight);solidHashBytes(stamp,&height,sizeof(height));}
+ return stamp;
+}
+static void solidTriangleStamp(uint64_t& stamp,const lab::WorldTile& tile,const lab::Triangle& t,std::vector<unsigned char>* inputs=nullptr,SolidInteriorProbes* samples=nullptr){
+ auto hash=[&](const void* data,size_t size){solidHashBytes(stamp,data,size);if(inputs){const auto* bytes=(const unsigned char*)data;inputs->insert(inputs->end(),bytes,bytes+size);}};
+ const auto& volume=tile.volume;if(!t.damaged)return;
+ float exposed=std::max({volume.field(t.a,true),volume.field(t.b,true),volume.field(t.c,true)});
+ if(exposed<=lab::excavationEpsilon)return;
+ hash(&t.a,sizeof(lab::Vec));hash(&t.b,sizeof(lab::Vec));hash(&t.c,sizeof(lab::Vec));hash(&t.normal,sizeof(lab::Vec));
+ int index=0;
+ for(auto p:{t.a,t.b,t.c}){
+  float probes[]={volume.field(p,true),
+   volume.field(p+lab::Vec{1,0,0})-volume.field(p-lab::Vec{1,0,0}),
+   volume.field(p+lab::Vec{0,1,0})-volume.field(p-lab::Vec{0,1,0}),
+   volume.field(p+lab::Vec{0,0,1})-volume.field(p-lab::Vec{0,0,1})};
+  if(samples)std::copy(probes,probes+4,(*samples)[index++].begin());
+  hash(probes,sizeof(probes));
+ }
+}
+#include "solid_skin_stage.inc"
+#include "solid_crater_sections.inc"
+struct SolidInteriorWork {
+ const void *density=nullptr,*chunks=nullptr;uint64_t meshStamp=0;
+ size_t chunk=0,triangle=0;bool complete=false,reuseSections=true;uint64_t interiorStamp=0;
+ size_t reusedSections=0,builtSections=0;
+ std::map<int,std::vector<Vertex>> vertices;
+};
+static uint64_t solidMeshStamp(const lab::WorldTile& tile){
+ uint64_t hash=1469598103934665603ULL;
+ for(const auto& c:tile.volume.chunks){hash=(hash^c.revision)*1099511628211ULL;hash=(hash^c.triangles.size())*1099511628211ULL;}
+ return hash;
+}
+static bool advanceSolidInterior(SolidInteriorWork& work,const lab::WorldTile& tile,const lab::MapWorld *world,int concrete,uint64_t until){
+ while(work.chunk<tile.volume.chunks.size()){
+  const auto& triangles=tile.volume.chunks[work.chunk].triangles;
+  while(work.triangle<triangles.size()){
+   if(!triangles[work.triangle].damaged){++work.triangle;if(until&&SDL_GetTicksNS()>=until)return false;continue;}
+   if(work.reuseSections&&solidCraterSectionsEnabled()){
+    size_t end=solidCraterSectionEnd(triangles,work.triangle);
+    std::array<SolidInteriorProbes,48> probes{};
+    std::vector<unsigned char> inputs;inputs.reserve((end-work.triangle)*100);uint64_t unused=1469598103934665603ULL;
+    for(size_t n=work.triangle;n<end;++n)solidTriangleStamp(work.interiorStamp?work.interiorStamp:unused,tile,triangles[n],&inputs,&probes[n-work.triangle]);
+    if(appendSolidCraterSection(world,tile,triangles,work.triangle,end,concrete,work.vertices,std::move(inputs),probes.data()))++work.reusedSections;else ++work.builtSections;
+    work.triangle=end;
+   }else{
+    const auto& triangle=triangles[work.triangle++];
+    if(work.interiorStamp)solidTriangleStamp(work.interiorStamp,tile,triangle);
+    appendSolidInterior(world,tile,triangle,concrete,work.vertices);
+   }
+   // A small section (or one immediate triangle) is indivisible.
+   if(until&&SDL_GetTicksNS()>=until)return false;
+  }
+  ++work.chunk;work.triangle=0;
+ }
+ work.complete=true;return true;
+}
+struct SolidCraterStage {
+ uint64_t ticket=0;unsigned level=~0u,epoch=~0u;int mode=-1;size_t next=0;
+ std::map<lab::TileKey,SolidInteriorWork> tiles;std::vector<lab::TileKey> order;
+} solidCraterStage;
+static void prepareSolidCraterTiles(){
+ if(!p_destruction2||!p_breakablewalls||paused||P_RewindActive()||M_CheckParm((char*)"-nostagedcraters")){solidCraterStage={};return;}
+ uint64_t ticket=0;const auto* preview=SV_PreviewDestruction(&ticket);
+ if(!preview){solidCraterStage={};return;}
+ int mode=settings.materialRubble+2;
+ if(solidCraterStage.ticket!=ticket||solidCraterStage.level!=r_levelserial||solidCraterStage.epoch!=movingDoorEpoch||solidCraterStage.mode!=mode){
+  solidCraterStage={};solidCraterStage.ticket=ticket;solidCraterStage.level=r_levelserial;solidCraterStage.epoch=movingDoorEpoch;solidCraterStage.mode=mode;
+  const auto* live=SV_MapWorld();auto journal=solidJournalStamp(preview);
+  for(const auto& entry:preview->tiles())if(entry.second.edited){
+   auto old=live->tiles().find(entry.first);
+   if(old!=live->tiles().end()&&old->second.volume.density==entry.second.volume.density&&old->second.volume.base==entry.second.volume.base)continue;
+   auto &work=solidCraterStage.tiles[entry.first];const auto& volume=entry.second.volume;
+   work.interiorStamp=journal;work.density=volume.density.data();work.chunks=volume.chunks.data();work.meshStamp=solidMeshStamp(entry.second);
+   solidCraterStage.order.push_back(entry.first);
+  }
+ }
+ if(solidCraterStage.next>=solidCraterStage.order.size()){advanceSolidSkinStage(preview,ticket,SDL_GetTicksNS()+2000000ULL);return;}
+ int rock=W_CheckNumForName((char*)"DIGROCK"),concrete=rock>=0?-1-rock:R_TextureNumForName((char*)"GRAY1");
+ if(rock>=0)lumpImage(rock,true);else wallImage(concrete);
+ uint64_t begin=SDL_GetTicksNS(),until=begin+2000000ULL;size_t before=solidCraterStage.next;
+ d2MaterialWorldOverride=preview;
+ while(solidCraterStage.next<solidCraterStage.order.size()){
+  auto key=solidCraterStage.order[solidCraterStage.next];auto &work=solidCraterStage.tiles.at(key);
+  if(!advanceSolidInterior(work,preview->tiles().at(key),preview,concrete,until))break;
+  ++solidCraterStage.next;if(SDL_GetTicksNS()>=until)break;
+ }
+ d2MaterialWorldOverride=nullptr;
+ // Keep the larger interior preparation ahead of the cheaper clipping.
+ // Spend only spare budget on skin patches, preserving the previous win.
+ if(solidCraterStage.next>=solidCraterStage.order.size())advanceSolidSkinStage(preview,ticket,until);
+ if(M_CheckParm((char*)"-profileskins"))printf("CRATER stage ticket %llu %.3f ms tiles %zu/%zu (+%zu)\n",(unsigned long long)ticket,(SDL_GetTicksNS()-begin)/1e6,solidCraterStage.next,solidCraterStage.order.size(),solidCraterStage.next-before);
+}
 // Replace only edited world tiles. Original map faces outside these boxes
 // retain their texture coordinates, lighting and material.
 static void buildSolidMapMesh(){
- const auto* world=SV_MapWorld();if(!world||!world->cutCount())return;
+ const auto* world=SV_MapWorld();if(!world)return;
+ if(!world->cutCount()){captureSolidSkinStage();return;}
  const bool profileMesh=M_CheckParm((char*)"-profileskins")!=0;
  auto meshStart=SDL_GetPerformanceCounter();
  struct Face {int material;Vertex a,b,c;lab::Vec normal;};
  struct Cached {uint64_t id=0,interiorStamp=0;unsigned revision=~0u,checkedRevision=~0u,movingEpoch=~0u;std::map<int,std::vector<Vertex>> vertices;std::map<int,uint64_t> materialIds;};
- struct SkinCache {uint64_t revision=0;std::vector<Vertex> source,output;};
+ using SkinCache=SolidSkinCache;
  static uint64_t nextSection=0;
  static int colorMode=-1;
  static unsigned level=~0u;static std::map<lab::TileKey,Cached> cached;
@@ -71,6 +220,9 @@ static void buildSolidMapMesh(){
   revision=(revision^entry.second.revision)*1099511628211ULL;
  }
  auto boxesEnd=SDL_GetPerformanceCounter();
+ solidSkinStageHits=0;solidSkinStageChecks=0;
+ adoptSolidSkinStage(batchCaches);
+ captureSolidSkinStage();
  // Give each material exclusive cache ownership before dispatch. Geometry and
  // sampled world fields are read-only until all workers have joined.
  struct SkinJob {std::pair<const int,std::vector<Vertex>>* batch;BatchCache* cache;};
@@ -102,35 +254,9 @@ static void buildSolidMapMesh(){
     else {Vertex middle=interpolate(c,a,.5f);self(self,a,b,middle,depth+1,nearby);self(self,middle,b,c,depth+1,nearby);}
     return;
    }
-   Vertex source[3]={a,b,c};uint64_t patchHash=uint64_t(batch.first);
-   const auto* patchBytes=reinterpret_cast<const unsigned char*>(source);
-   for(size_t i=0;i<sizeof(source);++i)patchHash=(patchHash^patchBytes[i])*1099511628211ULL;
-   bool mayRemove=true;
-   uint64_t stamp=world->skinStamp({std::min({a.x,b.x,c.x}),std::min({a.y,b.y,c.y}),std::min({a.z,b.z,c.z})},
-                                 {std::max({a.x,b.x,c.x}),std::max({a.y,b.y,c.y}),std::max({a.z,b.z,c.z})},&mayRemove);
-   auto& patch=patches[patchHash];
-   if(patch.revision==stamp&&patch.source.size()==3&&!memcmp(patch.source.data(),source,sizeof(source))){
-    output.insert(output.end(),patch.output.begin(),patch.output.end());return;
-   }
-   if(!mayRemove){
-    patch.revision=stamp;patch.source.assign(source,source+3);patch.output=patch.source;
-    output.insert(output.end(),source,source+3);return;
-   }
-   size_t patchStart=output.size();bool fullyKept=true;
-   for(const auto& polygon:lab::partitionSkin(a,b,c,pos,interpolate)){
-   std::vector<Vertex> kept;Vertex previous=polygon.back();float pd=world->removal(pos(previous));
-   for(Vertex current:polygon){
-    float cd=world->removal(pos(current));fullyKept=fullyKept&&cd<=0;
-    if((pd<=0)!=(cd<=0))kept.push_back(interpolate(previous,current,pd/(pd-cd)));
-    if(cd<=0)kept.push_back(current);previous=current;pd=cd;
-   }
-   for(size_t n=1;n+1<kept.size();++n){
-    output.insert(output.end(),{kept[0],kept[n],kept[n+1]});
-   }
-   }
-   if(fullyKept){output.resize(patchStart);output.insert(output.end(),source,source+3);}
-   patch.revision=stamp;patch.source.assign(source,source+3);
-   patch.output.assign(output.begin()+patchStart,output.end());
+   auto& patch=patches[solidSkinKey(batch.first,a,b,c)];
+   prepareSolidSkinPatch(world,a,b,c,patch);
+   output.insert(output.end(),patch.output.begin(),patch.output.end());
   };
   for(size_t i=0;i+2<batch.second.size();i+=3){
    const Vertex* vertices=batch.second.data()+i;
@@ -192,36 +318,40 @@ static void buildSolidMapMesh(){
   }
  }
  auto skinsEnd=SDL_GetPerformanceCounter();
- int retainedInteriors=0,rebuiltInteriors=0,verifiedInteriors=0;
+ if(solidSkinStageHits&&(profileMesh||M_CheckParm((char*)"-verifystagedskins")))printf("SKIN reused %u prepared patches verified %u\n",solidSkinStageHits.load(),solidSkinStageChecks.load());
+ int retainedInteriors=0,rebuiltInteriors=0,verifiedInteriors=0,stagedInteriors=0;
  uint64_t journalStamp=0;
- auto hashBytes=[](uint64_t& hash,const void* data,size_t size){const auto* bytes=(const unsigned char*)data;for(size_t n=0;n<size;++n)hash=(hash^bytes[n])*1099511628211ULL;};
  for(const auto& entry:world->tiles()){
   const auto& tile=entry.second;if(!tile.edited)continue;
   lab::Vec lo=tile.volume.origin,hi=tile.volume.point(16,16,16);
   auto& cache=cached[entry.first];if(!cache.id)cache.id=++nextSection;
   if(cache.checkedRevision!=tile.revision||cache.movingEpoch!=movingDoorEpoch){
+   auto staged=solidCraterStage.tiles.find(entry.first);
+   if(solidCraterStage.ticket&&solidCraterStage.ticket==SV_PublishedDestruction()&&solidCraterStage.level==r_levelserial&&solidCraterStage.epoch==movingDoorEpoch&&solidCraterStage.mode==materialMode&&staged!=solidCraterStage.tiles.end()){
+    auto& work=staged->second;
+    if(work.density==tile.volume.density.data()&&work.chunks==tile.volume.chunks.data()&&work.meshStamp==solidMeshStamp(tile)){
+     // At the normal simulation deadline, finish only any remainder. The
+     // complete picture and collision still first appear on the same frame.
+     if(!work.complete)advanceSolidInterior(work,tile,world,concrete,0);
+     if(M_CheckParm((char*)"-verifystagedcraters")){
+      SolidInteriorWork reference;reference.reuseSections=false;reference.interiorStamp=solidJournalStamp(world);advanceSolidInterior(reference,tile,world,concrete,0);
+      if(reference.interiorStamp!=work.interiorStamp)I_Error("Staged crater cache stamp differs");
+      if(reference.vertices.size()!=work.vertices.size())I_Error("Staged crater material batches differ");
+      for(const auto& part:reference.vertices){auto found=work.vertices.find(part.first);
+       if(found==work.vertices.end()||found->second.size()!=part.second.size()||(!part.second.empty()&&memcmp(part.second.data(),found->second.data(),part.second.size()*sizeof(Vertex))))I_Error("Staged crater vertices differ from immediate preparation");}
+     }
+     if(profileMesh)printf("CRATER sections reused %zu built %zu\n",work.reusedSections,work.builtSections);
+     cache.vertices=std::move(work.vertices);cache.interiorStamp=work.interiorStamp;cache.revision=cache.checkedRevision=tile.revision;cache.movingEpoch=movingDoorEpoch;
+     solidCraterStage.tiles.erase(staged);++rebuiltInteriors;++stagedInteriors;continue;
+    }
+   }
+
    // A mover changes the tile's ordinary solid boundary too. Reuse crater
    // vertices when only that undamaged part changed. Hash exactly the field
    // probes used below for the interior geometry, normals and depth shading.
-   if(!journalStamp){
-    journalStamp=1469598103934665603ULL;const auto& cuts=world->damageCuts();hashBytes(journalStamp,cuts.data(),cuts.size()*sizeof(lab::MapCut));
-    // Material selection also sees the current positions of anchored cuts.
-    for(const auto& cut:cuts)if(cut.sector>=0&&cut.sector<numsectors){float height=units(cut.plane?sectors[cut.sector].ceilingheight:sectors[cut.sector].floorheight);hashBytes(journalStamp,&height,sizeof(height));}
-   }
+   if(!journalStamp)journalStamp=solidJournalStamp(world);
    uint64_t stamp=journalStamp;
-   const auto& volume=tile.volume;
-   for(const auto& chunk:volume.chunks)for(const auto& t:chunk.triangles)if(t.damaged){
-    float exposed=std::max({volume.field(t.a,true),volume.field(t.b,true),volume.field(t.c,true)});
-    if(exposed<=lab::excavationEpsilon)continue;
-    hashBytes(stamp,&t.a,sizeof(lab::Vec));hashBytes(stamp,&t.b,sizeof(lab::Vec));hashBytes(stamp,&t.c,sizeof(lab::Vec));hashBytes(stamp,&t.normal,sizeof(lab::Vec));
-    for(auto p:{t.a,t.b,t.c}){
-     float probes[]={volume.field(p,true),
-      volume.field(p+lab::Vec{1,0,0})-volume.field(p-lab::Vec{1,0,0}),
-      volume.field(p+lab::Vec{0,1,0})-volume.field(p-lab::Vec{0,1,0}),
-      volume.field(p+lab::Vec{0,0,1})-volume.field(p-lab::Vec{0,0,1})};
-     hashBytes(stamp,probes,sizeof(probes));
-    }
-   }
+   for(const auto& chunk:tile.volume.chunks)for(const auto& t:chunk.triangles)solidTriangleStamp(stamp,tile,t);
    bool same=cache.checkedRevision!=~0u&&cache.interiorStamp==stamp&&cache.movingEpoch==movingDoorEpoch;
    cache.checkedRevision=tile.revision;
    bool verify=same&&M_CheckParm((char*)"-verifycratercache");
@@ -231,52 +361,10 @@ static void buildSolidMapMesh(){
    if(verify)reference=cache.vertices;
    cache.interiorStamp=stamp;
    cache.revision=tile.revision;cache.movingEpoch=movingDoorEpoch;cache.vertices.clear();
-   for(const auto& chunk:tile.volume.chunks)for(const auto& triangle:chunk.triangles){
-    if(!triangle.damaged)continue;
-    // The mesh is the zero set of the excavated field, whose samples never
-    // exceed the original field. Its triangles therefore already lie inside
-    // the original solid. Re-clipping near-zero rim vertices at large map
-    // coordinates amplified float error into holes on shallow, slanted cuts.
-    // Drop wholly unchanged faces; retain complete triangles at crater rims.
-    float exposed=std::max({tile.volume.field(triangle.a,true),
-                           tile.volume.field(triangle.b,true),tile.volume.field(triangle.c,true)});
-    if(exposed<=lab::excavationEpsilon)continue;
-    std::vector<lab::Vec> polygon{triangle.a,triangle.b,triangle.c};
-    auto midpoint=(triangle.a+triangle.b+triangle.c)*(1.f/3);
-    int owner,plane;float anchor;
-    if(world->solidOwner(midpoint,owner,plane,anchor)&&plane==1&&movingDoorDamage(owner))continue;
-    const sector_t* owning=R_PointInSubsector((fixed_t)(midpoint.x*FRACUNIT),(fixed_t)(midpoint.y*FRACUNIT))->sector;
-    // Orthonormal face coordinates preserve texel size even on steep cuts.
-    // Dominant-axis projection compressed the texture into bands there.
-    auto normal=lab::normalized(triangle.normal);
-    int sourceTexture=-1;
-    int interiorMaterial=p_destruction2?d2SurfaceMaterial(midpoint,normal,&sourceTexture):D2_CONCRETE;
-    int inside=d2Interior(interiorMaterial,concrete,sourceTexture);
-    lab::Vec reference=std::abs(normal.z)>.75f?lab::Vec{1,0,0}:lab::Vec{0,0,1};
-    auto texU=lab::normalized(lab::cross(reference,normal));
-    auto texV=lab::cross(normal,texU);
-    auto vertex=[&](lab::Vec p){
-     Vertex v{};v.x=p.x;v.y=p.y;v.z=p.z;v.mode=sectorMode(owning)|MODE_ROCK;
-     auto field=[&](lab::Vec q){return tile.volume.field(q,false);};
-     lab::Vec gradient={field(p+lab::Vec{1,0,0})-field(p-lab::Vec{1,0,0}),
-         field(p+lab::Vec{0,1,0})-field(p-lab::Vec{0,1,0}),
-         field(p+lab::Vec{0,0,1})-field(p-lab::Vec{0,0,1})};
-     auto smooth=lab::length(gradient)>.001f?lab::normalized(gradient):normal;
-     v.red=std::abs(smooth.x);v.green=std::abs(smooth.y);v.blue=std::abs(smooth.z);
-     auto tint=rubbleSurfaceColor(p.x,p.y,p.z);
-     v.lampTint=0xff000000u|unsigned(tint[0]*255)|(unsigned(tint[1]*255)<<8)|(unsigned(tint[2]*255)<<16);
-     v.u=lab::dot(p,texU);v.v=lab::dot(p,texV);
-     d2MaterialVertex(v,p,normal,interiorMaterial);
-     float facet=.82f+.10f*std::abs(smooth.z);
-     v.light=facet*(.58f+.42f*std::min(1.f,std::max(0.f,tile.volume.field(p,true))/1.5f));
-     return v;
-    };
-    auto& out=cache.vertices[inside];
-    for(size_t n=1;n+1<polygon.size();++n){
-     Vertex a=vertex(polygon[0]),b=vertex(polygon[n]),c=vertex(polygon[n+1]);
-     excavationNormal(a,b,c);out.insert(out.end(),{a,b,c});
-    }
-   }
+   SolidInteriorWork immediate;immediate.reuseSections=!verify;
+   advanceSolidInterior(immediate,tile,world,concrete,0);
+   if(profileMesh)printf("CRATER sections reused %zu built %zu\n",immediate.reusedSections,immediate.builtSections);
+   cache.vertices=std::move(immediate.vertices);
    if(verify){
     ++verifiedInteriors;
     if(reference.size()!=cache.vertices.size())I_Error("Retained crater material batches differ from full rebuild");
@@ -287,6 +375,7 @@ static void buildSolidMapMesh(){
   }
  }
  auto tilesEnd=SDL_GetPerformanceCounter();
+ if(profileMesh&&stagedInteriors)printf("CRATER publish staged %d tiles %.3f ms\n",stagedInteriors,(tilesEnd-skinsEnd)*1000.0/SDL_GetPerformanceFrequency());
  // Add replacements after clipping ALL tiles; otherwise later boxes would
  // clip the replacement meshes of earlier neighbours.
  std::map<int,size_t> finalSizes;
@@ -323,7 +412,50 @@ static void buildSolidMapMesh(){
     }
    }else out.insert(out.end(),batch.second.begin(),batch.second.end());
   }
- if(profileMesh&&gametic%5==0){double scale=1000.0/SDL_GetPerformanceFrequency();printf("MESH boxes %.3f skins %.3f tiles %.3f append %.3f ms retained %d rebuilt %d verified %d\n",(boxesEnd-meshStart)*scale,(skinsEnd-boxesEnd)*scale,(tilesEnd-skinsEnd)*scale,(SDL_GetPerformanceCounter()-tilesEnd)*scale,retainedInteriors,rebuiltInteriors,verifiedInteriors);}
+ if(profileMesh&&gametic%5==0){double scale=1000.0/SDL_GetPerformanceFrequency();printf("MESH boxes %.3f skins %.3f tiles %.3f append %.3f ms retained %d rebuilt %d verified %d staged %d\n",(boxesEnd-meshStart)*scale,(skinsEnd-boxesEnd)*scale,(tilesEnd-skinsEnd)*scale,(SDL_GetPerformanceCounter()-tilesEnd)*scale,retainedInteriors,rebuiltInteriors,verifiedInteriors,stagedInteriors);}
  buildMovingDoorSkins();
 }
+
+#ifdef DOOM_TEST_DRIVER
+static void testSolidCraterSections(){
+ static bool done=false;if(done||!M_CheckParm((char*)"-testcratersections"))return;done=true;
+ lab::MapRegion room;room.sector=0;room.floor=0;room.ceiling=128;
+ lab::Vec corners[]={{-128,-128,0},{128,-128,0},{128,128,0},{-128,128,0}};
+ for(int i=0;i<4;++i)room.edges.push_back({corners[i],corners[(i+1)%4],i});
+ lab::MapSource source;source.reset({room});lab::MapWorld world;world.reset(std::move(source));
+ world.blast({64,0,0},18);world.blast({128,0,64},18);auto initial=world.rewindState();
+ int rock=W_CheckNumForName((char*)"DIGROCK"),concrete=rock>=0?-1-rock:R_TextureNumForName((char*)"GRAY1");
+ auto saved=d2MaterialWorldOverride;d2MaterialWorldOverride=&world;
+ solidCraterSections.clear();solidCraterSectionBytes=0;
+ auto verify=[&](bool mustReuse){
+  size_t reused=0,built=0;SolidInteriorVertices cached,reference;
+  for(const auto& entry:world.tiles())if(entry.second.edited){
+   SolidInteriorWork work;advanceSolidInterior(work,entry.second,&world,concrete,0);
+   SolidInteriorWork full;full.reuseSections=false;advanceSolidInterior(full,entry.second,&world,concrete,0);
+   if(!sameSolidSectionVertices(work.vertices,full.vertices))I_Error("Crater section fixture differs from full tile");
+   reused+=work.reusedSections;built+=work.builtSections;
+   appendSolidSectionVertices(cached,work.vertices);appendSolidSectionVertices(reference,full.vertices);
+  }
+  if(!sameSolidSectionVertices(cached,reference)||(mustReuse&&(!reused||built)))I_Error("Crater sections failed repeated unchanged reuse");
+  return std::pair<size_t,size_t>{reused,built};
+ };
+ verify(false);auto repeated=verify(true);
+ world.blast({76,0,0},12);auto changed=verify(false);
+ if(!changed.first||!changed.second)I_Error("Crater fixture did not retain remote sections and rebuild changed sections");
+ // Keep triangle positions identical while changing the sampled original
+ // boundary. A geometry-only cache would reuse incorrect depth shading.
+ bool tested=false;
+ for(const auto& entry:world.tiles())if(entry.second.edited){
+  auto altered=entry.second;for(auto& value:altered.volume.base)value+=.25f;
+  SolidInteriorWork work;advanceSolidInterior(work,altered,&world,concrete,0);
+  SolidInteriorWork full;full.reuseSections=false;advanceSolidInterior(full,altered,&world,concrete,0);
+  if(!work.builtSections||!sameSolidSectionVertices(work.vertices,full.vertices))I_Error("Crater sections retained stale field/depth probes");
+  tested=true;break;
+ }
+ if(!tested)I_Error("No crater field fixture");
+ world.rewindRestore(initial);verify(false);verify(true);
+ d2MaterialWorldOverride=saved;solidCraterSections.clear();solidCraterSectionBytes=0;
+ printf("PASS crater section reuse: %zu unchanged sections, %zu retained/%zu rebuilt after overlapping hit; field-only changes, seams and rewind match full rebuild\n",repeated.first,changed.first,changed.second);
+}
+#endif
 

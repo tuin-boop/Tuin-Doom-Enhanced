@@ -95,6 +95,7 @@ static void clearImpactDents(){impactDents.clear();actorDentContacts.clear();}
 #include "quake_rocket_effects.inc"
 #include "fluid_effects.inc"
 #include "environment_reactions.inc"
+#include "kamehameha.inc"
 
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestIndoorSmokeDefaults(){
@@ -533,6 +534,7 @@ void buildImpacts(const Uniforms &camera) {
     debris.erase(std::remove_if(debris.begin(),debris.end(),[&](const Debris &p){return now-p.born>p.life||now<p.born;}),debris.end());
     drawImpactParticles(camera);
     drawFluidEffects(camera);
+    drawKamehameha(camera);
     drawQuakeBlasts(camera);
     drawSurfaceGlows();
     drawDoorShields(now);

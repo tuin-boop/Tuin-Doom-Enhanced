@@ -46,6 +46,9 @@ void projectileActorImpact(mobj_t *mo,mobj_t *victim,fixed_t hitX,fixed_t hitY){
     dropOldLevelImpacts();syncActorDentContacts();
     if(actorDentContacts.size()>=64)actorDentContacts.erase(actorDentContacts.begin());
     actorDentContacts.push_back(mo);
+    // Remember every supported actor collision to suppress a phantom surface
+    // mark on explosion, but only rockets project a crater onto nearby ground.
+    if(mo->type!=MT_ROCKET)return;
     float x=units(hitX),y=units(hitY),z=units(mo->z)+units(mo->height)*.5f;
     auto *room=R_PointInSubsector(hitX,hitY)->sector;float floor=units(room->floorheight),height=z-floor;
     if(height<0||height>64*scale)return;
@@ -431,7 +434,13 @@ extern "C" int I_TestImpactDents(int visual){
         for(int type:{MT_ROCKET,MT_TROOPSHOT,MT_HEADSHOT,MT_BRUISERSHOT,MT_FATSHOT,MT_TRACER,MT_ARACHPLAZ}){
             source.type=mobjtype_t(type);source.z=source.floorz+32*FRACUNIT;impactDents.clear();
             projectileActorImpact(&source,&victim,source.x,source.y);dentProjectile(&source);
-            if(impactDents.size()!=1||impactDents[0].line!=-1||impactDents[0].ceiling)I_Error("Low actor hit did not produce exactly one ground crater");
+            if(type==MT_ROCKET){
+                if(impactDents.size()!=1||impactDents[0].line!=-1||impactDents[0].ceiling)I_Error("Low rocket actor hit did not produce exactly one ground crater");
+            }else if(!impactDents.empty())I_Error("Non-rocket actor hit projected a ground crater: %d",type);
+            // Infighting has the same exclusion as hitting the player.
+            auto infighting=victim;infighting.player=nullptr;infighting.type=MT_TROOP;impactDents.clear();
+            projectileActorImpact(&source,&infighting,source.x,source.y);dentProjectile(&source);
+            if(type!=MT_ROCKET&&!impactDents.empty())I_Error("Infighting fireball projected a crater: %d",type);
             source.z=source.floorz+96*FRACUNIT;impactDents.clear();
             projectileActorImpact(&source,&victim,source.x,source.y);dentProjectile(&source);
             if(!impactDents.empty())I_Error("High actor hit projected a crater onto a distant surface");
@@ -458,7 +467,7 @@ extern "C" int I_TestImpactDents(int visual){
         P_RemoveMobj(rocket);P_RemoveMobj(target);players[displayplayer].cheats=oldCheats;players[displayplayer].killcount=oldKills;
         gameplayRandom=::prndindex; // The fixture's intentional damage/explosion uses gameplay RNG.
         impactDents.clear();
-        puts("PASS actor ground craters: close and high hits, seven projectile types, lethal native collision and no phantom wall crater");
+        puts("PASS actor ground craters: rockets only, player and infighting exclusions, direct surface fireballs retained, lethal native collision and no phantom wall crater");
         settings.impactDents=0;source.type=MT_TROOPSHOT;dentProjectile(&source);
         if(!impactDents.empty())I_Error("Disabled monster cosmetic craters still active");
         settings.impactDents=1;settings.breakableWalls=1;dentProjectile(&source);

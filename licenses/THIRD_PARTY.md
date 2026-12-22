@@ -94,3 +94,7 @@ IWAD supplies the power-up cue. See
 `duct-tape-doom-main/assets/quake-secret/SOURCE.md` for local setup.
 
 The procedural scorch and bullet-chip cells (including cracks, dust halos and debris flecks) adapt QuakeVR `vr_decals.cpp`, under the same GPL-2.0 licence. See `platform/scene3d/quake_impact_marks.inc` in the engine source. They contain no Quake game textures.
+
+## User-supplied menu and experimental effect assets
+
+The 3D menu head and its palette texture, lag indicator image, Kamehameha hand images and sound were supplied by the user for inclusion. Their source files and provenance notes are under `duct-tape-doom-main/assets/menu-head`, `assets/lag-indicator` and `assets/kamehameha`. These media assets are separate from the engine source-code licences; no ownership of the depicted characters is claimed.

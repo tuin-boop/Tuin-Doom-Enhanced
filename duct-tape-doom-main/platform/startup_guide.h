@@ -153,9 +153,9 @@ static const GuidePage guidePages[]={
         "Player rockets burst into textured fireballs, sparks, rock fragments and rising smoke. Molten chunks trail fire and smoke.",
         "Original QuakeVR art and debris mesh, adapted to Tuin. Cosmetic only; damage stays the same. Bounded effects support rewind."}}
     ,{"DOOM RETRO HUDS",{
-        "F4 > Display > HUD style includes Doom Retro minimal and Doom Retro widescreen. Choose your style below.",
+        "F4 > Display > HUD style offers Minimal, Widescreen and Classic status bar. Choose your style below.",
         "Minimal keeps a small face, health, armour, ammo and key icons at the bottom corners without panels.",
-        "Widescreen uses Doom Retro's full-width status bar with live face, weapon slots, keys and ammo reserves. Press H during play to switch between the two HUDs. Rebind Change HUD in Main menu > Controls."}}
+        "Widescreen fills the bottom edge. Classic keeps the original Doom bar centered at its original width. Press H to cycle all three HUDs; rebind Change HUD in Main menu > Controls."}}
     ,{"CARVED IMPACT DENTS",{
         "F4 > Destruction: Carved impact dents (cosmetic). On by default. Enabling Breakable surfaces switches cosmetic dents off.",
         "Bullets leave small pits; rockets and barrels leave larger craters. Monster fireballs and similar projectiles leave craters 25% smaller than rockets. They distort the surface's own texture with a recessed centre and raised rim.",

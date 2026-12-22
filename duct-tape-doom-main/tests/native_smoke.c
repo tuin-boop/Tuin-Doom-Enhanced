@@ -1678,6 +1678,19 @@ void I_TestFrame(void)
         if(gameaction!=ga_loadlevel)I_Error("Netmode off did not restore normal restart");
         puts("PASS netmode respawn: actual death and Use, original map start, persistent world/progress/keys, fresh player, occupied start, no networking and normal off behavior");I_Quit();return;
     }
+    if(getenv("DOOM_TEST_KAMEHAMEHA")){
+        static int frame=0;if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frame==1){extern void I_TestKamehameha(void);I_TestKamehameha();}
+        if(getenv("DOOM_KAME_LIVE")){
+            extern float I_KamehamehaLiveTime(int);static int shots;float time=I_KamehamehaLiveTime(0);
+            if(time>=4&&!(shots&1)){I_Render3DScreenshotTo("charge.png");shots|=1;}
+            if(time>=10.5f&&!(shots&2)){I_Render3DScreenshotTo("beam.png");shots|=2;}
+            if(time>=14.5f&&!(shots&4)){I_Render3DScreenshotTo("impact.png");shots|=4;}
+            if(time>=17.35f){I_KamehamehaLiveTime(1);I_Quit();}return;
+        }
+        if(frame==4)I_Render3DScreenshotTo("kamehameha.png");
+        if(frame==6){puts("PASS Kamehameha timed charge, travelling beam, impact, tail, ammo, cancellation and cheat guards");I_Quit();}return;
+    }
     if(getenv("DOOM_TEST_CONSOLE")){
         static int frame=0;if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
         if(++frame==1){extern int I_TestConsoleControls(void);if(!I_TestConsoleControls())I_Error("Console controls regression");puts("PASS SDL console toggle, text, Tab commands, history, cheats, guards, clear, close and pause restoration");I_Render3DConsoleToggle();I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}
@@ -2797,7 +2810,7 @@ void I_TestFrame(void)
     if(getenv("DOOM_TEST_ENV_MENU")){
         static int frame=0;if(gamestate!=GS_LEVEL||gametic<25)return;
         ++frame;
-        if(frame==1){extern int I_TestSettingsControls(void);if(!I_TestSettingsControls())I_Error("Settings control regression");puts("PASS menu dependencies, preserved child values, discard, sidebar and navigation");I_Render3DSettingsMenu();if(!getenv("DOOM_TEST_F4_SIDEBAR")){I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}}
+        if(frame==1){extern int I_TestSettingsControls(void);if(!I_TestSettingsControls())I_Error("Settings control regression");puts("PASS menu dependencies, preserved child values, discard, sidebar and navigation");I_Render3DSettingsMenu();if(getenv("DOOM_TEST_F4_SEARCH")||getenv("DOOM_TEST_F4_SIDEBAR")){for(int i=0;i<5;++i)I_Render3DSettingsKey(SDL_SCANCODE_DOWN,0);I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);if(!getenv("DOOM_TEST_F4_SIDEBAR")){I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);}}}
         if(frame==2&&getenv("DOOM_TEST_F4_SEARCH")){I_Render3DSettingsKey(SDL_SCANCODE_SLASH,0);I_Render3DSettingsText("rocket");}
         if(frame==4)I_Render3DScreenshotTo(getenv("DOOM_TEST_F4_SEARCH")?"f4-search.png":getenv("DOOM_TEST_F4_SIDEBAR")?"f4-scrolling-sidebar.png":"environment-menu.png");
         if(frame==5&&!getenv("DOOM_TEST_F4_SIDEBAR")&&!getenv("DOOM_TEST_F4_SEARCH"))I_Render3DSettingsKey(SDL_SCANCODE_TAB,0);
@@ -2847,11 +2860,12 @@ void I_TestFrame(void)
         extern int p_breakablewalls;
         if(gamestate!=GS_LEVEL||!players[0].mo||gametic<12)return;
         mobj_t victim=*players[0].mo,projectile={0},shooter={0};
-        int types[]={MT_ROCKET,MT_BFG,MT_PLASMA,MT_TROOPSHOT,MT_BRUISERSHOT,MT_HEADSHOT};
+        int types[]={MT_ROCKET,MT_BFG,MT_PLASMA,MT_TROOPSHOT,MT_BRUISERSHOT,MT_HEADSHOT,MT_FATSHOT,MT_TRACER,MT_ARACHPLAZ};
+        extern void SV_FinishDestruction(void);
         p_breakablewalls=p_player_surface_damage=p_monster_surface_damage=1;
         p_throughwalls=p_breachdoors=1;p_wall_damage=100;
         shooter.type=MT_CYBORG;projectile.target=&shooter;
-        for(int i=0;i<6;++i){
+        for(int i=0;i<(int)(sizeof(types)/sizeof(types[0]));++i){
             float hit[6];int owner;
             if(SV_Trace(victim.x/(float)FRACUNIT,victim.y/(float)FRACUNIT,
                 players[0].mo->z/(float)FRACUNIT+32,0,0,-160,hit,&owner)>=1)
@@ -2861,11 +2875,14 @@ void I_TestFrame(void)
             projectile.z=victim.z+40*FRACUNIT;
             int before=SV_SaveSize();
             SV_MonsterContact(&projectile,&victim);
-            if(!SV_Explode(&projectile)||SV_SaveSize()<=before)
-                I_Error("Grounded actor hit failed to excavate for missile %d",types[i]);
-            int after=SV_SaveSize();SV_Blast(&projectile,128);
+            int excavated=SV_Explode(&projectile);SV_FinishDestruction();
+            if(types[i]==MT_ROCKET){
+                if(!excavated||SV_SaveSize()<=before)I_Error("Grounded rocket hit failed to excavate");
+            }else if(excavated||SV_SaveSize()!=before)I_Error("Non-rocket actor hit excavated ground: %d",types[i]);
+            int after=SV_SaveSize();SV_Blast(&projectile,128);SV_FinishDestruction();
             if(SV_SaveSize()!=after)I_Error("Actor impact duplicated explosion excavation");
         }
+        projectile.type=MT_ROCKET;
         int before=SV_SaveSize();victim.z+=96*FRACUNIT;
         if(SV_ActorGroundImpact(&projectile,&victim)||SV_SaveSize()!=before)
             I_Error("Airborne actor excavated a distant floor");
@@ -2886,12 +2903,13 @@ void I_TestFrame(void)
         mobj_t *rocket=P_SpawnMobj(victim.x,victim.y,spider->z+32*FRACUNIT,MT_ROCKET);
         rocket->target=&shooter;rocket->momx=20*FRACUNIT;
         int health=spider->health;before=SV_SaveSize();
-        if(P_TryMove(rocket,spider->x,spider->y)||spider->health>=health||SV_SaveSize()<=before)
+        int moved=P_TryMove(rocket,spider->x,spider->y);SV_FinishDestruction();
+        if(moved||spider->health>=health||SV_SaveSize()<=before)
             I_Error("Cyberdemon rocket hitting Spider did not damage its supporting floor");
         int afterContact=SV_SaveSize();
-        P_ExplodeMissile(rocket);
+        P_ExplodeMissile(rocket);SV_FinishDestruction();
         if(SV_SaveSize()!=afterContact)I_Error("Real rocket collision excavated twice");
-        puts("PASS actor ground impacts: rocket, BFG, plasma and monster fireballs; airborne exclusion, toggles, no duplicate blast");
+        puts("PASS actor ground impacts: rockets only; BFG, plasma and six monster projectiles excluded; airborne exclusion, toggles, no duplicate blast");
         I_Quit();return;
     }
     if(getenv("DOOM_TEST_HOLE")){
