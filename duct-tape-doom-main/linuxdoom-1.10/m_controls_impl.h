@@ -56,7 +56,7 @@ static void controls_main_label(int x,int y){
         {"M_LOADG",0,15,0,11,1},{"M_RDTHIS",99,113,0,14,0}
     };
     for(int i=0;i<8;++i){
-        const byte *p=W_CacheLumpName((char*)letters[i].lump,PU_CACHE);
+        const byte *p=M_CacheMenuPatch((char*)letters[i].lump,PU_CACHE);
         int w=p[0]|p[1]<<8;byte pixels[32][32];byte solid[32][32];
         memset(solid,0,sizeof(solid));
         for(int col=letters[i].first;col<letters[i].last&&col<w;++col){

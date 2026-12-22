@@ -754,6 +754,10 @@ void bake() {
     s.palette=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
     s.index.resize(s.w*s.h);s.rgb.resize(s.w*s.h);s.edge.assign(s.w*s.h,0);
     for(int i=0;i<s.w*s.h;++i){s.index[i]=image.pixels[2*i+1]?image.pixels[2*i]:0;s.rgb[i]=s.color(s.index[i]);}
+    if(preserveSkyArtwork(s)){
+        fprintf(stderr,"Sky artwork: preserved Back to Saturn X sky without procedural layers.\n");
+        return;
+    }
     float top=0;
     for(int y=1;y<s.h;++y)for(int x=0;x<s.w;++x){float e=dist(s.rgb[(y-1)*s.w+x],s.rgb[y*s.w+x]);s.edge[y*s.w+x]=e;top=std::max(top,e);}
     for(float &e:s.edge)e/=std::max(top,1.0f);
@@ -993,6 +997,29 @@ const GpuTextureRef &skyLayersImage() {
     return layersTexture;
 }
 const SkyPaint &skyPaint() {skyLayersImage();return paint;}
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestSkyArtwork(int original){
+    int savedSky=skytexture,savedLayers=settings.skyLayers;settings.skyLayers=1;
+    const char *names[]={"SKY1","SKY2","SKY3"};
+    for(int n=0;n<3;++n){
+        skytexture=R_TextureNumForName((char*)names[n]);
+        const auto &image=wallImage(skytexture);auto pixels=image.pixels;
+        SkyImage s;s.w=image.width;s.h=image.height;s.index.resize(s.w*s.h);
+        for(int i=0;i<s.w*s.h;++i)s.index[i]=image.pixels[2*i+1]?image.pixels[2*i]:0;
+        if(preserveSkyArtwork(s)!=bool(original))I_Error("Sky artwork exception mismatch: %s",names[n]);
+        skyLayersImage();
+        if(original){
+            if(layersOn||cityOn||farOn||skyIsCity())I_Error("BTSX sky still has generated layers: %s",names[n]);
+        }else{
+            if(!skyCloudProfile(s)||paint.w<16)I_Error("Stock sky enhancement was disabled: %s",names[n]);
+            if(gamemode==commercial&&n==1&&(!cityOn||!skyIsCity()))I_Error("Stock Doom II city sky changed");
+        }
+        if(wallImage(skytexture).pixels!=pixels)I_Error("Sky artwork pixels changed");
+    }
+    skytexture=savedSky;settings.skyLayers=savedLayers;skyLayersShutdown();
+    printf("PASS sky artwork: three %s skies, unchanged source pixels and correct procedural/city routing\n",original?"BTSX original":"stock enhanced");
+}
+#endif
 SkyKind skyKind() {
     const SkyPaint &p=skyPaint();
     SkyKind k;

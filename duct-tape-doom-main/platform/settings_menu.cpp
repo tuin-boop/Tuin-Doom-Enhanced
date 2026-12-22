@@ -700,10 +700,11 @@ void drawOptionsPrompt(){
     // Original IWAD Doom lettering, with a dark bevel/extrusion and a gentle
     // upward tilt. Cached artwork stays separate from menu selection state.
     static std::vector<unsigned> badge;
-    int artWidth=std::min(width-20,std::max(textWidth("F4 FOR OPTIONS"),textWidth("F5 FOR CHEATS (INGAME)"))*2+20),artHeight=70;
+    int artWidth=std::min(width-20,std::max(textWidth("F4 FOR OPTIONS"),textWidth("F5 FOR CHEATS (INGAME)"))*2+20),artHeight=94;
     if(badge.empty()){
         badge.assign(width*height,0);auto *target=image;image=badge.data();
-        for(int row=0;row<2;++row){const char *text=row?"F5 FOR CHEATS (INGAME)":"F4 FOR OPTIONS";int y=10+row*24;
+        const char *labels[]={"F4 FOR OPTIONS","F5 FOR CHEATS (INGAME)","F6 LATEST CHANGES"};
+        for(int row=0;row<3;++row){const char *text=labels[row];int y=10+row*24;
             for(int d=3;d>=1;--d)doomHomeText(text,8+d,y+d,2,0xff380707);
             for(auto offset:std::array<std::array<int,2>,4>{{{{-1,0}},{{1,0}},{{0,-1}},{{0,1}}}})
                 doomHomeText(text,8+offset[0],y+offset[1],2,0xff100303);
@@ -712,7 +713,7 @@ void drawOptionsPrompt(){
     }
     constexpr float angle=-.15f;float c=std::cos(angle),s=std::sin(angle);
     float centerX=40+artWidth*.5f,centerY=28+artHeight*.5f;
-    for(int y=0;y<130;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
+    for(int y=0;y<154;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
         float dx=x-centerX,dy=y-centerY;
         int sx=int(std::floor(c*dx+s*dy+artWidth*.5f)),sy=int(std::floor(-s*dx+c*dy+artHeight*.5f));
         if(sx<0||sx>=artWidth||sy<0||sy>=artHeight)continue;
@@ -737,6 +738,7 @@ void drawHome(unsigned *pixels){
     drawTextAt("ARROWS: SELECT / CHANGE   ENTER: CHOOSE   ESC: APPLY",48,23,description);
 }
 
+#include "patch_notes.inc"
 int sliderLeft() { return (rightColumn-valueColumns-sliderColumns)*cellWidth; }
 int sliderWidth() { return (sliderColumns-1)*cellWidth; }
 
@@ -770,6 +772,7 @@ void I_Render3DGuideShutdown(void){guideShutdown();}
 extern "C" void I_CaptureMenuHeadTime(double seconds){headTestTime=seconds;}
 #endif
 int I_Render3DGuidePortrait(const unsigned **pixels,int *artWidth,int *artHeight,int rect[4]){
+    if(patchNotesOpen)return 0;
     if(!guide.open){
         bool home=panel.open&&panel.home,main=!panel.open&&!lan_menu&&menuactive;
         if(!home&&!main)return 0;
@@ -829,7 +832,7 @@ void I_Render3DSettingsMenu(void) {
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_OPEN));
 }
 
-int I_Render3DSettingsOpen(void) { return console.open||guide.open||panel.open||lan_menu; }
+int I_Render3DSettingsOpen(void) { return patchNotesOpen||console.open||guide.open||panel.open||lan_menu; }
 void I_Render3DConsoleToggle(void){consoleToggle();}
 void I_Render3DSettingsText(const char *text){
     if(console.open){consoleText(text);return;}
@@ -840,6 +843,10 @@ void I_Render3DSettingsText(const char *text){
 }
 
 void I_Render3DSettingsKey(int scancode,int shift) {
+    if(patchNotesOpen){patchNotesKey(scancode);return;}
+    if(scancode==SDL_SCANCODE_F6&&!console.open&&!guide.open&&!panel.open&&!lan_menu&&(menuactive||gamestate==GS_DEMOSCREEN)){
+        patchNotesWasPaused=paused;patchNotesScroll=0;patchNotesOpen=true;if(gamestate==GS_LEVEL&&!netgame)paused=true;return;
+    }
     if(console.open){consoleKey(scancode);return;}
     if(scancode==SDL_SCANCODE_F1){
         if(guide.open)guideClose();else if(panel.open){panel.binding=false;panel.colorWheel=false;showGuideFromSettings();}else guideOpen();
@@ -927,6 +934,7 @@ void I_Render3DSettingsKey(int scancode,int shift) {
 }
 
 void I_Render3DSettingsClick(int x,int y,int button) {
+    if(patchNotesOpen){if(button==4)for(int i=0;i<3;++i)patchNotesKey(SDL_SCANCODE_UP);else if(button==5)for(int i=0;i<3;++i)patchNotesKey(SDL_SCANCODE_DOWN);else if(button==3||(button==1&&y>=370))closePatchNotes();return;}
     if(console.open){if(button==4)consoleKey(SDL_SCANCODE_PAGEUP);else if(button==5)consoleKey(SDL_SCANCODE_PAGEDOWN);return;}
     if(guide.open){guideMouse(x,y,button);return;}
     if(panel.open&&panel.colorWheel){if(button==4||button==5)I_Render3DSettingsKey(button==4?SDL_SCANCODE_UP:SDL_SCANCODE_DOWN,0);else paintWheelMouse(x,y,button);return;}
@@ -1006,6 +1014,7 @@ void I_Render3DSettingsClick(int x,int y,int button) {
 }
 
 void I_Render3DSettingsDraw(unsigned *pixels) {
+    if(patchNotesOpen){drawPatchNotes(pixels);return;}
     if(console.open){consoleDraw(pixels);return;}
     if(guide.open){guideDraw(pixels);return;}
     if(panel.open&&panel.home){drawHome(pixels);return;}
@@ -1355,6 +1364,22 @@ extern "C" int I_TestConsoleControls(){
     key(SDL_SCANCODE_GRAVE);if(console.open||paused!=oldPaused)return 0;
     p=saved;p.mo->health=health;debugnotarget=oldTarget;debugfly=oldFly;
     return 1;
+}
+#endif
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestPatchNotes(void){
+    bool wasPaused=paused;int hud=settings.hudStyle;float fov=settings.fov;
+    I_Render3DSettingsKey(SDL_SCANCODE_F6,0);
+    if(!patchNotesOpen||!I_Render3DSettingsOpen())I_Error("F6 did not open patch notes");
+    I_Render3DSettingsKey(SDL_SCANCODE_END,0);if(patchNotesScroll<=0)I_Error("Patch notes cannot scroll");
+    I_Render3DSettingsKey(SDL_SCANCODE_HOME,0);if(patchNotesScroll)I_Error("Patch notes Home failed");
+    I_Render3DSettingsClick(100,120,5);if(!patchNotesScroll)I_Error("Patch notes mouse wheel failed");
+    for(const auto &row:patchNotesRows)if(textWidth(row)>552)I_Error("Patch notes overflow");
+    I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);
+    if(patchNotesOpen||paused!=wasPaused||settings.hudStyle!=hud||settings.fov!=fov)I_Error("Patch notes changed settings or pause state");
+    I_Render3DSettingsKey(SDL_SCANCODE_F6,0);I_Render3DSettingsKey(SDL_SCANCODE_F6,0);
+    if(patchNotesOpen||paused!=wasPaused)I_Error("F6 did not toggle patch notes closed");
+    puts("PASS F6 patch notes: open, wrap, keyboard/wheel scroll, close and unchanged settings/pause");
 }
 #endif
 extern "C" int I_TestSettingsControls(void) {

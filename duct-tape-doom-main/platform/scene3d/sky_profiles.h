@@ -34,6 +34,7 @@ struct SkyCloudProfile {
     int treeRow;        // dead trees in its fog from this row down (sky_trees.cpp), 0 none
 };
 const SkyCloudProfile *skyCloudProfile(const SkyImage &s);
+bool preserveSkyArtwork(const SkyImage &s);
 // sky_cloud_field.cpp: the field baked (s: the painting without what stands in
 // it) and its settings into texels.
 void skyCloudFieldBake(const SkyImage &s,const SkyCloudProfile &p,std::vector<byte> &texels);

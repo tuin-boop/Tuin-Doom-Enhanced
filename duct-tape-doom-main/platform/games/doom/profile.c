@@ -170,7 +170,8 @@ int Game_FontLump(int c)
 {
     char name[9];
     snprintf(name, sizeof(name), "STCFN%03d", c);
-    return W_CheckNumForName(name);
+    int base=W_CheckBaseNumForName(name);
+    return base>=0?base:W_CheckNumForName(name);
 }
 
 int Game_FontSpacing(void) { return 0; }

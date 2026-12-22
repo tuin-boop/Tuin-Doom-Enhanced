@@ -73,6 +73,7 @@ void    W_InitMultipleFiles (char** filenames);
 void    W_Reload (void);
 
 int	W_CheckNumForName (char* name);
+int W_CheckBaseNumForName(char *name);
 int	W_CheckFlatLump (char* name, int first, int end);
 int	W_GetNumForName (char* name);
 

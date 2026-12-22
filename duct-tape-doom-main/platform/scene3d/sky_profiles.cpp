@@ -61,4 +61,15 @@ const SkyCloudProfile *skyCloudProfile(const SkyImage &s) {
     for(const Known &k:known)if(k.art==art)return &k.profile;
     return nullptr;
 }
+bool preserveSkyArtwork(const SkyImage &s) {
+    // BTSX E1 1.1.6 and E2 1.0.1: all three composed 1024x128 skies in
+    // each episode. Their bright painted detail is not a city to extrude.
+    // Match artwork, not SKY1/2/3 names, map slots or installation paths.
+    if(s.w!=1024||s.h!=128)return false;
+    switch(artHash(s)){
+    case 0xB766A4F9u:case 0x74AD5BABu:case 0x987524D7u:
+    case 0x7552BE56u:case 0xE2E8DB0Bu:case 0xCFF1A5FDu:return true;
+    default:return false;
+    }
+}
 } // namespace doom3d

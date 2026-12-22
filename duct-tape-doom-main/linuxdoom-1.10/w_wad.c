@@ -494,6 +494,17 @@ int W_NumLumps (void)
 // Returns -1 if name not found.
 //
 
+/* Engine UI can retain the base game's artwork without changing normal
+   PWAD precedence for maps, textures, sounds or the in-game HUD. */
+int W_CheckBaseNumForName(char *name)
+{
+    char key[9]={0};int i,handle;
+    if(!numlumps||!lumpinfo)return -1;
+    strncpy(key,name,8);W_Uppercase(key);handle=lumpinfo[0].handle;
+    for(i=numlumps-1;i>=0;--i)
+        if(lumpinfo[i].handle==handle&&!memcmp(lumpinfo[i].name,key,8))return i;
+    return -1;
+}
 int W_CheckNumForName (char* name)
 {
     union {

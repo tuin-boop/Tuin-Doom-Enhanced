@@ -210,7 +210,7 @@ static void menu_brand(void){
     const byte *pal=W_CacheLumpName("PLAYPAL",PU_CACHE);
     arcade_init_colors();
     for(const char *t=text;*t;++t){
-        patch_t *glyph=hu_font[*t-HU_FONTSTART];
+        patch_t *glyph=menu_font[*t-HU_FONTSTART];
         int w=SHORT(glyph->width),h=SHORT(glyph->height);
         if(width+w>=256)break;if(h>height)height=h;
         for(int x=0;x<w;++x){
@@ -433,7 +433,7 @@ static void arcade_main_label(int x,int y){
         {"M_RDTHIS",0,15,1},{"M_RDTHIS",15,29,0},{"M_RDTHIS",99,113,0}};
     for(int i=0;i<11;++i){
         if(!letters[i].lump){x+=6;continue;}
-        const byte *p=W_CacheLumpName((char*)letters[i].lump,PU_CACHE);int w=p[0]|p[1]<<8;
+        const byte *p=M_CacheMenuPatch((char*)letters[i].lump,PU_CACHE);int w=p[0]|p[1]<<8;
         for(int col=letters[i].first;col<letters[i].last&&col<w;++col){
             const byte *o=p+8+col*4;unsigned off=(unsigned)o[0]|(unsigned)o[1]<<8|(unsigned)o[2]<<16|(unsigned)o[3]<<24;
             for(const byte *post=p+off;post[0]!=255;post+=post[1]+4)for(int row=0;row<post[1];++row){

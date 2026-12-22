@@ -2070,6 +2070,27 @@ void I_TestFrame(void)
             puts("PASS sliding doors native: default off, actual manual trigger, centre/edge shots, native movement, blocked close reverses, toggle");I_Quit();}
         return;
     }
+    if(getenv("DOOM_TEST_SKY_ARTWORK")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||gametic<12)return;
+        extern void I_TestSkyArtwork(int);
+        if(getenv("DOOM_CAPTURE_SKY_ARTWORK")){
+            static int frames;
+            if(++frames==1)I_TestSkyArtwork(atoi(getenv("DOOM_TEST_SKY_ARTWORK")));
+            if(frames==3)I_Render3DScreenshotTo("sky-original.png");
+            if(frames>4)I_Quit();return;
+        }
+        I_TestSkyArtwork(atoi(getenv("DOOM_TEST_SKY_ARTWORK")));I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_PATCH_NOTES")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void M_StartControlPanel(void),I_TestPatchNotes(void);
+        if(++frames==1){M_StartControlPanel();I_TestPatchNotes();I_Render3DSettingsKey(SDL_SCANCODE_F6,0);return;}
+        if(frames==3)I_Render3DScreenshotTo("f6-patch-notes.png");
+        if(frames==4)I_Render3DSettingsKey(SDL_SCANCODE_END,0);
+        if(frames==6)I_Render3DScreenshotTo("f6-patch-notes-end.png");
+        if(frames>7){I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);I_Quit();}return;
+    }
     if(getenv("DOOM_CAPTURE_CHEAT_HEAD")){
         static int frames;
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
@@ -2089,6 +2110,17 @@ void I_TestFrame(void)
         if(++frames==1){M_StartControlPanel();return;}
         if(frames==3){
             if(!Menu_BrandOpen()||!menu_brand_hires)I_Error("Tuin Engine menu logo failed to load");
+            if(getenv("DOOM_TEST_BASE_MENU")){
+                extern int M_MenuLumpNum(char *),Game_FontLump(int);
+                const char *names[]={"M_NGAME","M_OPTION","M_LOADG","M_SAVEG","M_DOOM","M_SKULL1"};int overridden=0;
+                for(int n=0;n<6;++n){int base=W_CheckBaseNumForName((char*)names[n]);
+                    if(base<0||M_MenuLumpNum((char*)names[n])!=base)I_Error("PWAD replaced engine menu artwork: %s",names[n]);
+                    if(W_CheckNumForName((char*)names[n])!=base)++overridden;
+                }
+                if(!overridden||Game_FontLump('A')!=W_CheckBaseNumForName("STCFN065"))I_Error("Base-menu fixture did not exercise a PWAD override");
+                if(W_CheckNumForName("MAP01")==W_CheckBaseNumForName("MAP01"))I_Error("Menu compatibility suppressed PWAD maps");
+                printf("PASS base menu compatibility: %d add-on menu overrides isolated; font and map precedence preserved\n",overridden);
+            }
             puts("PASS Tuin Engine branding: embedded pixel logo on main menu");I_Render3DScreenshotTo("tuin-engine-main-menu.png");
         }
         if(frames>4)I_Quit();return;

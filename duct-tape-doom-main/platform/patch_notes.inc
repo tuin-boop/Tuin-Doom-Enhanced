@@ -1,0 +1,75 @@
+// Offline release notes shipped with this engine build.
+static bool patchNotesOpen=false,patchNotesWasPaused=false;
+static int patchNotesScroll=0;
+static std::vector<std::string> patchNotesRows;
+static constexpr int patchNotesVisible=15;
+static void preparePatchNotes(){
+    if(!patchNotesRows.empty())return;
+    const char *paragraphs[]={
+        "LATEST: MENU COMPATIBILITY AND F6 PATCH NOTES",
+        "Tuin keeps its own menu graphics and Doom lettering when playing Back to Saturn X and other add-ons. Maps, world textures, music and in-game HUD resources keep their normal add-on overrides.",
+        "Back to Saturn X Episodes 1 and 2 retain their own sky artwork. Their six sky variants are excluded from procedural buildings and cloud layers; other WAD sky enhancements are unchanged.",
+        "F6 on the title/menu screen opens these notes. Use arrows, Page Up/Down or the mouse wheel to scroll. F6 quicksave during gameplay is unchanged.",
+        "",
+        "DECEMBER 22: FLYING F5 HEAD AND SPRITE FEET",
+        "Fixed monster sprites sinking into dry floors during hit flinches. The flinch now keeps the same floor adjustment as the normal sprite. Fluid walking and collision are unchanged.",
+        "The Doomguy head flies around the F5 cheats menu with ten routines: turns, barrel rolls, somersaults, double spins, wiggles, nods, figure-eights, twisting rolls, bounces and backward glances.",
+        "The title screen shows F4 for options, F5 for cheats (ingame) and F6 for latest changes.",
+        "",
+        "DECEMBER 22: DOOR SHIELDS",
+        "Fixed red shield effects on tagged Doom II key doors. Selecting Explosive 2.0 or enabling Destruction 2.0 also enables switch-operated door shields. Reselect the preset to apply its defaults.",
+        "",
+        "DECEMBER 22: OPTIONS AND SMOOTHER DESTRUCTION",
+        "F4 opens a compact Doom-font menu with Standard, Classic and Explosive 2.0 presets. Advanced options contains the full settings catalogue. Manual changes show Custom.",
+        "HUD changes preview live. H cycles minimal, widescreen and original-width classic HUDs. The centered classic bar keeps game scenery visible beside it.",
+        "Optional Retro rendering adds 200- or 400-row scene pixels. It starts off. Menus and HUDs stay sharp. Classic restores normal chaingun speed.",
+        "Destruction 2.0 spreads crater construction and wall/floor clipping over frames, and reuses unchanged crater sections. Large destruction scenes can still be demanding.",
+        "Only rockets project a nearby ground crater when hitting actors. Monster fireballs still leave their direct wall/floor impacts.",
+        "A lag indicator ignores the first five seconds of a level. The experimental kamehameha console cheat provides a charged beam and one spherical explosion; right-click uses its quick version.",
+        "",
+        "DECEMBER 21: HUD, MONSTER SIGHT AND HEADLAMP",
+        "The minimal HUD shakes its face and health percentage when damaged. Full-HUD keys are centered. Monster sight checks use a faster path through unchanged geometry.",
+        "Tap F for the handheld flashlight; hold F for the headlamp. X is time slow, disabled by default. Change bindings in the main menu Controls screen."
+    };
+    for(const char *text:paragraphs){
+        std::string paragraph=text,line;size_t at=0;
+        if(paragraph.empty()){patchNotesRows.emplace_back();continue;}
+        while(at<paragraph.size()){
+            auto end=paragraph.find(' ',at);if(end==std::string::npos)end=paragraph.size();
+            auto word=paragraph.substr(at,end-at),next=line.empty()?word:line+" "+word;
+            if(!line.empty()&&textWidth(next)>552){patchNotesRows.push_back(line);line=word;}else line=next;
+            at=end+1;
+        }
+        if(!line.empty())patchNotesRows.push_back(line);
+        patchNotesRows.emplace_back();
+    }
+}
+static void closePatchNotes(){patchNotesOpen=false;paused=patchNotesWasPaused;}
+static void patchNotesKey(int key){
+    preparePatchNotes();int end=std::max(0,int(patchNotesRows.size())-patchNotesVisible);
+    switch(key){
+    case SDL_SCANCODE_ESCAPE:case SDL_SCANCODE_F6:closePatchNotes();return;
+    case SDL_SCANCODE_UP:--patchNotesScroll;break;
+    case SDL_SCANCODE_DOWN:++patchNotesScroll;break;
+    case SDL_SCANCODE_PAGEUP:patchNotesScroll-=patchNotesVisible;break;
+    case SDL_SCANCODE_PAGEDOWN:case SDL_SCANCODE_SPACE:patchNotesScroll+=patchNotesVisible;break;
+    case SDL_SCANCODE_HOME:patchNotesScroll=0;break;
+    case SDL_SCANCODE_END:patchNotesScroll=end;break;
+    }
+    patchNotesScroll=std::clamp(patchNotesScroll,0,end);
+}
+static void drawPatchNotes(unsigned *pixels){
+    image=pixels;loadFont();preparePatchNotes();fill(0,0,width,height,0xf008080b);
+    doomHomeText("LATEST CHANGES",40,22,3,0xffff5438);
+    doomHomeText("TUIN ENGINE - DECEMBER 22, 2026",40,62,1,0xffd5bd98);
+    fill(40,84,560,1,0xff6a2424);
+    for(int row=0;row<patchNotesVisible;++row){int at=patchNotesScroll+row;if(at>=int(patchNotesRows.size()))break;
+        const auto &line=patchNotesRows[at];bool heading=line.rfind("DECEMBER",0)==0||line.rfind("LATEST:",0)==0;
+        doomHomeText(line,40,100+row*16,1,heading?0xffff7560:0xffe6e1d8);
+    }
+    fill(40,347,560,1,0xff6a2424);
+    doomHomeText("ARROWS / PGUP / PGDN / WHEEL: SCROLL",40,359,1,0xffc7ba9b);
+    doomHomeText("ESC / F6: BACK",40,379,1,0xffffa070);
+    char page[40];snprintf(page,sizeof(page),"%d / %d",patchNotesScroll+1,int(patchNotesRows.size()));
+    doomHomeText(page,600-textWidth(page),379,1,0xffc7ba9b);
+}

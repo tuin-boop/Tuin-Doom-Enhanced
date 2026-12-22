@@ -515,6 +515,14 @@ if(DOOM_BUILD_SDL)
                 -nosound -window)
             set_tests_properties(gpu-sprite-flinch-grounding PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_SPRITE_FLINCH_GROUNDING=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS sprite flinch grounding:")
+            add_test(NAME gpu-patch-notes COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -nosound -window)
+            set_tests_properties(gpu-patch-notes PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_PATCH_NOTES=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS F6 patch notes:")
+            add_test(NAME gpu-stock-sky-artwork COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -nosound -window)
+            set_tests_properties(gpu-stock-sky-artwork PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
+                ENVIRONMENT "DOOM_TEST_SKY_ARTWORK=0" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS sky artwork:")
             add_test(NAME gpu-console COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-console PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

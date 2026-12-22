@@ -1,5 +1,11 @@
 # F4 options, presets and Doomguy helper
 
+## Add-on menus and F6 latest changes
+
+The engine keeps its menu patches and small Doom font from the base IWAD, so Back to Saturn X and other PWAD menu replacements do not replace Tuin's menu layout or lettering. The Controls and High Scores labels use those same base menu patches. Normal PWAD precedence remains for maps, world textures, music and in-game HUD assets. Back to Saturn X Episode 1 was checked with both supplied WAD parts; its files are not bundled or modified.
+
+The title screen includes **F6 LATEST CHANGES**. Press F6 from the title/menu screen to open the offline notes shipped with this build. Up/Down, Page Up/Down, Home/End and the mouse wheel scroll; Escape, F6, right-click or the Back footer close it. Closing restores the prior pause state and menu. F6 retains quicksave during ordinary gameplay. The compiled notes are maintained in `platform/patch_notes.inc` alongside release updates.
+
 F4 now opens a compact page drawn with the IWAD Doom font. Everyday controls include presets, Retro rendering, HUD style, fullscreen and field of view. **Advanced options** opens the complete previous catalogue, including search, dependencies, warnings and per-option reset. Escape returns from Advanced to the simple page; Escape or F4 applies from the simple page, F4 applies from Advanced, and F10 discards edits. Mouse clicks and the wheel also work.
 
 ## Presets

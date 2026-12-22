@@ -23,6 +23,7 @@
    far in from its building's left edge (R), the building's width (G), the
    far building's top row (B) and its depth (A, as sky_layers.cpp's). */
 #include "sky_paint.h"
+#include "sky_profiles.h"
 
 namespace doom3d {
 namespace {
@@ -180,8 +181,9 @@ bool skyIsCity() {
     if(image.width<16||image.height<16||(int)image.pixels.size()<2*image.width*image.height)return city;
     SkyImage s;s.w=image.width;s.h=image.height;
     s.palette=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
-    s.rgb.resize(s.w*s.h);
-    for(int i=0;i<s.w*s.h;++i)s.rgb[i]=s.color(image.pixels[2*i+1]?image.pixels[2*i]:0);
+    s.rgb.resize(s.w*s.h);s.index.resize(s.w*s.h);
+    for(int i=0;i<s.w*s.h;++i){s.index[i]=image.pixels[2*i+1]?image.pixels[2*i]:0;s.rgb[i]=s.color(s.index[i]);}
+    if(preserveSkyArtwork(s))return city;
     city=litWindows(s)>=30;
     return city;
 }

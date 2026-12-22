@@ -644,7 +644,7 @@ void I_StartTic(void)
             if (accel && I_Render3DSettingsOpen() && scan != SDL_SCANCODE_F7)
             {
                 if (event.type == SDL_EVENT_KEY_DOWN)
-                    if(scan!=SDL_SCANCODE_F1||!event.key.repeat)I_Render3DSettingsKey(scan, (event.key.mod & SDL_KMOD_SHIFT) != 0);
+                    if((scan!=SDL_SCANCODE_F1&&scan!=SDL_SCANCODE_F6)||!event.key.repeat)I_Render3DSettingsKey(scan, (event.key.mod & SDL_KMOD_SHIFT) != 0);
                 continue;
             }
 #endif
@@ -718,6 +718,10 @@ void I_StartTic(void)
                 if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat&&timeKeyAllowed(actionFocused)){
                     if(translate(scan)==key_bullettime)P_BulletTimeToggle();
                 }
+            }
+            else if(accel&&scan==SDL_SCANCODE_F6&&(menuactive||gamestate==GS_DEMOSCREEN)){
+                if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){capture_mouse(false);I_Render3DSettingsKey(scan,0);}
+                continue;
             }
             else if (accel && (scan == SDL_SCANCODE_F4 || scan == SDL_SCANCODE_F7))
             {

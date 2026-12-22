@@ -74,7 +74,12 @@ void P_SetCheat (player_t* player, boolean* setting, boolean on);
 
 
 
-extern patch_t*		hu_font[HU_FONTSIZE];
+static patch_t *menu_font[HU_FONTSIZE];
+int M_MenuLumpNum(char *name){
+    int base=!strncmp(name,"M_",2)?W_CheckBaseNumForName(name):-1;
+    return base>=0?base:W_GetNumForName(name);
+}
+static void *M_CacheMenuPatch(char *name,int tag){return W_CacheLumpNum(M_MenuLumpNum(name),tag);}
 extern boolean		message_dontfuckwithme;
 
 extern boolean		chat_on;		// in heads-up code
@@ -616,7 +621,7 @@ void M_DrawLoad(void)
 {
     int             i;
 	
-    V_DrawPatchDirect (72,28,0,W_CacheLumpName("M_LOADG",PU_CACHE));
+    V_DrawPatchDirect (72,28,0,M_CacheMenuPatch("M_LOADG",PU_CACHE));
     for (i = 0;i < load_end; i++)
     {
 	M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
@@ -633,15 +638,15 @@ void M_DrawSaveLoadBorder(int x,int y)
 {
     int             i;
 	
-    V_DrawPatchDirect (x-8,y+7,0,W_CacheLumpName("M_LSLEFT",PU_CACHE));
+    V_DrawPatchDirect (x-8,y+7,0,M_CacheMenuPatch("M_LSLEFT",PU_CACHE));
 	
     for (i = 0;i < 24;i++)
     {
-	V_DrawPatchDirect (x,y+7,0,W_CacheLumpName("M_LSCNTR",PU_CACHE));
+	V_DrawPatchDirect (x,y+7,0,M_CacheMenuPatch("M_LSCNTR",PU_CACHE));
 	x += 8;
     }
 
-    V_DrawPatchDirect (x,y+7,0,W_CacheLumpName("M_LSRGHT",PU_CACHE));
+    V_DrawPatchDirect (x,y+7,0,M_CacheMenuPatch("M_LSRGHT",PU_CACHE));
 }
 
 
@@ -685,7 +690,7 @@ void M_DrawSave(void)
 {
     int             i;
 	
-    V_DrawPatchDirect (72,28,0,W_CacheLumpName("M_SAVEG",PU_CACHE));
+    V_DrawPatchDirect (72,28,0,M_CacheMenuPatch("M_SAVEG",PU_CACHE));
     for (i = 0;i < load_end; i++)
     {
 	M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
@@ -845,12 +850,12 @@ void M_DrawReadThis1(void)
     switch ( gamemode )
     {
       case commercial:
-	V_DrawPatchDirect (0,0,0,W_CacheLumpName("HELP",PU_CACHE));
+	V_DrawPatchDirect (0,0,0,M_CacheMenuPatch("HELP",PU_CACHE));
 	break;
       case shareware:
       case registered:
       case retail:
-	V_DrawPatchDirect (0,0,0,W_CacheLumpName("HELP1",PU_CACHE));
+	V_DrawPatchDirect (0,0,0,M_CacheMenuPatch("HELP1",PU_CACHE));
 	break;
       default:
 	break;
@@ -871,11 +876,11 @@ void M_DrawReadThis2(void)
       case retail:
       case commercial:
 	// This hack keeps us from having to change menus.
-	V_DrawPatchDirect (0,0,0,W_CacheLumpName("CREDIT",PU_CACHE));
+	V_DrawPatchDirect (0,0,0,M_CacheMenuPatch("CREDIT",PU_CACHE));
 	break;
       case shareware:
       case registered:
-	V_DrawPatchDirect (0,0,0,W_CacheLumpName("HELP2",PU_CACHE));
+	V_DrawPatchDirect (0,0,0,M_CacheMenuPatch("HELP2",PU_CACHE));
 	break;
       default:
 	break;
@@ -889,7 +894,7 @@ void M_DrawReadThis2(void)
 //
 void M_DrawSound(void)
 {
-    V_DrawPatchDirect (60,38,0,W_CacheLumpName("M_SVOL",PU_CACHE));
+    V_DrawPatchDirect (60,38,0,M_CacheMenuPatch("M_SVOL",PU_CACHE));
 
     M_DrawThermo(SoundDef.x,SoundDef.y+LINEHEIGHT*(sfx_vol+1),
 		 16,snd_SfxVolume);
@@ -945,7 +950,7 @@ void M_MusicVol(int choice)
 //
 void M_DrawMainMenu(void)
 {
-    V_DrawPatchDirect (94,2,0,W_CacheLumpName("M_DOOM",PU_CACHE));
+    V_DrawPatchDirect (94,2,0,M_CacheMenuPatch("M_DOOM",PU_CACHE));
 }
 
 
@@ -956,8 +961,8 @@ void M_DrawMainMenu(void)
 //
 void M_DrawNewGame(void)
 {
-    V_DrawPatchDirect (96,14,0,W_CacheLumpName("M_NEWG",PU_CACHE));
-    V_DrawPatchDirect (54,38,0,W_CacheLumpName("M_SKILL",PU_CACHE));
+    V_DrawPatchDirect (96,14,0,M_CacheMenuPatch("M_NEWG",PU_CACHE));
+    V_DrawPatchDirect (54,38,0,M_CacheMenuPatch("M_SKILL",PU_CACHE));
 }
 
 void M_NewGame(int choice)
@@ -982,7 +987,7 @@ int     epi;
 
 void M_DrawEpisode(void)
 {
-    V_DrawPatchDirect (54,38,0,W_CacheLumpName("M_EPISOD",PU_CACHE));
+    V_DrawPatchDirect (54,38,0,M_CacheMenuPatch("M_EPISOD",PU_CACHE));
 }
 
 void M_VerifyNightmare(int ch)
@@ -1040,13 +1045,13 @@ char	msgNames[2][9]		= {"M_MSGOFF","M_MSGON"};
 
 void M_DrawOptions(void)
 {
-    V_DrawPatchDirect (108,15,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
+    V_DrawPatchDirect (108,15,0,M_CacheMenuPatch("M_OPTTTL",PU_CACHE));
 	
     V_DrawPatchDirect (OptionsDef.x + 175,OptionsDef.y+LINEHEIGHT*detail,0,
-		       W_CacheLumpName(detailNames[detailLevel],PU_CACHE));
+		       M_CacheMenuPatch(detailNames[detailLevel],PU_CACHE));
 
     V_DrawPatchDirect (OptionsDef.x + 120,OptionsDef.y+LINEHEIGHT*messages,0,
-		       W_CacheLumpName(msgNames[showMessages],PU_CACHE));
+		       M_CacheMenuPatch(msgNames[showMessages],PU_CACHE));
 
     M_DrawThermo(OptionsDef.x,OptionsDef.y+LINEHEIGHT*(mousesens+1),
 		 10,mouseSensitivity);
@@ -1286,17 +1291,17 @@ M_DrawThermo
     int		i;
 
     xx = x;
-    V_DrawPatchDirect (xx,y,0,W_CacheLumpName("M_THERML",PU_CACHE));
+    V_DrawPatchDirect (xx,y,0,M_CacheMenuPatch("M_THERML",PU_CACHE));
     xx += 8;
     for (i=0;i<thermWidth;i++)
     {
-	V_DrawPatchDirect (xx,y,0,W_CacheLumpName("M_THERMM",PU_CACHE));
+	V_DrawPatchDirect (xx,y,0,M_CacheMenuPatch("M_THERMM",PU_CACHE));
 	xx += 8;
     }
-    V_DrawPatchDirect (xx,y,0,W_CacheLumpName("M_THERMR",PU_CACHE));
+    V_DrawPatchDirect (xx,y,0,M_CacheMenuPatch("M_THERMR",PU_CACHE));
 
     V_DrawPatchDirect ((x+8) + thermDot*8,y,
-		       0,W_CacheLumpName("M_THERMO",PU_CACHE));
+		       0,M_CacheMenuPatch("M_THERMO",PU_CACHE));
 }
 
 
@@ -1307,7 +1312,7 @@ M_DrawEmptyCell
   int		item )
 {
     V_DrawPatchDirect (menu->x - 10,        menu->y+item*LINEHEIGHT - 1, 0,
-		       W_CacheLumpName("M_CELL1",PU_CACHE));
+		       M_CacheMenuPatch("M_CELL1",PU_CACHE));
 }
 
 void
@@ -1316,7 +1321,7 @@ M_DrawSelCell
   int		item )
 {
     V_DrawPatchDirect (menu->x - 10,        menu->y+item*LINEHEIGHT - 1, 0,
-		       W_CacheLumpName("M_CELL2",PU_CACHE));
+		       M_CacheMenuPatch("M_CELL2",PU_CACHE));
 }
 
 
@@ -1360,7 +1365,7 @@ int M_StringWidth(char* string)
 	if (c < 0 || c >= HU_FONTSIZE)
 	    w += 4;
 	else
-	    w += SHORT (hu_font[c]->width);
+	    w += SHORT (menu_font[c]->width);
     }
 		
     return w;
@@ -1375,7 +1380,7 @@ int M_StringHeight(char* string)
 {
     int             i;
     int             h;
-    int             height = SHORT(hu_font[0]->height);
+    int             height = SHORT(menu_font[0]->height);
 	
     h = height;
     for (i = 0;i < strlen(string);i++)
@@ -1425,10 +1430,10 @@ M_WriteText
 	    continue;
 	}
 		
-	w = SHORT (hu_font[c]->width);
+	w = SHORT (menu_font[c]->width);
 	if (cx+w > SCREENWIDTH)
 	    break;
-	V_DrawPatchDirect(cx, cy, 0, hu_font[c]);
+	V_DrawPatchDirect(cx, cy, 0, menu_font[c]);
 	cx+=w;
     }
 }
@@ -1718,7 +1723,7 @@ boolean M_Responder (event_t* ev)
 	    if (usegamma > 4)
 		usegamma = 0;
 	    players[consoleplayer].message = gammamsg[usegamma];
-	    I_SetPalette (W_CacheLumpName ("PLAYPAL",PU_CACHE));
+	    I_SetPalette (M_CacheMenuPatch ("PLAYPAL",PU_CACHE));
 	    return true;
 				
 	}
@@ -2044,7 +2049,7 @@ void M_Drawer (void)
             cursor += count;
             if (*cursor == '\n') ++cursor;
             else while (*cursor == ' ') ++cursor;
-            y += SHORT(hu_font[0]->height);
+            y += SHORT(menu_font[0]->height);
         }
         return;
     }
@@ -2069,14 +2074,14 @@ void M_Drawer (void)
         if(currentMenu==&MainDef&&i==controls)controls_main_label(x,y);
 	if (currentMenu->menuitems[i].name[0])
 	    V_DrawPatchDirect (x,y,0,
-			       W_CacheLumpName(currentMenu->menuitems[i].name ,PU_CACHE));
+			       M_CacheMenuPatch(currentMenu->menuitems[i].name ,PU_CACHE));
 	y += LINEHEIGHT;
     }
 
     
     // DRAW SKULL
     V_DrawPatchDirect(x + SKULLXOFF,currentMenu->y - 5 + itemOn*LINEHEIGHT, 0,
-		      W_CacheLumpName(skullName[whichSkull],PU_CACHE));
+		      M_CacheMenuPatch(skullName[whichSkull],PU_CACHE));
 
 }
 
@@ -2124,6 +2129,11 @@ void M_Ticker (void)
 //
 void M_Init (void)
 {
+    for(int c=0;c<HU_FONTSIZE;++c){
+        char name[9];snprintf(name,sizeof(name),"STCFN%03d",HU_FONTSTART+c);
+        int base=W_CheckBaseNumForName(name);
+        menu_font[c]=W_CacheLumpNum(base>=0?base:W_GetNumForName(name),PU_STATIC);
+    }
     currentMenu = &MainDef;
     menuactive = 0;
     itemOn = currentMenu->lastOn;
