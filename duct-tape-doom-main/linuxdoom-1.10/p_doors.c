@@ -806,6 +806,19 @@ static int P_BlowoutDoorKind(sector_t *sec)
     }
     return kind;
 }
+/* A local key lock is sufficient evidence for protection, even when its
+   sector tag is also used by a manual door or an unrelated map action.
+   Keep the stricter blowout classifier for destructive/scripted behavior. */
+static int P_ShieldDoorKind(sector_t *sec)
+{
+    int i,kind=0;
+    for(i=0;i<sec->linecount;++i){
+        line_t *l=sec->lines[i];int k;
+        if(l->backsector!=sec)continue;
+        k=P_DoorActionKind(l->special,1);if(k>=3&&k>kind)kind=k;
+    }
+    return kind?kind:P_BlowoutDoorKind(sec);
+}
 /* Guard the owning solid, including blast fallback and impacts inside old craters. */
 int P_DoorShieldImpact(int sector, fixed_t x, fixed_t y, fixed_t z)
 {
@@ -814,7 +827,7 @@ int P_DoorShieldImpact(int sector, fixed_t x, fixed_t y, fixed_t z)
     if(!p_breakablewalls||sector<0||sector>=numsectors)return 0;
     sec=&sectors[sector];
     if(sec->rocketdoorhits>=3)return 0;
-    kind=P_BlowoutDoorKind(sec);
+    kind=P_ShieldDoorKind(sec);
     if(!((kind>=3&&p_keydoorshield)||(kind==2&&p_switchdoorshield)))return 0;
     if(z<sec->ceilingheight)return 0;
     for(i=0;i<sec->linecount;++i){
@@ -916,12 +929,13 @@ int P_RocketDoorImpact(mobj_t *rocket, line_t *line)
     if (sec->special || sec->rocketdoorhits >= 3 ||
         sec->ceilingheight >= front->ceilingheight ||
         rocket->z + rocket->height <= sec->ceilingheight) return 0;
-    kind = P_BlowoutDoorKind(sec);
-    if (!kind) return 0;
+    kind = P_ShieldDoorKind(sec);
     if ((kind>=3 && p_keydoorshield) || (kind==2 && p_switchdoorshield)) {
         if(R_DoorDamage)R_DoorDamage(line,side,rocket->x,rocket->y,rocket->z+rocket->height/2,-kind);
         return 1; /* Block excavation before it damages the shielded face. */
     }
+    kind = P_BlowoutDoorKind(sec);
+    if (!kind) return 0;
     door = (vldoor_t *)sec->specialdata;
     if (door && door->thinker.function.acp1 != (actionf_p1)T_VerticalDoor) return 0;
     top = P_FindLowestCeilingSurrounding(sec) - 4*FRACUNIT;

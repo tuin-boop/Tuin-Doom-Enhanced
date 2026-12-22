@@ -111,7 +111,7 @@ void guideResetDefaults(){
 void guideConfirm(bool yes){
  if(guide.warning==5){guide.warning=0;guide.pending=nullptr;return;}
  if(guide.warning==4){if(yes)guideResetDefaults();else{guide.warning=0;guide.pending=nullptr;}return;}
- if(yes&&guide.pending){*guide.pending->flag=1;guideSave();}guide.warning=0;guide.pending=nullptr;
+ if(yes&&guide.pending){*guide.pending->flag=1;if(guide.warning==6)settings.switchDoorShield=1;guideSave();}guide.warning=0;guide.pending=nullptr;
 }
 void guideChange(Option &o,int direction){
  if(!o.isEnabled(settings)){S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}

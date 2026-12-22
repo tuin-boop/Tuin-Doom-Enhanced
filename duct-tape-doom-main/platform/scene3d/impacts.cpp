@@ -14,6 +14,7 @@ extern const lab::MapWorld *SV_MapWorld();
 extern "C" int prndindex;
 #ifdef DOOM_TEST_DRIVER
 extern "C" void P_ExplodeMissile(mobj_t*);
+extern "C" int p_breakablewalls;
 #endif
 
 namespace doom3d {
@@ -431,6 +432,35 @@ static void drawDoorShields(float now){
         }
     }
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestKeyedDoorShields(){
+    extern int p_keydoorshield,p_switchdoorshield;
+    auto saved=settings;int walls=p_breakablewalls,key=p_keydoorshield,sw=p_switchdoorshield;
+    settings.breakableWalls=settings.keyDoorShield=p_breakablewalls=p_keydoorshield=1;
+    settings.switchDoorShield=p_switchdoorshield=0;
+    int checked=0;
+    for(int i=0;i<numlines;++i){auto &l=lines[i];
+        bool manual=l.special==26||l.special==27||l.special==28||l.special==32||l.special==33||l.special==34;
+        bool remote=l.special==99||(l.special>=133&&l.special<=137);
+        if((!manual&&!remote)||!l.frontsector||!l.backsector)continue;
+        if(remote&&(!l.tag||l.tag!=l.backsector->tag))continue;
+        if(l.frontsector->ceilingheight<=l.backsector->ceilingheight)continue;
+        doorShields.clear();
+        fixed_t x=(l.v1->x+l.v2->x)/2,y=(l.v1->y+l.v2->y)/2;
+        fixed_t z=l.backsector->ceilingheight+32*FRACUNIT;
+        if(!P_DoorShieldImpact(int(l.backsector-sectors),x,y,z))I_Error("Keyed map door not shielded: line %d special %d tag %d",i,l.special,l.backsector->tag);
+        if(doorShields.empty()||doorShields.back().kind<3)I_Error("Keyed shield has no visible hit event: line %d",i);
+        auto &out=effectAddBatches[surfaceGlowImage()];size_t before=out.size();
+        drawDoorShields(leveltime/(float)TICRATE);
+        if(out.size()<=before)I_Error("Keyed shield emitted no red glass geometry: line %d",i);
+        for(size_t v=before;v<out.size();++v)if(out[v].red<.9f||out[v].blue>.3f)I_Error("Keyed shield lost red colour");
+        out.resize(before);++checked;
+    }
+    doorShields.clear();settings=saved;p_breakablewalls=walls;p_keydoorshield=key;p_switchdoorshield=sw;
+    if(!checked)I_Error("No closed keyed doors in shield fixture");
+    printf("PASS keyed door shields: %d real map faces protected and rendered red with switch shields off\n",checked);
+}
+#endif
 static void drawDoorPanels(float now){
     doorPanels.erase(std::remove_if(doorPanels.begin(),doorPanels.end(),[&](const auto &p){return now<p.born||now-p.born>12;}),doorPanels.end());
     for(const auto &p:doorPanels){

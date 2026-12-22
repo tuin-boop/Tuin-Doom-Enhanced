@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [door-shield update](docs/changes/RELEASE-2026-12-22-DOOR-SHIELDS.md) fixes the red shield effect on tagged Doom II keyed doors and enables switch-operated shields when selecting or enabling Destruction 2.0. Reselect Explosive 2.0 to apply the new default.
+
 The [December 22 update](docs/changes/RELEASE-2026-12-22-OPTIONS-DESTRUCTION.md) adds the Doom-font F4 menu, Standard/Classic/Explosive 2.0 presets, optional Retro pixels, a 3D Doomguy helper, a third classic HUD, smoother Destruction 2.0, a lag indicator and the experimental Kamehameha cheat. It fixes weapon-switch settling and makes Classic restore normal chaingun speed.
 
 ![Tuin Engine pixel logo](assets/branding/tuin-engine-logo.png)

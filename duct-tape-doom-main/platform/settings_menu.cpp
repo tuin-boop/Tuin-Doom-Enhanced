@@ -589,7 +589,7 @@ void changeOption(int direction) {
 }
 
 void confirmWallFinish(bool enable) {
-    if(enable){markCustomPreset();if(panel.d2Warning)panel.draft.destruction2=1;else if(panel.secretWarning)panel.draft.secretDissolve=1;else panel.draft.outdoorWallFinish=1;}
+    if(enable){markCustomPreset();if(panel.d2Warning){panel.draft.destruction2=1;panel.draft.switchDoorShield=1;}else if(panel.secretWarning)panel.draft.secretDissolve=1;else panel.draft.outdoorWallFinish=1;}
     if(panel.draft.breakableWalls)panel.draft.impactDents=0;
     panel.wallWarning=false;panel.wallWarningYes=false;
     S_StartSound(NULL,Game_MenuSound(enable?GAME_MENU_CHANGE:GAME_MENU_CLOSE));
@@ -642,12 +642,14 @@ Settings presetAppearance(int next){
     }else if(next==2){
         s.retroPixels=0;s.breakableWalls=s.destruction2=s.quakeRocketImpact=1;s.impactDents=0;
         s.playerSurfaceDamage=s.monsterSurfaceDamage=1;s.voxelModels=1;
+        s.switchDoorShield=1;
     }
     return s;
 }
 bool matchesPreset(const Settings &a,int mode){
     auto b=presetAppearance(mode);
     if(mode==1&&a.boostChaingun!=b.boostChaingun)return false;
+    if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(ps2Style);SAME(msaa);
     SAME(emissive);SAME(detail);SAME(fog);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
@@ -659,6 +661,7 @@ void choosePreset(int next){
     if(next==2&&(arcade_active||netgame||demoplayback||demorecording)){S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}
     auto appearance=presetAppearance(next);presetFields(panel.draft,appearance);
     if(next==1)panel.draft.boostChaingun=appearance.boostChaingun;
+    if(next==2)panel.draft.switchDoorShield=appearance.switchDoorShield;
     panel.preset=panel.draft.appearancePreset=next;
     previewHud();
 }
@@ -1181,7 +1184,8 @@ extern "C" int I_TestStartupGuide(void){
     if(guide.controls.size()!=4||std::string(guide.controls[1]->key)!="destruction2")return fail("Destruction 2.0 chapter controls");
     I_Render3DSettingsClick(580,266,1);if(guide.warning!=6||settings.destruction2)return fail("Destruction 2.0 confirmation");
     I_Render3DSettingsKey(SDL_SCANCODE_RETURN,0);if(guide.warning||settings.destruction2)return fail("Destruction 2.0 default cancel");
-    I_Render3DSettingsClick(580,266,1);I_Render3DSettingsClick(420,252,1);if(!settings.destruction2)return fail("Destruction 2.0 enable");
+    settings.switchDoorShield=0;
+    I_Render3DSettingsClick(580,266,1);I_Render3DSettingsClick(420,252,1);if(!settings.destruction2||!settings.switchDoorShield)return fail("Destruction 2.0 enable with switch shields");
     I_Render3DSettingsClick(580,266,1);if(settings.destruction2)return fail("Destruction 2.0 disable");
     settings.flashlightHintSeen=1;settings.rewind=settings.bulletTime=settings.romeroCommentary=settings.startupGuide=1;
     guide.page=0;guideRefresh();settingsChanged();
@@ -1345,7 +1349,10 @@ extern "C" int I_TestSettingsControls(void) {
     choosePreset(1);if(panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
     panel.draft.boostChaingun=1;if(matchesPreset(panel.draft,1))return 0;
     panel.draft.boostChaingun=0;
-    choosePreset(2);if(!panel.draft.voxelModels||!panel.draft.destruction2||!panel.draft.breakableWalls||panel.draft.impactDents||!panel.draft.quakeRocketImpact)return 0;
+    panel.draft.switchDoorShield=0;
+    choosePreset(2);if(!panel.draft.voxelModels||!panel.draft.destruction2||!panel.draft.breakableWalls||panel.draft.impactDents||!panel.draft.quakeRocketImpact||!panel.draft.switchDoorShield)return 0;
+    panel.draft.switchDoorShield=0;if(matchesPreset(panel.draft,2))return 0;
+    panel.draft.switchDoorShield=1;
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
     auto standard=standardAppearance();choosePreset(0);if(!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
     if(panel.preset!=0||panel.draft.appearancePreset!=0)return 0;

@@ -2498,6 +2498,11 @@ void I_TestFrame(void)
         if(gametic-start>1200)I_Error("Arena failed to start or finish, active %d",unsafe);
         return;
     }
+    if(getenv("DOOM_TEST_KEYED_SHIELDS")){
+        if(gamestate!=GS_LEVEL||!players[0].mo||gametic<12)return;
+        extern void I_TestKeyedDoorShields(void);
+        I_TestKeyedDoorShields();I_Quit();return;
+    }
     if(getenv("DOOM_TEST_RED_SHIELD")){
         static int start=-1;
         if(gamestate!=GS_LEVEL||!players[0].mo||gametic<12)return;
