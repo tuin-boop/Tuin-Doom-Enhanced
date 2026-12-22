@@ -2,4 +2,6 @@ Standard is the user-selected applied appearance captured on 2026-12-22. standar
 
 The user subsequently requested voxel models on in Standard and Explosive 2.0. That explicit override supersedes the captured voxel_models value; Classic keeps sprites.
 
+Standard, Classic and Explosive 2.0 all turn window glass off. Enabling it manually marks the preset as Custom.
+
 Classic also turns off Enhanced chaingun to restore the normal firing speed and bullet capacity. Standard and Explosive 2.0 preserve that gameplay preference. Enabling Enhanced chaingun after selecting Classic makes the preset Custom.

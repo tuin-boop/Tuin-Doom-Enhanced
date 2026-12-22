@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [preset glass update](docs/changes/RELEASE-2026-12-22-PRESET-GLASS.md) turns window glass off in Standard, Classic and Explosive 2.0. Reselect your preset to apply the new default; glass remains available in Advanced options.
+
 The [BTSX compatibility and F6 update](docs/changes/RELEASE-2026-12-22-BTSX-F6.md) keeps Tuin's menu with add-ons, preserves the original skies in Back to Saturn X Episodes 1 and 2, and adds **F6 LATEST CHANGES** on the title/menu screen. In-game F6 quicksave is unchanged.
 
 The [flying F5 head and sprite-feet update](docs/changes/RELEASE-2026-12-22-F5-HEAD-SPRITE-FEET.md) fixes monster sprites sinking during hit flinches, adds ten flying head dance routines to the F5 cheats menu, and shows the F5 shortcut with its in-game label on the title screen.

@@ -20,7 +20,7 @@ static void preparePatchNotes(){
         "Fixed red shield effects on tagged Doom II key doors. Selecting Explosive 2.0 or enabling Destruction 2.0 also enables switch-operated door shields. Reselect the preset to apply its defaults.",
         "",
         "DECEMBER 22: OPTIONS AND SMOOTHER DESTRUCTION",
-        "F4 opens a compact Doom-font menu with Standard, Classic and Explosive 2.0 presets. Advanced options contains the full settings catalogue. Manual changes show Custom.",
+        "F4 opens a compact Doom-font menu with Standard, Classic and Explosive 2.0 presets. All three turn window glass off. Advanced options contains the full settings catalogue. Manual changes show Custom.",
         "HUD changes preview live. H cycles minimal, widescreen and original-width classic HUDs. The centered classic bar keeps game scenery visible beside it.",
         "Optional Retro rendering adds 200- or 400-row scene pixels. It starts off. Menus and HUDs stay sharp. Classic restores normal chaingun speed.",
         "Destruction 2.0 spreads crater construction and wall/floor clipping over frames, and reuses unchanged crater sections. Large destruction scenes can still be demanding.",

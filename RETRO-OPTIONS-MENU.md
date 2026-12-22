@@ -10,11 +10,13 @@ F4 now opens a compact page drawn with the IWAD Doom font. Everyday controls inc
 
 ## Presets
 
-- **Standard** restores the user-selected applied appearance captured on December 22: Retro rendering off, PS2-style filter on, classic status bar, palette colours, simpler lighting, voxel models and cosmetic impact dents. It does not erase key bindings, field of view, fullscreen or unrelated menu edits.
+- **Standard** restores the user-selected applied appearance captured on December 22: Retro rendering off, PS2-style filter on, classic status bar, palette colours, simpler lighting, voxel models and cosmetic impact dents. Window glass is off. It does not erase key bindings, field of view, fullscreen or unrelated menu edits.
 - **Classic** selects the centered classic HUD, 200-row pixel presentation and palette colours, crisp textures, simpler lighting and original sprites, with real destruction and cosmetic craters off. Enhanced chaingun is disabled to restore normal firing speed and bullet capacity.
 - **Explosive 2.0** starts from Standard, enables voxel models, enhanced destruction, switch-operated door shields, player/monster surface damage and the new rocket explosion, disables cosmetic dents, and keeps door/through-wall breach preferences. It is unavailable during scored Arcade, multiplayer and vanilla demo use. Enabling Destruction 2.0 through Advanced options or the F1 guide also enables switch-operated door shields; they can be changed afterward.
 
 HUD selection previews immediately, including when a preset changes it. Discard restores the opening HUD. Other preset changes remain in the draft until applied. Retro rendering defaults **off**, and opening F4 does not select a preset automatically.
+
+All three presets turn window glass off. It remains available in Advanced options; enabling it manually marks the preset Custom.
 
 ## Retro rendering
 
