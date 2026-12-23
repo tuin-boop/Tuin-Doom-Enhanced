@@ -1,3 +1,4 @@
+#include "p_deathpack.h"
 #include "p_bosshealth.h"
 #include "i_lan.h"
 #include "p_arena.h"
@@ -676,6 +677,7 @@ int		iquetail;
 
 void P_RemoveMobj (mobj_t* mobj)
 {
+    P_DeathPackRemove(mobj);
     P_ArenaForgetMonster(mobj);
     Arcade_RemoveProjectile(mobj);
     P_TacticsRemove(mobj);
@@ -881,7 +883,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
 		
     if (gameskill == sk_baby)
 	bit = 1;
-    else if (gameskill == sk_nightmare)
+    else if (gameskill == sk_nightmare || gameskill == sk_ultraviolence2)
 	bit = 4;
     else
 	bit = 1<<(gameskill-1);

@@ -48,7 +48,7 @@ static std::vector<Vertex> commentaryQuad,engineBrandQuad;
 static std::vector<Vertex> arcadeRankQuad,scanQuad,pdaCursorQuad,scanPanelQuad;
 static SDL_GPUTexture *scanColor=nullptr,*scanDepth=nullptr;
 static float settingsOrigin[2]={},settingsScale=1;
-static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const FrameView &view) {
+static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const FrameView &view,int outputWidth,int outputHeight) {
     SDL_GPUColorTargetInfo info={};
     info.texture=target;info.load_op=SDL_GPU_LOADOP_DONT_CARE;info.store_op=SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(command,&info,1,nullptr);
@@ -59,7 +59,10 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
         retroHudQuad.empty()?-1.f:(1-retroHudQuad[0].y)*.5f};
     SDL_PushGPUFragmentUniformData(command,0,hudRect,sizeof(hudRect));
     SDL_PushGPUFragmentUniformData(command,1,&view.camera,sizeof(view.camera));
-    float photo[8]={(float)r_photoactive,(float)r_photodof,r_photofocus,(float)r_photostyle,I_PhotoFlash(),0,0,0};
+    float photo[20]={(float)r_photoactive,(float)r_photodof,r_photofocus,(float)r_photostyle,I_PhotoFlash(),0,0,0,
+        worldPending?float(settings.hsvDither):0.f,settings.hsvBrightness,settings.hsvSaturation,settings.hsvCurve,
+        settings.hsvBrightnessLevels,float(settings.hsvBrightnessDither),settings.hsvColorLevels,float(settings.hsvColorDither),
+        settings.hsvDitherScale,float(leveltime),float(outputWidth),float(outputHeight)};
     SDL_PushGPUFragmentUniformData(command,2,photo,sizeof(photo));
     SDL_GPUTextureSamplerBinding samplers[]={{colorTexture,linearClamp},{bloomTexture,linearClamp},{hudTexture,linearClamp},{paletteLUT,nearestClamp},{sampleCount!=SDL_GPU_SAMPLECOUNT_1?sceneDepth:depthTexture,nearestClamp},{retroHudTexture?gpu(retroHudTexture):hudTexture,nearestClamp}};
     SDL_BindGPUFragmentSamplers(pass,0,samplers,6);
@@ -143,7 +146,7 @@ static void capture(SDL_GPUCommandBuffer *command,const FrameView &view,int w,in
         release(image);SDL_SubmitGPUCommandBuffer(command);
         saveScreenshot(nullptr,0,0,0);return;
     }
-    present(command,image,view);
+    present(command,image,view,w,h);
     SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(command);
     SDL_GPUTextureRegion source={};source.texture=image;source.w=(Uint32)w;source.h=(Uint32)h;source.d=1;
     SDL_GPUTextureTransferInfo target={download,0,(Uint32)w,(Uint32)h};
@@ -933,7 +936,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: bloom complete.\n");fflush(stderr);}
     stage(3);
     if(render!=command)submitProfiled(render,frameStart);
-    if(swapchain)present(command,swapchain,view);
+    if(swapchain)present(command,swapchain,view,(int)drawableWidth,(int)drawableHeight);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: presentation recorded.\n");fflush(stderr);}
     flushUploads();
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: uploads flushed.\n");fflush(stderr);}

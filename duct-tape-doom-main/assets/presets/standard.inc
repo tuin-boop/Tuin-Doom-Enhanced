@@ -21,3 +21,4 @@ s.destruction2=0;
 s.playerSurfaceDamage=1;
 s.monsterSurfaceDamage=1;
 s.windowGlass=0;
+s.hsvDither=0;

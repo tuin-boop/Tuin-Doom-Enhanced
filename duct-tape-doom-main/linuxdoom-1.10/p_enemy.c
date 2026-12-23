@@ -761,7 +761,7 @@ void A_Chase (mobj_t*	actor)
     if ((actor->flags & MF_JUSTATTACKED) && !P_AggressiveEnabled() && !P_TacticsCanFire(actor))
     {
 	actor->flags &= ~MF_JUSTATTACKED;
-	if (gameskill != sk_nightmare && !fastparm)
+	if (!G_FastMonsters())
 	    P_NewChaseDir (actor);
 	return;
     }
@@ -780,8 +780,8 @@ void A_Chase (mobj_t*	actor)
     // check for missile attack
     if (actor->info->missilestate)
     {
-	if (!P_AggressiveEnabled() && !P_TacticsCanFire(actor) && gameskill < sk_nightmare
-	    && !fastparm && actor->movecount)
+	if (!P_AggressiveEnabled() && !P_TacticsCanFire(actor) && !G_FastMonsters()
+	    && actor->movecount)
 	{
 	    goto nomissile;
 	}

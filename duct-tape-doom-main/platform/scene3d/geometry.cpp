@@ -664,6 +664,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
         !(thing->flags&(MF_SHADOW|MF_MISSILE|MF_SPAWNCEILING));
     // The quad for one view: that view's frame, facing along its right.
     auto emit=[&](std::map<int,std::vector<Vertex>> &out,unsigned seen,float rx,float ry,bool collar) {
+        if(drawDeathPack(out,*thing,x,y,z,light,pulse,tint))return;
         if(!death.ragdoll&&drawVoxel(out,*thing,death.sprite,death.frame,death.facing,x,y,z,light,baked,packedStatics,tint,camera))return;
         int lump=firstspritelump+sf.lump[seen],spriteKey=-1-lump;
         int bloodTint=thing->type==MT_BLOOD?(thing->flags&MF_TRANSLATION)>>MF_TRANSSHIFT:0;

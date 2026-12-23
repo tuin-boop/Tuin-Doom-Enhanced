@@ -625,7 +625,7 @@ void presetFields(Settings &to,const Settings &from){
     COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
     COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
-    COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);
+    COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);
 #undef COPY_PRESET
 }
 Settings standardAppearance(){
@@ -656,6 +656,7 @@ bool matchesPreset(const Settings &a,int mode){
     SAME(emissive);SAME(detail);SAME(fog);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
+    SAME(hsvDither);
 #undef SAME
     return true;
 }
@@ -1368,6 +1369,27 @@ extern "C" int I_TestConsoleControls(){
 }
 #endif
 #ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestHSVDither(int mode){
+    if(mode==-2){
+        Settings s;
+        if(s.hsvDither||s.hsvBrightness!=2||s.hsvSaturation!=2||s.hsvCurve!=2||s.hsvBrightnessLevels!=24||s.hsvColorLevels!=24||s.hsvBrightnessDither!=4||s.hsvColorDither!=3||s.hsvDitherScale!=2)I_Error("HSV defaults differ from supplied effect");
+        readOption(s,"hsv_dither",1);readOption(s,"hsv_brightness",1.7);readOption(s,"hsv_color_dither",11);
+        FILE *file=tmpfile();if(!file)I_Error("HSV roundtrip file failed");writeOptions(file,s);rewind(file);
+        Settings loaded;char key[128];double value;while(fscanf(file,"%127s %lf",key,&value)==2)readOption(loaded,key,value);fclose(file);
+        if(!loaded.hsvDither||std::abs(loaded.hsvBrightness-1.7f)>.0001f||loaded.hsvColorDither!=11||loaded.hsvBrightnessDither!=4)I_Error("HSV settings did not persist");
+        readOption(loaded,"hsv_curve",-1);readOption(loaded,"hsv_brightness_levels",0);readOption(loaded,"hsv_dither_scale",0);
+        if(std::abs(loaded.hsvCurve-.1f)>.0001f||loaded.hsvBrightnessLevels!=2||loaded.hsvDitherScale!=1)I_Error("HSV unsafe settings accepted");
+        settings.hsvDither=0;settings.hudStyle=4;settings.fluidWeapons=0;
+        puts("PASS HSV settings: disabled defaults, supplied parameters, config roundtrip and safe ranges");return;
+    }
+    settings.hsvDither=mode>=0;
+    settings.hsvBrightness=settings.hsvSaturation=settings.hsvCurve=settings.hsvDitherScale=2;
+    settings.hsvBrightnessLevels=settings.hsvColorLevels=24;
+    settings.hsvBrightnessDither=mode<13?std::max(0,mode):4;
+    settings.hsvColorDither=mode<13?std::max(0,mode):3;
+    if(mode==14){settings.hsvCurve=20;settings.hsvBrightnessLevels=settings.hsvColorLevels=2;settings.hsvDitherScale=32;}
+    if(mode==15){settings.hsvBrightness=settings.hsvSaturation=5;settings.hsvCurve=.1f;settings.hsvBrightnessLevels=settings.hsvColorLevels=64;settings.hsvDitherScale=1;}
+}
 extern "C" void I_TestPatchNotes(void){
     bool wasPaused=paused;int hud=settings.hudStyle;float fov=settings.fov;
     I_Render3DSettingsKey(SDL_SCANCODE_F6,0);

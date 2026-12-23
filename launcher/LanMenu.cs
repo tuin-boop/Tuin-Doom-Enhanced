@@ -54,7 +54,7 @@ internal sealed class LanMenu : Form {
         map.SetBounds(22,124,155,30);mode.SetBounds(187,124,185,30);skill.SetBounds(382,124,195,30);
         foreach(var c in new[]{map,mode,skill}){c.DropDownStyle=ComboBoxStyle.DropDownList;Controls.Add(c);}
         map.Items.AddRange(maps.ToArray());map.SelectedIndex=0;mode.Items.AddRange(new[]{"Cooperative","Deathmatch","Deathmatch 2"});mode.SelectedIndex=0;
-        skill.Items.AddRange(new[]{"I'm too young to die","Hey, not too rough","Hurt me plenty","Ultra-Violence","Nightmare!"});skill.SelectedIndex=3;
+        skill.Items.AddRange(new[]{"I'm too young to die","Hey, not too rough","Hurt me plenty","Ultra-Violence","Ultra-Violence II","Nightmare!"});skill.SelectedIndex=3;
         host=ButtonAt("Host game",587,122,150,BeginHost);
         LabelAt("FIND / JOIN A GAME",22,171,400);refresh=ButtonAt("Find LAN games",552,164,185,Discover);
         rooms.SetBounds(22,202,715,100);rooms.BackColor=Color.FromArgb(29,38,32);rooms.ForeColor=ForeColor;Controls.Add(rooms);rooms.SelectedIndexChanged+=(s,e)=>{var r=rooms.SelectedItem as Room;if(r!=null)address.Text=r.Address;};
@@ -136,14 +136,14 @@ internal sealed class LanMenu : Form {
     }catch(Exception e){if(c!=null)c.Close();if(gameReservation!=null)gameReservation.Close();Error(e);if(!closing){host.Enabled=join.Enabled=refresh.Enabled=true;map.Enabled=mode.Enabled=skill.Enabled=nickname.Enabled=true;}}}
     internal static LanLaunch ParseLaunch(string[] f,int port){
         if(f.Length!=7||f[0]!="PLAY")throw new IOException("Invalid start message.");int me,skill,mode;
-        var roster=f[6].Split(',');if(!Int32.TryParse(f[1],out me)||me<0||me>=roster.Length||roster.Length<2||roster.Length>4||!System.Text.RegularExpressions.Regex.IsMatch(f[2],"^[a-fA-F0-9]{32}$")||!System.Text.RegularExpressions.Regex.IsMatch(f[3],"^(E[1-9]M[1-9]|MAP[0-9]{2})$")||!Int32.TryParse(f[4],out skill)||skill<1||skill>5||!Int32.TryParse(f[5],out mode)||mode<0||mode>2)throw new IOException("Invalid match settings.");
+        var roster=f[6].Split(',');if(!Int32.TryParse(f[1],out me)||me<0||me>=roster.Length||roster.Length<2||roster.Length>4||!System.Text.RegularExpressions.Regex.IsMatch(f[2],"^[a-fA-F0-9]{32}$")||!System.Text.RegularExpressions.Regex.IsMatch(f[3],"^(E[1-9]M[1-9]|MAP[0-9]{2})$")||!Int32.TryParse(f[4],out skill)||skill<1||skill>6||!Int32.TryParse(f[5],out mode)||mode<0||mode>2)throw new IOException("Invalid match settings.");
         foreach(string e in roster){string[] parts=e.Split(':');IPAddress ip;int p;if(parts.Length!=2||!IPAddress.TryParse(parts[0],out ip)||ip.AddressFamily!=AddressFamily.InterNetwork||!Int32.TryParse(parts[1],out p)||p<1024||p>65535)throw new IOException("Invalid player address.");}
         string warp=f[3].StartsWith("MAP")?Int32.Parse(f[3].Substring(3)).ToString():f[3][1]+" "+f[3][3];
         return new LanLaunch{Arguments=" -net "+(me+1)+" "+String.Join(" ",roster.Where((s,i)=>i!=me))+" -port "+port+" -lan-token "+f[2]+" -skill "+skill+" -warp "+warp+(mode==1?" -deathmatch":mode==2?" -altdeath":"")};
     }
     async void StartMatch(){if(starting||peers.Count==0)return;starting=true;start.Enabled=false;status.Text="Starting match...";try{
         string token=Guid.NewGuid().ToString("N");var roster=new[]{hostAddress+":"+gamePort}.Concat(peers.Select(p=>p.Address+":"+p.Port)).ToArray();
-        string common="|"+token+"|"+map.Text+"|"+(skill.SelectedIndex+1)+"|"+mode.SelectedIndex+"|"+String.Join(",",roster);
+        string common="|"+token+"|"+map.Text+"|"+(skill.SelectedIndex==4?6:skill.SelectedIndex==5?5:skill.SelectedIndex+1)+"|"+mode.SelectedIndex+"|"+String.Join(",",roster);
         for(int i=0;i<peers.Count;i++)await Send(peers[i].Client,"PLAY|"+(i+1)+common);
         foreach(var p in peers)if(await Deadline(Read(p.Client),15)!="READY")throw new IOException("A player was not ready.");
         foreach(var p in peers)await Send(p.Client,"GO");Launch=ParseLaunch(("PLAY|0"+common).Split('|'),gamePort);DialogResult=DialogResult.OK;Close();

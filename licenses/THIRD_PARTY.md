@@ -98,3 +98,11 @@ The procedural scorch and bullet-chip cells (including cracks, dust halos and de
 ## User-supplied menu and experimental effect assets
 
 The 3D menu head and its palette texture, lag indicator image, Kamehameha hand images and sound were supplied by the user for inclusion. Their source files and provenance notes are under `duct-tape-doom-main/assets/menu-head`, `assets/lag-indicator` and `assets/kamehameha`. These media assets are separate from the engine source-code licences; no ownership of the depicted characters is claimed.
+
+## HSV Dither
+
+`platform/shaders/hsv_dither.glsl` adapts the user's HSV Dither 1.3 package by Immorpher. Its original shader, README and upstream algorithm credits are retained under `duct-tape-doom-main/assets/hsv-dither/`. The port preserves its HSV conversion, non-linear banding and thirteen patterns, with engine-native options and HUD/menu exclusion. The original PK3 is not required at runtime.
+
+## Quake backpack artwork
+
+Original id Software `progs/backpack.mdl` (including its skin) and `gfx/palette.lmp`, supplied from the user's Quake PAK0.PAK and embedded at their request. These are game artwork, not GPL source-code assets. See `duct-tape-doom-main/assets/quake-backpack/SOURCE.md`.

@@ -8,7 +8,8 @@ layout(set=2,binding=3) uniform sampler3D paletteLUT;
 layout(std140,set=3,binding=0) uniform HudRect { vec4 hudRect; vec4 hudDock; };
 layout(std140,set=3,binding=1) uniform Camera CAMERA_BLOCK c;
 layout(set=2,binding=4) uniform sampler2D photoDepth;
-layout(std140,set=3,binding=2) uniform Photo { vec4 photo; vec4 shutter; };
+layout(std140,set=3,binding=2) uniform Photo { vec4 photo; vec4 shutter; vec4 hsvAdjust; vec4 hsvBands; vec4 hsvPattern; };
+#include "hsv_dither.glsl"
 layout(set=2,binding=5) uniform sampler2D retroHud;
 layout(location=0) out vec4 outColor;
 // Preserve all UI at native overlay resolution, including animated HUDs.
@@ -80,6 +81,12 @@ void main() {
     // world surfaces retain their palette option and ordinary alpha.
     bool smoothSky=color.a>0.995&&color.a<0.998;
     if((c.materials.w>0.0&&!smoothSky)||chunky) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
+    if(hsvAdjust.x>.5&&uiCoverage(vUV)<.01){
+        // GZDoom's scene shader excludes HUD/menu layers. Use drawable pixel
+        // coordinates (bottom-up like gl_FragCoord in the supplied shader).
+        vec2 pixel=floor(vec2(gl_FragCoord.x,hsvPattern.w-gl_FragCoord.y)/max(1.,floor(hsvPattern.x)));
+        color.rgb=clamp(hsvd_colround(pixel,vec4(clamp(color.rgb,0.,1.),1.)).rgb,0.,1.);
+    }
     if(photo.x>0.5){
         float l=dot(color.rgb,vec3(.2126,.7152,.0722));
         if(photo.w==1.0)color.rgb=vec3(l);

@@ -11,7 +11,7 @@ static const ConsoleCommand consoleCommands[]={
     {"noclip","idclip","Walk through walls"},{"notarget","notarget","Monsters ignore you"},
     {"fly","idfly","Toggle flight"},
     {"kamehameha","kamehameha","BFG destruction test: timed charge, beam and explosion"},
-    {"netmode",nullptr,"Local respawns at map start; netmode on/off"},
+    {"netmode",nullptr,"Local respawns and recoverable backpacks; netmode on/off"},
     {"johnromeroboomstick","johnromeroboomstick","Give and equip the super shotgun"},
     {"johnromerogod","johnromerogod","Toggle Romero rockets"},
     {"iddqd","iddqd","Same as god"},{"idkfa","idkfa","Same as giveall"},
@@ -76,7 +76,7 @@ void consoleExecute(std::string input){
             consoleLog("Usage: netmode [on/off]");return;
         }
         g_localrespawn=netArg.empty()?!g_localrespawn:(netArg=="on"||netArg=="1");
-        consoleLog(g_localrespawn?"NETMODE ON - Use after death to respawn at map start. World progress and keys stay; fresh health and pistol.":"NETMODE OFF - Normal single-player death behavior restored.");
+        consoleLog(g_localrespawn?"NETMODE ON - Use after death to respawn at map start. World progress and keys stay; recover your equipment from your dropped backpack.":"NETMODE OFF - Normal single-player death behavior restored.");
         return;
     }
     if(players[consoleplayer].health<=0){consoleLog("Load a game or respawn first.");return;}

@@ -6,7 +6,10 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "LATEST: MENU COMPATIBILITY AND F6 PATCH NOTES",
+        "LATEST: ULTRA-VIOLENCE II",
+        "New difficulty: Ultra-Violence II. Ultra-Violence monster placement, damage and ammunition with fast monsters enabled. No Nightmare respawns or doubled ammo. Choose it before Nightmare in the New Game menu.",
+        "Netmode deaths now leave a recoverable backpack with your weapons, ammo and backpack capacity. The original Quake backpack mesh and skin are embedded in the EXE. Keys stay with you; leftover ammo remains when you are full.",
+        "Optional HSV Dither, adapted from the supplied Immorpher effect, is in Advanced options > Display. It starts off. Brightness, saturation, banding, thirteen patterns and pixel scale are adjustable; HUD and menus stay sharp.",
         "Tuin keeps its own menu graphics and Doom lettering when playing Back to Saturn X and other add-ons. Maps, world textures, music and in-game HUD resources keep their normal add-on overrides.",
         "Back to Saturn X Episodes 1 and 2 retain their own sky artwork. Their six sky variants are excluded from procedural buildings and cloud layers; other WAD sky enhancements are unchanged.",
         "F6 on the title/menu screen opens these notes. Use arrows, Page Up/Down or the mouse wheel to scroll. F6 quicksave during gameplay is unchanged.",

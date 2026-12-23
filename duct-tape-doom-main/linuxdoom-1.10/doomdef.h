@@ -153,7 +153,8 @@ typedef enum
     sk_easy,
     sk_medium,
     sk_hard,
-    sk_nightmare
+    sk_nightmare,
+    sk_ultraviolence2 // Appended: preserve the original save/demo skill numbers.
 } skill_t;
 
 

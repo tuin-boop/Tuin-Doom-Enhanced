@@ -1,3 +1,4 @@
+#include "p_deathpack.h"
 #include "p_arena.h"
 static void (*arena_original_sound)(int);
 static int arena_unsafe_calls,arena_safe_calls;
@@ -1651,9 +1652,49 @@ void I_TestFrame(void)
         if(phase==1&&gametic-start>=24){extern void I_TestScrollingDamage(int);I_TestScrollingDamage(1);phase=2;I_Render3DScreenshotTo("scrolling-wall.png");return;}
         if(phase==2)I_Quit();return;
     }
+    if(getenv("DOOM_TEST_UV_FAST")){
+        extern void G_InitNew(skill_t,int,int),G_DoNewGame(void);
+        extern int M_TestUVFastMenu(int);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(getenv("DOOM_CAPTURE_SKILL_MENU")){
+            static int frames;
+            if(++frames==1&&!M_TestUVFastMenu(0))I_Error("Six-skill menu mapping failed");
+            if(frames==5)I_Render3DScreenshotTo("ultra-violence-ii-menu.png");if(frames>6)I_Quit();return;
+        }
+        if(sk_nightmare!=4||sk_ultraviolence2!=5)I_Error("Original skill numbers changed");
+        fastparm=respawnparm=nomonsters=false;
+        G_InitNew(sk_hard,1,1);
+        int uvActors[NUMMOBJTYPES]={0},uvKills=totalkills,uvItems=totalitems;
+        for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker)++uvActors[((mobj_t*)t)->type];
+        int normalTics=states[S_SARG_RUN1].tics;
+        fixed_t normalImp=mobjinfo[MT_TROOPSHOT].speed;
+        if(!M_TestUVFastMenu(1))I_Error("UV II menu choice missing");G_DoNewGame();
+        if(gameskill!=sk_ultraviolence2||!G_FastMonsters()||respawnmonsters||fastparm)I_Error("UV II did not select fast-only skill");
+        int fastActors[NUMMOBJTYPES]={0};for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker)++fastActors[((mobj_t*)t)->type];
+        if(totalkills!=uvKills||totalitems!=uvItems||memcmp(uvActors,fastActors,sizeof(uvActors)))I_Error("UV II changed Ultra-Violence map population");
+        if(states[S_SARG_RUN1].tics!=(normalTics>>1)||mobjinfo[MT_TROOPSHOT].speed!=20*FRACUNIT)I_Error("Fast state/projectile rules missing");
+        player_t *p=&players[0];p->ammo[am_clip]=0;P_GiveAmmo(p,am_clip,1);if(p->ammo[am_clip]!=clipammo[am_clip])I_Error("UV II doubled ammo");
+        p->armorpoints=p->armortype=0;p->powers[pw_invulnerability]=0;p->cheats=0;P_DamageMobj(p->mo,NULL,NULL,20);if(p->health!=80)I_Error("UV II changed player damage");
+        G_InitNew(sk_ultraviolence2,1,1);if(states[S_SARG_RUN1].tics!=(normalTics>>1))I_Error("Repeated UV II compounded fast timing");
+        G_SaveGame(4,"Ultra Violence II test");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+        G_InitNew(sk_hard,1,1);if(G_FastMonsters()||states[S_SARG_RUN1].tics!=normalTics||mobjinfo[MT_TROOPSHOT].speed!=normalImp)I_Error("Returning to UV left fast state enabled");
+        G_LoadGame("doomsav4.dsg");G_DoLoadGame();if(gameskill!=sk_ultraviolence2||!G_FastMonsters()||respawnmonsters||states[S_SARG_RUN1].tics!=(normalTics>>1))I_Error("Save/load lost fast-only difficulty");remove("doomsav4.dsg");
+        G_InitNew(sk_nightmare,1,1);if(!respawnmonsters||!G_FastMonsters()||states[S_SARG_RUN1].tics!=(normalTics>>1))I_Error("Nightmare behavior changed");
+        G_InitNew(sk_hard,1,1);fastparm=true;G_InitNew(sk_hard,1,1);G_InitNew(sk_hard,1,1);if(!G_FastMonsters()||respawnmonsters||states[S_SARG_RUN1].tics!=(normalTics>>1))I_Error("Command-line fast behavior regressed");
+        fastparm=false;G_InitNew(sk_hard,1,1);if(G_FastMonsters()||states[S_SARG_RUN1].tics!=normalTics)I_Error("Fast option did not restore original cadence");
+        puts("PASS Ultra-Violence II: menu selection, identical UV population/damage/ammo, fast behavior, no respawns, idempotent transitions, save/load, original Nightmare and -fast");I_Quit();return;
+    }
     if(getenv("DOOM_TEST_NETMODE_RESPAWN")){
         extern void P_DeathThink(player_t*),G_DoReborn(int);
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(getenv("DOOM_CAPTURE_DEATHPACK")){
+            static int frames;
+            if(++frames==1){g_localrespawn=1;player_t *p=&players[0];fixed_t x=p->mo->x,y=p->mo->y;
+                unsigned a=p->mo->angle>>ANGLETOFINESHIFT;
+                p->mo->x+=FixedMul(70*FRACUNIT,finecosine[a]);p->mo->y+=FixedMul(70*FRACUNIT,finesine[a]);P_DropDeathPack(p);p->mo->x=x;p->mo->y=y;
+                extern int I_TestDeathPackModel(void);if(!I_TestDeathPackModel())I_Error("Backpack mesh fixture failed");}
+            if(frames==8)I_Render3DScreenshotTo("netmode-backpack.png");if(frames>9)I_Quit();return;
+        }
         if(g_localrespawn||netgame||deathmatch)I_Error("Netmode must start as local/off");
         player_t *p=&players[0];fixed_t sx=(fixed_t)playerstarts[0].x*FRACUNIT,sy=(fixed_t)playerstarts[0].y*FRACUNIT;
         unsigned serial=r_levelserial;int time=leveltime,room=numsectors-1;
@@ -1661,7 +1702,12 @@ void I_TestFrame(void)
         g_localrespawn=1;p->cards[it_bluecard]=true;p->cards[it_redskull]=true;
         for(int blocked=0;blocked<2;++blocked){
             mobj_t *old=p->mo;P_UnsetThingPosition(old);old->x=sx+96*FRACUNIT;old->y=sy;P_SetThingPosition(old);
+            p->weaponowned[wp_missile]=p->weaponowned[wp_plasma]=true;
+            p->ammo[am_misl]=17;p->ammo[am_cell]=123;
+            p->backpack=true;for(int a=0;a<NUMAMMO;++a)p->maxammo[a]=maxammo[a]*2;
             P_DamageMobj(old,NULL,NULL,10000);
+            mobj_t *pack=NULL;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_IsDeathPack((mobj_t*)t))pack=(mobj_t*)t;
+            if(!pack||pack->x!=old->x||pack->y!=old->y||(pack->flags&MF_COUNTITEM))I_Error("Netmode death did not leave equipment at death position");
             if(p->playerstate!=PST_DEAD)I_Error("Netmode fixture did not die");
             mobj_t *blocker=blocked?P_SpawnMobj(sx,sy,ONFLOORZ,MT_TROOP):NULL;
             int kills=p->killcount,items=p->itemcount,secrets=p->secretcount;
@@ -1673,10 +1719,32 @@ void I_TestFrame(void)
             if(p->mo->x!=sx||p->mo->y!=sy||!p->cards[it_bluecard]||!p->cards[it_redskull])I_Error("Netmode lost the map start or collected keys");
             if(p->itemcount!=items||p->secretcount!=secrets||p->killcount!=kills+(blocked?1:0))I_Error("Netmode reset level progress");
             if(blocker&&blocker->health>0)I_Error("Monster camping the spawn was not cleared");
+            pack->z=p->mo->z;P_TouchSpecialThing(pack,p->mo);
+            if(!p->weaponowned[wp_missile]||!p->weaponowned[wp_plasma]||p->ammo[am_misl]!=17||p->ammo[am_cell]!=123||!p->backpack||P_IsDeathPack(pack))I_Error("Dropped equipment did not restore exactly");
         }
+        // Preserve drops through disk saves and keep overflow until a later touch.
+        p->ammo[am_misl]=19;P_DropDeathPack(p);
+        mobj_t *rewindPack=NULL;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_IsDeathPack((mobj_t*)t))rewindPack=(mobj_t*)t;
+        P_RewindClear();p_rewind=1;P_RewindCapture();
+        rewindPack->z=p->mo->z;P_TouchSpecialThing(rewindPack,p->mo);P_Ticker();P_RewindCapture();
+        P_RewindKey(1);if(!P_RewindTicker()||!P_IsDeathPack(rewindPack)||p->ammo[am_misl]!=19)I_Error("Rewind lost backpack or inventory");
+        P_RewindKey(0);P_RewindTicker();P_RewindClear();
+        G_SaveGame(4,"Netmode backpack test");{extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+        g_localrespawn=0;G_LoadGame("doomsav4.dsg");G_DoLoadGame();p=&players[0];
+        if(!g_localrespawn)I_Error("Save lost netmode");
+        mobj_t *savedPack=NULL;for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)if(t->function.acp1==(actionf_p1)P_MobjThinker&&P_IsDeathPack((mobj_t*)t))savedPack=(mobj_t*)t;
+        if(!savedPack)I_Error("Save lost dropped backpack inventory");
+        savedPack->z=p->mo->z;p->ammo[am_misl]=p->maxammo[am_misl];P_TouchSpecialThing(savedPack,p->mo);
+        if(!P_IsDeathPack(savedPack))I_Error("Full ammo discarded remaining backpack ammo");
+        p->ammo[am_misl]=0;P_TouchSpecialThing(savedPack,p->mo);
+        if(p->ammo[am_misl]!=19||P_IsDeathPack(savedPack))I_Error("Partial backpack did not preserve remaining ammo");
+        remove("doomsav4.dsg");
+        p->ammo[am_misl]=0;mobj_t *normalPack=P_SpawnMobj(p->mo->x,p->mo->y,p->mo->z,MT_MISC24);P_TouchSpecialThing(normalPack,p->mo);
+        if(p->ammo[am_misl]!=clipammo[am_misl])I_Error("Normal Doom backpack pickup changed");
+        extern int I_TestDeathPackModel(void);if(!I_TestDeathPackModel())I_Error("Embedded backpack model failed");
         g_localrespawn=0;P_DamageMobj(p->mo,NULL,NULL,10000);p->cmd.buttons=BT_USE;P_DeathThink(p);G_DoReborn(0);
         if(gameaction!=ga_loadlevel)I_Error("Netmode off did not restore normal restart");
-        puts("PASS netmode respawn: actual death and Use, original map start, persistent world/progress/keys, fresh player, occupied start, no networking and normal off behavior");I_Quit();return;
+        puts("PASS netmode respawn: actual death and Use, original map start, persistent world/progress/keys, recoverable equipment, partial ammo, rewind, disk save/load, ordinary pickups, embedded model, fresh player, occupied start, no networking and normal off behavior");I_Quit();return;
     }
     if(getenv("DOOM_TEST_KAMEHAMEHA")){
         static int frame=0;if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
@@ -2080,6 +2148,22 @@ void I_TestFrame(void)
             if(frames>4)I_Quit();return;
         }
         I_TestSkyArtwork(atoi(getenv("DOOM_TEST_SKY_ARTWORK")));I_Quit();return;
+    }
+    if(getenv("DOOM_TEST_HSV_DITHER")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void I_TestHSVDither(int);
+        ++frames;
+        if(frames==1)I_TestHSVDither(-2);
+        if(frames==3)I_Render3DScreenshotTo("hsv-off.png");
+        if(frames==4)I_TestHSVDither(13);
+        if(frames==6)I_Render3DScreenshotTo("hsv-on.png");
+        if(frames>=7&&frames<=19)I_TestHSVDither(frames-7);
+        if(frames==20)I_TestHSVDither(14);
+        if(frames==21)I_TestHSVDither(15);
+        if(frames==22)I_TestHSVDither(-1);
+        if(frames==24)I_Render3DScreenshotTo("hsv-restored.png");
+        if(frames>25){puts("PASS HSV rendering: live toggle, thirteen patterns, range extremes and disabled restoration");I_Quit();}return;
     }
     if(getenv("DOOM_TEST_PATCH_NOTES")){
         static int frames;

@@ -328,6 +328,7 @@ enum
     toorough,
     hurtme,
     violence,
+    violence2,
     nightmare,
     newg_end
 } newgame_e;
@@ -338,6 +339,7 @@ menuitem_t NewGameMenu[]=
     {1,"M_ROUGH",	M_ChooseSkill, 'h'},
     {1,"M_HURT",	M_ChooseSkill, 'h'},
     {1,"M_ULTRA",	M_ChooseSkill, 'u'},
+    {1,"",          M_ChooseSkill, 'v'},
     {1,"M_NMARE",	M_ChooseSkill, 'n'}
 };
 
@@ -963,6 +965,7 @@ void M_DrawNewGame(void)
 {
     V_DrawPatchDirect (96,14,0,M_CacheMenuPatch("M_NEWG",PU_CACHE));
     V_DrawPatchDirect (54,38,0,M_CacheMenuPatch("M_SKILL",PU_CACHE));
+    if(itemOn==violence2)M_WriteText(34,174,"ULTRA-VIOLENCE / FAST MONSTERS");
 }
 
 void M_NewGame(int choice)
@@ -995,7 +998,7 @@ void M_VerifyNightmare(int ch)
     if (ch != 'y')
 	return;
 		
-    G_DeferedInitNew(nightmare,epi+1,1);
+    G_DeferedInitNew(sk_nightmare,epi+1,1);
     M_ClearMenus ();
 }
 
@@ -1007,8 +1010,14 @@ void M_ChooseSkill(int choice)
 	return;
     }
 	
-    G_DeferedInitNew(choice,epi+1,1);
+    G_DeferedInitNew(choice==violence2?sk_ultraviolence2:(skill_t)choice,epi+1,1);
     M_ClearMenus ();
+}
+
+int M_TestUVFastMenu(int select){
+    if(newg_end!=6||violence2!=4||nightmare!=5||NewGameMenu[violence2].routine!=M_ChooseSkill)return 0;
+    if(select){M_ChooseSkill(violence2);return 1;}
+    M_StartControlPanel();M_SetupNextMenu(&NewDef);itemOn=violence2;return 1;
 }
 
 void M_Episode(int choice)
@@ -2070,6 +2079,29 @@ void M_Drawer (void)
 
     for (i=0;i<max;i++)
     {
+        if(currentMenu==&NewDef&&i==violence2){
+            const byte *ultra=M_CacheMenuPatch("M_ULTRA",PU_CACHE);
+            int width=SHORT(((patch_t*)ultra)->width),height=SHORT(((patch_t*)ultra)->height),end=width,ink=0;
+            // Remove the stock trailing full stop before appending the numeral.
+            for(int col=width-1;col>=0&&col>=width-8;--col){
+                const byte *o=ultra+8+col*4;unsigned off=(unsigned)o[0]|(unsigned)o[1]<<8|(unsigned)o[2]<<16|(unsigned)o[3]<<24;
+                const byte *post=ultra+off;if(post[0]!=255&&post[0]<height-5)break;
+                if(post[0]!=255)ink=1;end=col;
+            }
+            if(!ink)end=width;
+            for(int col=0;col<end;++col){
+                const byte *o=ultra+8+col*4;unsigned off=(unsigned)o[0]|(unsigned)o[1]<<8|(unsigned)o[2]<<16|(unsigned)o[3]<<24;
+                for(const byte *post=ultra+off;post[0]!=255;post+=post[1]+4)for(int row=0;row<post[1];++row)
+                    arcade_box(x+col,y+post[0]+row,1,1,post[3+row]);
+            }
+            const byte *p=M_CacheMenuPatch("M_RDTHIS",PU_CACHE);
+            int right=x+end+5;
+            for(int letter=0;letter<2;++letter)for(int col=94;col<99&&col<SHORT(((patch_t*)p)->width);++col){
+                const byte *o=p+8+col*4;unsigned off=(unsigned)o[0]|(unsigned)o[1]<<8|(unsigned)o[2]<<16|(unsigned)o[3]<<24;
+                for(const byte *post=p+off;post[0]!=255;post+=post[1]+4)for(int row=0;row<post[1];++row)
+                    arcade_box(right+letter*6+col-94,y+post[0]+row,1,1,post[3+row]);
+            }
+        }
         if(currentMenu==&MainDef&&i==readthis)arcade_main_label(x,y);
         if(currentMenu==&MainDef&&i==controls)controls_main_label(x,y);
 	if (currentMenu->menuitems[i].name[0])

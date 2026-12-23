@@ -52,6 +52,7 @@ void G_DeferedPlayDemo (char* demo);
 void G_LoadGame (char* name);
 
 void G_DoLoadGame (void);
+boolean G_FastMonsters(void);
 
 // Called by M_Responder.
 void G_SaveGame (int slot, char* description);

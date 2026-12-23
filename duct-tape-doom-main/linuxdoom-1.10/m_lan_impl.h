@@ -12,7 +12,7 @@ static void M_Multiplayer(int choice){
 void M_OpenLanMenu(void){M_StartControlPanel();M_Multiplayer(0);}
 void M_LanRow(int row,char *text,int size){
     const char *mode[]={"COOPERATIVE","DEATHMATCH","ALT DEATHMATCH"};
-    const char *skill[]={"VERY EASY","EASY","NORMAL","ULTRA-VIOLENCE","NIGHTMARE"};
+    const char *skill[]={"VERY EASY","EASY","NORMAL","ULTRA-VIOLENCE","NIGHTMARE","ULTRA-VIOLENCE II"};
     text[0]=0;
     if(lan_character){const char *colors[]={"Green","Gray","Brown","Red"};if(row==0)snprintf(text,size,"Suit colour: %s",colors[lan_color&3]);if(row==1)snprintf(text,size,"Back to multiplayer");return;}
     if(lan_browse){
@@ -81,7 +81,7 @@ static int lan_input(event_t *ev){
     if((key==KEY_LEFTARROW||key==KEY_RIGHTARROW)&&!lan_lobby&&!lan_session){
         int step=key==KEY_RIGHTARROW?1:-1;
         if(lan_choice==3)G_StepMap(step,&lan_episode,&lan_map);
-        if(lan_choice==4)lan_skill=(lan_skill+step+5)%5;
+        if(lan_choice==4){const int order[6]={0,1,2,3,5,4};int index=0;while(index<6&&order[index]!=lan_skill)++index;lan_skill=order[(index+step+6)%6];}
         if(lan_choice==5)lan_mode=(lan_mode+step+3)%3;
     }
     if(lan_choice==7&&!lan_session&&(!lan_lobby||lan_host)&&(key==KEY_LEFTARROW||key==KEY_RIGHTARROW||key==KEY_ENTER))lan_friendlyfire=!lan_friendlyfire;

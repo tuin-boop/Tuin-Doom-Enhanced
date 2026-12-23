@@ -1,3 +1,4 @@
+#include "p_deathpack.h"
 #include "p_bosshealth.h"
 #include "i_lan.h"
 #include "m_arcade.h"
@@ -461,6 +462,8 @@ P_TouchSpecialThing
     if (toucher->health <= 0)
 	return;
 
+    if(P_TouchDeathPack(special,player))return;
+
     // Identify by sprite.
     switch (special->sprite)
     {
@@ -818,6 +821,7 @@ P_KillMobj
 			
 	target->flags &= ~MF_SOLID;
 	target->player->playerstate = PST_DEAD;
+	P_DropDeathPack(target->player);
 	P_DropWeapon (target->player);
 
 	if (target->player == &players[consoleplayer]
@@ -1058,6 +1062,7 @@ P_DamageMobj
 /* Session-local rewind state; existing disk save formats stay unchanged. */
 #include "p_rewind.h"
 void P_InterRewindState(void) {
+ P_DeathPackRewindState();
  REWIND_STATE(toasty_state);REWIND_STATE(p_toasty_serial);REWIND_STATE(p_toasty_tic);
  REWIND_STATE(p_keypickup_serial);REWIND_STATE(p_keypickup_card);REWIND_STATE(p_keypickup_tic);
 }

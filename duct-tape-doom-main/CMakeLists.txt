@@ -72,6 +72,7 @@ set(DOOM_SOURCES
     linuxdoom-1.10/p_floor.c
     linuxdoom-1.10/p_fluid.c
     linuxdoom-1.10/p_notices.c
+    linuxdoom-1.10/p_deathpack.c
     linuxdoom-1.10/p_inter.c
     linuxdoom-1.10/p_bosshealth.c
     linuxdoom-1.10/p_lights.c
@@ -315,6 +316,7 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/embers.cpp
         platform/scene3d/config.cpp
         platform/scene3d/exposure.cpp
+        platform/scene3d/deathpack.cpp
         platform/scene3d/geometry.cpp
         platform/scene3d/voxels.cpp
         platform/scene3d/rubble_material.cpp
@@ -487,6 +489,12 @@ if(DOOM_BUILD_SDL)
             doom_add_smoke(doom-gpu-smoke doom_game ON tests/native_smoke.c)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/netmode-data")
             file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/netmode-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\nbreakable_walls 0\nimpact_dents 0\n")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/uv-fast-data")
+            file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/uv-fast-data/test.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nsecret_dissolve 0\nbreakable_walls 0\nimpact_dents 0\n")
+            add_test(NAME gpu-ultra-violence-ii COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+            set_tests_properties(gpu-ultra-violence-ii PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/uv-fast-data"
+                ENVIRONMENT "DOOM_TEST_UV_FAST=1" TIMEOUT 90 PASS_REGULAR_EXPRESSION "PASS Ultra-Violence II:")
             add_test(NAME gpu-netmode-respawn COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-netmode-respawn PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/netmode-data"
@@ -519,6 +527,11 @@ if(DOOM_BUILD_SDL)
                 -nosound -window)
             set_tests_properties(gpu-patch-notes PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_PATCH_NOTES=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS F6 patch notes:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hsv-dither-data")
+            add_test(NAME gpu-hsv-dither COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -nosound -window)
+            set_tests_properties(gpu-hsv-dither PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hsv-dither-data"
+                ENVIRONMENT "DOOM_TEST_HSV_DITHER=1" TIMEOUT 90 PASS_REGULAR_EXPRESSION "PASS HSV rendering:")
             add_test(NAME gpu-stock-sky-artwork COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -nosound -window)
             set_tests_properties(gpu-stock-sky-artwork PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

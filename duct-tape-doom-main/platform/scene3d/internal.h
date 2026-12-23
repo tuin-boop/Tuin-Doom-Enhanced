@@ -146,6 +146,7 @@ void rememberFlashlightHint();
 void imagesShutdown();
 void prepareVoxelModels();
 bool drawVoxel(std::map<int,std::vector<Vertex>> &,const mobj_t &,int,int,angle_t,float,float,float,float,const std::array<float,3>&,unsigned,unsigned,const Uniforms&);
+bool drawDeathPack(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,float x,float y,float z,float light,const std::array<float,3> &pulse,unsigned tint);
 Image upload(int w,int h,const byte *pixels,int left=0,int top=0,const byte *mask=nullptr,const byte *normals=nullptr,const byte *glass=nullptr,bool mipmaps=false);
 const std::array<float,3> &averageColor(Image &image);
 std::array<float,3> paletteColor(const std::array<float,3> &color);

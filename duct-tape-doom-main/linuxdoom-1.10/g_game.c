@@ -1,3 +1,4 @@
+#include "p_deathpack.h"
 #include "p_bosshealth.h"
 #include "p_arena.h"
 #include "m_arcade.h"
@@ -1441,7 +1442,7 @@ void G_DoLoadGame (void)
     // done
     {int offset=(int)(save_p+1-savebuffer)+NOTICE_SAVE_BYTES+8+numsectors;
      if(length>=offset)P_GlobalDigLoad(savebuffer+offset,length-offset);}
-    {int arenaBytes=P_ArenaLoad(savebuffer,length-retiredPortalBytes);int bossBytes=P_BossHealthLoad(savebuffer,length-arenaBytes-retiredPortalBytes);SV_Load(savebuffer,length-arenaBytes-bossBytes-retiredPortalBytes);}
+    {int arenaBytes=P_ArenaLoad(savebuffer,length-retiredPortalBytes);int bossBytes=P_BossHealthLoad(savebuffer,length-arenaBytes-retiredPortalBytes);int packBytes=P_DeathPackLoad(savebuffer,length-arenaBytes-bossBytes-retiredPortalBytes);SV_Load(savebuffer,length-arenaBytes-bossBytes-packBytes-retiredPortalBytes);}
     if(exitSpecials){
         for(int n=0;n<numlines;n++)if(exitSpecials[n])lines[n].special=exitSpecials[n];
         free(exitSpecials);
@@ -1476,7 +1477,7 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
 {
     char name2[VERSIONSIZE];
     int i;
-    size_t capacity = P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize()+P_BossHealthSave(NULL);
+    size_t capacity = P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize()+P_BossHealthSave(NULL)+P_DeathPackSave(NULL);
     save_p = savebuffer = calloc(1, capacity);
     if (!savebuffer) I_Error("Could not allocate savegame buffer");
 
@@ -1507,6 +1508,7 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
     save_p += P_SaveDoorDamage(save_p);
     save_p += P_GlobalDigSave(save_p);
     save_p += SV_Save(save_p);
+    save_p += P_DeathPackSave(save_p);
     save_p += P_BossHealthSave(save_p);
     save_p += P_ArenaSave(save_p);
     int length = (int)(save_p - savebuffer);
@@ -1626,6 +1628,25 @@ void G_DoNewGame (void)
 extern  int	skytexture;
 
 
+/* Keep fast-state changes idempotent across new games, level changes and
+   save loads. Original skill values, including Nightmare == 4, stay intact. */
+boolean G_FastMonsters(void){return fastparm||gameskill==sk_nightmare||gameskill==sk_ultraviolence2;}
+static void G_ApplyFastMonsters(skill_t skill){
+    static int captured,applied,normalTics[S_SARG_PAIN2-S_SARG_RUN1+1];
+    static fixed_t normalShots[3];
+    const int shots[3]={MT_BRUISERSHOT,MT_HEADSHOT,MT_TROOPSHOT};
+    int fast=fastparm||skill==sk_nightmare||skill==sk_ultraviolence2;
+    if(!captured){
+        for(int i=S_SARG_RUN1;i<=S_SARG_PAIN2;++i)normalTics[i-S_SARG_RUN1]=states[i].tics;
+        for(int i=0;i<3;++i)normalShots[i]=mobjinfo[shots[i]].speed;
+        captured=1;
+    }
+    if(fast==applied)return;
+    for(int i=S_SARG_RUN1;i<=S_SARG_PAIN2;++i){int t=normalTics[i-S_SARG_RUN1];states[i].tics=fast?(t>>1):t;}
+    for(int i=0;i<3;++i)mobjinfo[shots[i]].speed=fast?20*FRACUNIT:normalShots[i];
+    applied=fast;
+}
+
 void
 G_InitNew
 ( skill_t	skill,
@@ -1643,8 +1664,8 @@ G_InitNew
     }
 
 
-    if (skill > sk_nightmare)
-	skill = sk_nightmare;
+    if (skill > sk_ultraviolence2)
+	skill = sk_ultraviolence2;
 
 
     // This was quite messy with SPECIAL and commented parts.
@@ -1685,23 +1706,7 @@ G_InitNew
     else
 	respawnmonsters = false;
 
-    if (fastparm || (skill == sk_nightmare && gameskill != sk_nightmare) )
-    {
-	for (i=S_SARG_RUN1 ; i<=S_SARG_PAIN2 ; i++)
-	    states[i].tics >>= 1;
-	mobjinfo[MT_BRUISERSHOT].speed = 20*FRACUNIT;
-	mobjinfo[MT_HEADSHOT].speed = 20*FRACUNIT;
-	mobjinfo[MT_TROOPSHOT].speed = 20*FRACUNIT;
-    }
-    else if (skill != sk_nightmare && gameskill == sk_nightmare)
-    {
-	for (i=S_SARG_RUN1 ; i<=S_SARG_PAIN2 ; i++)
-	    states[i].tics <<= 1;
-	mobjinfo[MT_BRUISERSHOT].speed = 15*FRACUNIT;
-	mobjinfo[MT_HEADSHOT].speed = 10*FRACUNIT;
-	mobjinfo[MT_TROOPSHOT].speed = 10*FRACUNIT;
-    }
-
+    G_ApplyFastMonsters(skill);
 
     // force players to be initialized upon first level load
     for (i=0 ; i<MAXPLAYERS ; i++)

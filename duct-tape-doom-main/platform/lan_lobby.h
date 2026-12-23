@@ -122,7 +122,7 @@ static void processPacket(lan_peer_t *p,int slot,int kind,const unsigned char *b
     }else{
         if(kind=='E'&&n<sizeof(lan_status)){memcpy(lan_status,b,n);lan_status[n]=0;peerClose(p);lan_lobby=0;return;}
         if(kind=='W'&&n==1&&b[0]>0&&b[0]<4){lan_slot=b[0];p->hello=1;strcpy(lan_status,"CONNECTED - WAITING FOR HOST");return;}
-        if(kind=='S'&&n==9&&!p->init&&p->hello==1&&b[0]==lan_slot&&b[3]<=4&&b[4]<=2&&b[7]==3&&b[8]<=1&&G_MapExists(b[1],b[2])){
+        if(kind=='S'&&n==9&&!p->init&&p->hello==1&&b[0]==lan_slot&&b[3]<=5&&b[4]<=2&&b[7]==3&&b[8]<=1&&G_MapExists(b[1],b[2])){
             lan_episode=b[1];lan_map=b[2];lan_skill=b[3];lan_mode=b[4];lan_friendlyfire=b[8];p_netfluidweapons=b[5]!=0;p_netfluidfastpistol=b[6]!=0;
             p->init=1;lan_pending=1;lan_catchingup=1;lan_count=1;strcpy(lan_status,"CATCHING UP WITH THE RUNNING MATCH...");return;
         }

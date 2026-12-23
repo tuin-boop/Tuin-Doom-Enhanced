@@ -85,6 +85,9 @@ void fitGame(Settings &s) {
 }
 
 std::vector<OptionTab> optionTabs(Settings &s) {
+    const std::vector<const char*> hsvPatterns={"Bayer 2x2","Bayer 8x8","Static noise","Motion noise","Scanline","Checker","Magic square","Grid","ILG noise","Tate","Zigzag","Diagonal","None"};
+    const std::vector<int> hsvModes={0,1,2,3,4,5,6,7,8,9,10,11,12};
+    auto hsvOn=[](const Settings &d){return d.accelerated&&d.hsvDither;};
     std::vector<OptionTab> tabs={
         {"Display",{
             {"Renderer",{
@@ -124,7 +127,17 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 choice("retro_pixels","Retro rendering",&s.retroPixels,{"Off","Classic pixels","Fine pixels"},{0,200,400},"Chunky Doom-sized pixels and palette colours for the scene; HUD and menus stay sharp. Off restores normal presentation.",[](const Settings &d){return d.accelerated!=0;}),
                 check("ps2_style","PS2-style filter",&s.ps2Style,"Chunkier surface textures, stepped shading and a subtle warm color finish. Keeps geometry, collision, HUD and menus unchanged. Off restores your normal rendering settings.",[](const Settings &d){return d.accelerated!=0;}),
                 check("retro","Retro scanlines",&s.retro,"Dark lines between the rows of the picture, like an old CRT monitor."),
-                check("palette","Doom palette colors",&s.palette,"Quantize the final lighting and fog to the current WAD palette.")}}}},
+                check("palette","Doom palette colors",&s.palette,"Quantize the final lighting and fog to the current WAD palette.")}},
+            {"HSV Dither",{
+                check("hsv_dither","HSV Dither",&s.hsvDither,"Immorpher's HSV Dither 1.3: separate colour and brightness banding with 13 dither patterns. Off by default. Applies to the scene and weapon; HUD and menus stay sharp.",[](const Settings &d){return d.accelerated!=0;}),
+                slider("hsv_brightness","Brightness",&s.hsvBrightness,0,5,.1,"HSV brightness boost. 1 leaves brightness unchanged; the supplied effect defaults to 2.",hsvOn),
+                slider("hsv_saturation","Saturation",&s.hsvSaturation,0,5,.1,"HSV saturation boost. 1 leaves saturation unchanged; the supplied effect defaults to 2.",hsvOn),
+                slider("hsv_curve","Banding curve",&s.hsvCurve,.1,20,.1,"Non-linear brightness banding. Larger values preserve more dark detail. Default 2.",hsvOn),
+                slider("hsv_brightness_levels","Brightness levels",&s.hsvBrightnessLevels,2,64,1,"Number of brightness bands, including black. Default 24.",hsvOn),
+                choice("hsv_brightness_dither","Brightness dither",&s.hsvBrightnessDither,hsvPatterns,hsvModes,"Pattern used for brightness rounding. Default Scanline.",hsvOn),
+                slider("hsv_color_levels","Colour levels",&s.hsvColorLevels,2,64,1,"Hue and saturation band count. Default 24.",hsvOn),
+                choice("hsv_color_dither","Colour dither",&s.hsvColorDither,hsvPatterns,hsvModes,"Pattern used for hue and saturation rounding. Default Motion noise.",hsvOn),
+                slider("hsv_dither_scale","Dither scale",&s.hsvDitherScale,1,32,1,"Size of each dither cell in display pixels. Default 2. Can be combined with Retro rendering.",hsvOn)}}}},
         {"Gameplay",{
             {"Time controls",{
                 check("bullet_time","Bullet time (X)",&s.bulletTime,"Press X to toggle bullet time at your chosen speed. Disabled by default. Press F to toggle the flashlight independently. Local single-player games only."),
