@@ -1,0 +1,7 @@
+# Preserve supplied upstream notice bytes and their original whitespace.
+duct-tape-doom-main/assets/librequake-backpack/COPYING -text -whitespace
+duct-tape-doom-main/assets/librequake-backpack/CREDITS -text -whitespace
+duct-tape-doom-main/assets/credits/external-voxeldoom/LICENSE -text -whitespace
+duct-tape-doom-main/assets/credits/external-voxeldoom/readme.txt -text -whitespace
+licenses/LIBREQUAKE-COPYING.txt -text -whitespace
+licenses/NUKED-OPL3-NOTICE.txt -text -whitespace

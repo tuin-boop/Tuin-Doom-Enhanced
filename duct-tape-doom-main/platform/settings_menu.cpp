@@ -702,11 +702,11 @@ void drawOptionsPrompt(){
     // Original IWAD Doom lettering, with a dark bevel/extrusion and a gentle
     // upward tilt. Cached artwork stays separate from menu selection state.
     static std::vector<unsigned> badge;
-    int artWidth=std::min(width-20,std::max(textWidth("F4 FOR OPTIONS"),textWidth("F5 FOR CHEATS (INGAME)"))*2+20),artHeight=94;
+    int artWidth=std::min(width-20,std::max(textWidth("F4 FOR OPTIONS"),textWidth("F5 FOR CHEATS (INGAME)"))*2+20),artHeight=118;
     if(badge.empty()){
         badge.assign(width*height,0);auto *target=image;image=badge.data();
-        const char *labels[]={"F4 FOR OPTIONS","F5 FOR CHEATS (INGAME)","F6 LATEST CHANGES"};
-        for(int row=0;row<3;++row){const char *text=labels[row];int y=10+row*24;
+        const char *labels[]={"F4 FOR OPTIONS","F5 FOR CHEATS (INGAME)","F6 LATEST CHANGES","F7 CREDITS / LICENCES"};
+        for(int row=0;row<4;++row){const char *text=labels[row];int y=10+row*24;
             for(int d=3;d>=1;--d)doomHomeText(text,8+d,y+d,2,0xff380707);
             for(auto offset:std::array<std::array<int,2>,4>{{{{-1,0}},{{1,0}},{{0,-1}},{{0,1}}}})
                 doomHomeText(text,8+offset[0],y+offset[1],2,0xff100303);
@@ -715,7 +715,7 @@ void drawOptionsPrompt(){
     }
     constexpr float angle=-.15f;float c=std::cos(angle),s=std::sin(angle);
     float centerX=40+artWidth*.5f,centerY=28+artHeight*.5f;
-    for(int y=0;y<154;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
+    for(int y=0;y<178;++y)for(int x=0;x<std::min(width,artWidth+80);++x){
         float dx=x-centerX,dy=y-centerY;
         int sx=int(std::floor(c*dx+s*dy+artWidth*.5f)),sy=int(std::floor(-s*dx+c*dy+artHeight*.5f));
         if(sx<0||sx>=artWidth||sy<0||sy>=artHeight)continue;
@@ -741,6 +741,7 @@ void drawHome(unsigned *pixels){
 }
 
 #include "patch_notes.inc"
+#include "credits.inc"
 int sliderLeft() { return (rightColumn-valueColumns-sliderColumns)*cellWidth; }
 int sliderWidth() { return (sliderColumns-1)*cellWidth; }
 
@@ -774,7 +775,7 @@ void I_Render3DGuideShutdown(void){guideShutdown();}
 extern "C" void I_CaptureMenuHeadTime(double seconds){headTestTime=seconds;}
 #endif
 int I_Render3DGuidePortrait(const unsigned **pixels,int *artWidth,int *artHeight,int rect[4]){
-    if(patchNotesOpen)return 0;
+    if(patchNotesOpen||creditsOpen)return 0;
     if(!guide.open){
         bool home=panel.open&&panel.home,main=!panel.open&&!lan_menu&&menuactive;
         if(!home&&!main)return 0;
@@ -834,7 +835,8 @@ void I_Render3DSettingsMenu(void) {
     S_StartSound(NULL,Game_MenuSound(GAME_MENU_OPEN));
 }
 
-int I_Render3DSettingsOpen(void) { return patchNotesOpen||console.open||guide.open||panel.open||lan_menu; }
+int I_Render3DSettingsOpen(void) { return creditsOpen||patchNotesOpen||console.open||guide.open||panel.open||lan_menu; }
+int I_Render3DCreditsOpen(void){return creditsOpen;}
 void I_Render3DConsoleToggle(void){consoleToggle();}
 void I_Render3DSettingsText(const char *text){
     if(console.open){consoleText(text);return;}
@@ -845,6 +847,10 @@ void I_Render3DSettingsText(const char *text){
 }
 
 void I_Render3DSettingsKey(int scancode,int shift) {
+    if(creditsOpen){creditsKey(scancode);return;}
+    if(scancode==SDL_SCANCODE_F7&&!patchNotesOpen&&!console.open&&!guide.open&&!panel.open&&!lan_menu&&(menuactive||gamestate==GS_DEMOSCREEN)){
+        creditsWasPaused=paused;creditsDocument=creditsScroll=0;creditsRows.clear();creditsOpen=true;if(gamestate==GS_LEVEL&&!netgame)paused=true;return;
+    }
     if(patchNotesOpen){patchNotesKey(scancode);return;}
     if(scancode==SDL_SCANCODE_F6&&!console.open&&!guide.open&&!panel.open&&!lan_menu&&(menuactive||gamestate==GS_DEMOSCREEN)){
         patchNotesWasPaused=paused;patchNotesScroll=0;patchNotesOpen=true;if(gamestate==GS_LEVEL&&!netgame)paused=true;return;
@@ -936,6 +942,7 @@ void I_Render3DSettingsKey(int scancode,int shift) {
 }
 
 void I_Render3DSettingsClick(int x,int y,int button) {
+    if(creditsOpen){creditsClick(x,y,button);return;}
     if(patchNotesOpen){if(button==4)for(int i=0;i<3;++i)patchNotesKey(SDL_SCANCODE_UP);else if(button==5)for(int i=0;i<3;++i)patchNotesKey(SDL_SCANCODE_DOWN);else if(button==3||(button==1&&y>=370))closePatchNotes();return;}
     if(console.open){if(button==4)consoleKey(SDL_SCANCODE_PAGEUP);else if(button==5)consoleKey(SDL_SCANCODE_PAGEDOWN);return;}
     if(guide.open){guideMouse(x,y,button);return;}
@@ -1016,6 +1023,7 @@ void I_Render3DSettingsClick(int x,int y,int button) {
 }
 
 void I_Render3DSettingsDraw(unsigned *pixels) {
+    if(creditsOpen){drawCredits(pixels);return;}
     if(patchNotesOpen){drawPatchNotes(pixels);return;}
     if(console.open){consoleDraw(pixels);return;}
     if(guide.open){guideDraw(pixels);return;}
@@ -1390,6 +1398,34 @@ extern "C" void I_TestHSVDither(int mode){
     if(mode==14){settings.hsvCurve=20;settings.hsvBrightnessLevels=settings.hsvColorLevels=2;settings.hsvDitherScale=32;}
     if(mode==15){settings.hsvBrightness=settings.hsvSaturation=5;settings.hsvCurve=.1f;settings.hsvBrightnessLevels=settings.hsvColorLevels=64;settings.hsvDitherScale=1;}
 }
+extern "C" void I_TestCredits(void){
+    bool wasPaused=paused,wasMenu=menuactive;int hud=settings.hudStyle;float fov=settings.fov;
+    if(creditsCount()<40)I_Error("Credits inventory incomplete");
+    if(std::string(creditsDocuments[0].text).find("Destruction 2.0")==std::string::npos||std::string(creditsDocuments[0].text).find("tuin-boop")==std::string::npos||std::string(creditsDocuments[0].text).find("OpenAI Codex")==std::string::npos)I_Error("Own development credits missing");
+    I_Render3DSettingsKey(SDL_SCANCODE_F7,0);
+    if(!creditsOpen||!I_Render3DSettingsOpen()||!I_Render3DCreditsOpen())I_Error("F7 did not open credits");
+    bool gpl=false,notice=false,libre=false,fluid=false,hsv=false,sdl=false;
+    for(int doc=0;doc<creditsCount();++doc){creditsDocument=doc;creditsRows.clear();prepareCredits();
+        std::string source=creditsDocuments[doc].text,joined;
+        source.erase(std::remove(source.begin(),source.end(),'\n'),source.end());source.erase(std::remove(source.begin(),source.end(),'\r'),source.end());
+        for(const auto &row:creditsRows){if(textWidth(row)>552)I_Error("Credits row overflow");joined+=row;}
+        if(joined!=source)I_Error("Credits wrapping lost source characters");
+        std::string title=creditsDocuments[doc].title;gpl|=title=="ENGINE GPL-3.0 LICENCE";notice|=title=="licenses/NOTICE.txt";
+        libre|=title.find("librequake-backpack/CREDITS")!=std::string::npos;fluid|=title.find("FluidWeapons.pk3 / Credits.txt")!=std::string::npos;
+        hsv|=title.find("hsv-dither/README-original.txt")!=std::string::npos;sdl|=title=="licenses/SDL3-NOTICES.txt";
+    }
+    if(!gpl||!notice||!libre||!fluid||!hsv||!sdl)I_Error("Required licence/credit document missing");
+    creditsDocument=0;creditsRows.clear();I_Render3DSettingsKey(SDL_SCANCODE_END,0);if(!creditsScroll)I_Error("Credits cannot scroll");
+    I_Render3DSettingsKey(SDL_SCANCODE_HOME,0);if(creditsScroll)I_Error("Credits Home failed");
+    I_Render3DSettingsClick(100,120,5);if(!creditsScroll)I_Error("Credits wheel failed");
+    I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);if(creditsDocument!=1||creditsScroll)I_Error("Credits document switch failed");
+    I_Render3DSettingsKey(SDL_SCANCODE_LEFT,0);if(creditsDocument)I_Error("Credits previous document failed");
+    I_Render3DSettingsKey(SDL_SCANCODE_F7,0);if(creditsOpen||paused!=wasPaused)I_Error("Credits close changed pause");
+    menuactive=false;I_Render3DSettingsKey(SDL_SCANCODE_F7,0);if(creditsOpen)I_Error("Credits stole gameplay screenshot key");menuactive=wasMenu;
+    I_Render3DSettingsKey(SDL_SCANCODE_F7,0);I_Render3DSettingsClick(100,380,1);
+    if(creditsOpen||paused!=wasPaused||settings.hudStyle!=hud||settings.fov!=fov)I_Error("Credits changed settings");
+    printf("PASS F7 credits: %d documents, own destruction credit, full notices, lossless wrapping, navigation, wheel, close, gameplay-key scope and unchanged settings/pause\n",creditsCount());
+}
 extern "C" void I_TestPatchNotes(void){
     bool wasPaused=paused;int hud=settings.hudStyle;float fov=settings.fov;
     I_Render3DSettingsKey(SDL_SCANCODE_F6,0);
@@ -1410,15 +1446,15 @@ extern "C" int I_TestSettingsControls(void) {
     Settings saved=panel.draft;
     if(!panel.home||panel.draft.retroPixels!=settings.retroPixels||Settings{}.retroPixels)return 0;
     panel.draft.boostChaingun=1;panel.draft.windowGlass=1;
-    choosePreset(1);if(panel.draft.windowGlass||panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
+    choosePreset(1);if(panel.draft.emissive||panel.draft.bounce||panel.draft.windowGlass||panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
     panel.draft.boostChaingun=1;if(matchesPreset(panel.draft,1))return 0;
     panel.draft.boostChaingun=0;
     panel.draft.switchDoorShield=0;panel.draft.windowGlass=1;
-    choosePreset(2);if(panel.draft.windowGlass||!panel.draft.voxelModels||!panel.draft.destruction2||!panel.draft.breakableWalls||panel.draft.impactDents||!panel.draft.quakeRocketImpact||!panel.draft.switchDoorShield)return 0;
+    choosePreset(2);if(!panel.draft.emissive||!panel.draft.bounce||panel.draft.windowGlass||!panel.draft.voxelModels||!panel.draft.destruction2||!panel.draft.breakableWalls||panel.draft.impactDents||!panel.draft.quakeRocketImpact||!panel.draft.switchDoorShield)return 0;
     panel.draft.switchDoorShield=0;if(matchesPreset(panel.draft,2))return 0;
     panel.draft.switchDoorShield=1;
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
-    panel.draft.windowGlass=1;auto standard=standardAppearance();choosePreset(0);if(panel.draft.windowGlass||!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
+    panel.draft.emissive=panel.draft.bounce=0;panel.draft.windowGlass=1;auto standard=standardAppearance();choosePreset(0);if(!panel.draft.emissive||!panel.draft.bounce||panel.draft.windowGlass||!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
     if(panel.preset!=0||panel.draft.appearancePreset!=0)return 0;
     Settings custom;readOption(custom,"appearance_preset",-1);if(custom.appearancePreset!=-1)return 0;
     readOption(custom,"appearance_preset",3);if(custom.appearancePreset!=-1)return 0;

@@ -6,7 +6,9 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
-The [December 23 update](docs/changes/RELEASE-2026-12-23-UVII-BACKPACK-DITHER.md) adds **Ultra-Violence II** (Ultra-Violence with fast monsters), recoverable **netmode backpacks** using an embedded Quake model, and optional **HSV Dither** with 13 patterns. Dithering defaults off; find it in **F4 > Advanced options > Display**.
+The [latest December 23 update](docs/changes/RELEASE-2026-12-23-LIGHTS-CREDITS-LIBREQUAKE.md) restores **Standard/Explosive 2.0 light bleed**, adds **F7 credits and licences**, replaces the backpack with **LibreQuake artwork**, and adds the supplied **TE application icon**. Restart, reselect your preset in F4 and apply it to restore lighting in an existing profile.
+
+The [December 23 update](docs/changes/RELEASE-2026-12-23-UVII-BACKPACK-DITHER.md) adds **Ultra-Violence II** (Ultra-Violence with fast monsters), recoverable **netmode backpacks** (now using an embedded LibreQuake model), and optional **HSV Dither** with 13 patterns. Dithering defaults off; find it in **F4 > Advanced options > Display**.
 
 The [preset glass update](docs/changes/RELEASE-2026-12-22-PRESET-GLASS.md) turns window glass off in Standard, Classic and Explosive 2.0. Reselect your preset to apply the new default; glass remains available in Advanced options.
 
@@ -257,6 +259,8 @@ Performance depends on the map, hardware, settings and active effects. This is *
 This is targeted native support for the supplied mod versions, **not a general ZScript/DECORATE runtime**. Full Fluid Weapons option/animation parity is still incomplete, including special mid-fire switch/reload branches, optional draw starter-cord mode, dual wield and ID24 weapon variants. General world casing physics, arbitrary custom shaders and voxel mods are not implemented. Some reported visual situations were not reproduced exactly; historical notes identify those limits. A shutdown crash reported against an older build was not reproduced or diagnosed.
 
 ## Source and credits
+
+**F7 on the title/menu screen** opens the offline [credits and licences](CREDITS.md), including Tuin feature development, original engine/mod/library authors and full supplied notices. Gameplay F7 remains Screenshot.
 
 - **Duct-Tape DOOM — https://github.com/robongrui/duct-tape-doom** — original engine and renderer by Robert Heidenreich. Its lighting, reflections and environmental systems are the foundation of this build, not newly invented features of this fork.
 - DOOM source by **id Software**; original notices are retained.

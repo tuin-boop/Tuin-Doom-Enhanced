@@ -18,6 +18,7 @@ extern int r_photoactive;
 #include "v_video.h"
 #include "game_profile.h"
 #include <SDL3/SDL.h>
+#include "../assets/branding/app_icon.h"
 #if defined(_WIN32) && !defined(DOOM_TEST_DRIVER)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -463,6 +464,8 @@ void I_InitGraphics(void)
     window = SDL_CreateWindow(title, width, height, flags);
     if (!window)
         I_Error("Could not open the game window: %s", SDL_GetError());
+    SDL_Surface *appIcon=SDL_LoadPNG_IO(SDL_IOFromConstMem(tuin_app_icon_png,sizeof(tuin_app_icon_png)),true);
+    if(appIcon){SDL_SetWindowIcon(window,appIcon);SDL_DestroySurface(appIcon);}
     if(!startFullscreen)SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     uint64_t controllerInitStart=SDL_GetTicksNS();
     fprintf(stderr,"Startup: initializing controllers.\n");fflush(stderr);
@@ -641,10 +644,10 @@ void I_StartTic(void)
             if(event.type==SDL_EVENT_KEY_DOWN&&scan==SDL_SCANCODE_F4){f4Pressed=true;lastF4Input=SDL_GetTicksNS();}
 #ifdef DOOM_RENDER3D
             /* The in-game F4 panel takes the keyboard, key repeat included. */
-            if (accel && I_Render3DSettingsOpen() && scan != SDL_SCANCODE_F7)
+            if (accel && I_Render3DSettingsOpen() && (scan != SDL_SCANCODE_F7 || I_Render3DCreditsOpen()))
             {
                 if (event.type == SDL_EVENT_KEY_DOWN)
-                    if((scan!=SDL_SCANCODE_F1&&scan!=SDL_SCANCODE_F6)||!event.key.repeat)I_Render3DSettingsKey(scan, (event.key.mod & SDL_KMOD_SHIFT) != 0);
+                    if((scan!=SDL_SCANCODE_F1&&scan!=SDL_SCANCODE_F6&&scan!=SDL_SCANCODE_F7)||!event.key.repeat)I_Render3DSettingsKey(scan, (event.key.mod & SDL_KMOD_SHIFT) != 0);
                 continue;
             }
 #endif
@@ -720,6 +723,10 @@ void I_StartTic(void)
                 }
             }
             else if(accel&&scan==SDL_SCANCODE_F6&&(menuactive||gamestate==GS_DEMOSCREEN)){
+                if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){capture_mouse(false);I_Render3DSettingsKey(scan,0);}
+                continue;
+            }
+            else if(accel&&scan==SDL_SCANCODE_F7&&(menuactive||gamestate==GS_DEMOSCREEN)&&!I_Render3DSettingsOpen()){
                 if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){capture_mouse(false);I_Render3DSettingsKey(scan,0);}
                 continue;
             }

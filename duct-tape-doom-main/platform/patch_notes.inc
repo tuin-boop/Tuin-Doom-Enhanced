@@ -6,9 +6,13 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "LATEST: ULTRA-VIOLENCE II",
+        "LATEST: STANDARD LIGHT BLEED RESTORED",
+        "Standard and Explosive 2.0 enable emissive texture glow and bounced light again. Reselect the preset and apply it to restore coloured light bleed in an existing profile. Classic keeps its original lighting style.",
+        "CREDITS AND LICENCES",
+        "F7 on the title/menu opens the offline credits and full licence viewer. Tuin feature development, original engine authors, native adaptations, art, libraries and original archive notices are included. Gameplay F7 remains Screenshot.",
+        "ULTRA-VIOLENCE II",
         "New difficulty: Ultra-Violence II. Ultra-Violence monster placement, damage and ammunition with fast monsters enabled. No Nightmare respawns or doubled ammo. Choose it before Nightmare in the New Game menu.",
-        "Netmode deaths now leave a recoverable backpack with your weapons, ammo and backpack capacity. The original Quake backpack mesh and skin are embedded in the EXE. Keys stay with you; leftover ammo remains when you are full.",
+        "Netmode deaths now leave a recoverable backpack with your weapons, ammo and backpack capacity. The LibreQuake backpack mesh and skin are embedded in the EXE. Keys stay with you; leftover ammo remains when you are full.",
         "Optional HSV Dither, adapted from the supplied Immorpher effect, is in Advanced options > Display. It starts off. Brightness, saturation, banding, thirteen patterns and pixel scale are adjustable; HUD and menus stay sharp.",
         "Tuin keeps its own menu graphics and Doom lettering when playing Back to Saturn X and other add-ons. Maps, world textures, music and in-game HUD resources keep their normal add-on overrides.",
         "Back to Saturn X Episodes 1 and 2 retain their own sky artwork. Their six sky variants are excluded from procedural buildings and cloud layers; other WAD sky enhancements are unchanged.",
@@ -64,7 +68,7 @@ static void patchNotesKey(int key){
 static void drawPatchNotes(unsigned *pixels){
     image=pixels;loadFont();preparePatchNotes();fill(0,0,width,height,0xf008080b);
     doomHomeText("LATEST CHANGES",40,22,3,0xffff5438);
-    doomHomeText("TUIN ENGINE - DECEMBER 22, 2026",40,62,1,0xffd5bd98);
+    doomHomeText("TUIN ENGINE - LATEST BUILD",40,62,1,0xffd5bd98);
     fill(40,84,560,1,0xff6a2424);
     for(int row=0;row<patchNotesVisible;++row){int at=patchNotesScroll+row;if(at>=int(patchNotesRows.size()))break;
         const auto &line=patchNotesRows[at];bool heading=line.rfind("DECEMBER",0)==0||line.rfind("LATEST:",0)==0;

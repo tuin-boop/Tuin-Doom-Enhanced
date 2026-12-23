@@ -8,6 +8,8 @@ From the repository root, run:
 powershell -ExecutionPolicy Bypass -File launcher/build.ps1
 ```
 
+Application icon and credits sources are checked in, so normal builds do not need to regenerate them. After editing the icon source, run `powershell -NoProfile -ExecutionPolicy Bypass -File launcher/make-icon.ps1`. After editing credit/licence materials, run `python duct-tape-doom-main/tools/embed-credits.py` to refresh the native viewer and exact-byte notice archive before rebuilding.
+
 The resulting single executable is `single-exe/Tuin-Engine.exe`. The script embeds the engine, launcher image, Tuin Engine pixel logo, graphics defaults, crater material and the three mod archives. Vendored dependency sources are in `dependencies/`. No commercial IWAD is supplied.
 
 To enable gameplay/GPU checks, configure with your own IWAD:

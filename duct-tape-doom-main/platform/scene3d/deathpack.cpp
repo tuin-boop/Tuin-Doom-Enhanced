@@ -1,8 +1,8 @@
-// Embedded Quake MDL, drawn as a lit world mesh. No Quake runtime.
+// Embedded LibreQuake MDL, drawn as a lit world mesh. No Quake runtime.
 #include "internal.h"
 #include "p_deathpack.h"
-#include "../../assets/quake-backpack/backpack_mdl.h"
-#include "../../assets/quake-backpack/backpack_palette.h"
+#include "../../assets/librequake-backpack/backpack_mdl.h"
+#include "../../assets/librequake-backpack/backpack_palette.h"
 #include <stdexcept>
 namespace doom3d {
 namespace {
@@ -46,6 +46,6 @@ bool drawDeathPack(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,fl
  return true;
 }
 #ifdef DOOM_TEST_DRIVER
-extern "C" int I_TestDeathPackModel(){loadPack();if(packMesh.size()!=110||images.at(packImageKey).width!=152||images.at(packImageKey).height!=108)return 0;printf("PASS embedded Quake backpack: 66 vertices, 110 triangles, 152x108 skin\n");return 1;}
+extern "C" int I_TestDeathPackModel(){loadPack();if(packMesh.size()!=104||images.at(packImageKey).width!=128||images.at(packImageKey).height!=128)return 0;printf("PASS embedded LibreQuake backpack: 132 vertices, 104 triangles, 128x128 skin\n");return 1;}
 #endif
 }

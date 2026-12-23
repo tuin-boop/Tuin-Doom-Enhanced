@@ -45,6 +45,7 @@ internal sealed class LanMenu : Form {
     Label LabelAt(string text,int x,int y,int w){var l=new Label{Text=text,Left=x,Top=y,Width=w,Height=24,ForeColor=ForeColor};Controls.Add(l);return l;}
     Button ButtonAt(string text,int x,int y,int w,Action action){var b=new Button{Text=text,Left=x,Top=y,Width=w,Height=34,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(42,57,44),ForeColor=ForeColor};b.Click+=(s,e)=>action();Controls.Add(b);return b;}
     internal LanMenu(string game,string[] files,string fingerprint){
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         signature=fingerprint;maps=MapNames(game,files);
         Text="Tuin Engine / LAN Multiplayer";ClientSize=new Size(760,590);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;StartPosition=FormStartPosition.CenterParent;
         BackColor=Color.FromArgb(17,24,21);ForeColor=Color.FromArgb(227,235,224);Font=new Font("Segoe UI",10);

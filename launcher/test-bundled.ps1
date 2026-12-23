@@ -32,4 +32,24 @@ foreach ($selection in @(@(), @($main), @($main, $sounds, $monsters))) {
     Assert (([regex]::Matches($arguments, '-fluidweapons ')).Count -eq 1) 'saved selections do not duplicate bundled weapons'
     Assert (!$arguments.Contains(' -file ')) 'bundled packs excluded from generic PK3 loader'
 }
+$notices=$assembly.GetManifestResourceStream('TUIN-NOTICES.zip')
+Assert ($null -ne $notices) 'full original licences and credits embedded'
+Add-Type -AssemblyName System.IO.Compression
+$zip=[IO.Compression.ZipArchive]::new($notices,[IO.Compression.ZipArchiveMode]::Read,$false)
+$reader=[IO.StreamReader]::new($zip.GetEntry('MANIFEST.json').Open())
+$manifest=$reader.ReadToEnd() | ConvertFrom-Json
+$reader.Dispose()
+$sha=[Security.Cryptography.SHA256]::Create()
+$count=0
+foreach($property in $manifest.PSObject.Properties){
+    $entry=$zip.GetEntry($property.Name)
+    if(!$entry){throw "Missing original notice: $($property.Name)"}
+    $stream=$entry.Open()
+    $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()
+    $stream.Dispose()
+    if($hash -ne $property.Value.sha256 -or $entry.Length -ne $property.Value.bytes){throw "Original notice differs: $($property.Name)"}
+    $count++
+}
+$sha.Dispose();$zip.Dispose()
+Assert ($count -ge 43) 'all original notice bytes match the embedded manifest'
 Write-Output 'Bundled launcher checks passed'

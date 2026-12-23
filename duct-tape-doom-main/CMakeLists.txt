@@ -386,6 +386,9 @@ if(DOOM_BUILD_SDL)
         platform/i_portable_system.c platform/wad_probe.c)
     target_link_libraries(doom PRIVATE doom_game SDL3::SDL3 doom_music doom_mod_archive)
     if(WIN32)
+        enable_language(RC)
+        configure_file(platform/app_icon.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app_icon.rc" @ONLY)
+        target_sources(doom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/app_icon.rc")
         target_link_libraries(doom PRIVATE ws2_32)
     endif()
     target_compile_definitions(doom PRIVATE DOOM_NATIVE)
@@ -523,6 +526,10 @@ if(DOOM_BUILD_SDL)
                 -nosound -window)
             set_tests_properties(gpu-sprite-flinch-grounding PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_SPRITE_FLINCH_GROUNDING=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS sprite flinch grounding:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/credits-data")
+            add_test(NAME gpu-credits COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window)
+            set_tests_properties(gpu-credits PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/credits-data"
+                ENVIRONMENT "DOOM_TEST_CREDITS=1" TIMEOUT 90 PASS_REGULAR_EXPRESSION "PASS F7 credits:")
             add_test(NAME gpu-patch-notes COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -nosound -window)
             set_tests_properties(gpu-patch-notes PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

@@ -1,4 +1,4 @@
-// Original Quake backpack asset, id Software. See SOURCE.md.
+// LibreQuake contributors. See SOURCE.md and COPYING.
 static const unsigned char backpack_palette[]={
 0,0,0,15,15,15,31,31,31,47,47,47,63,63,63,75,75,75,91,91,91,107,107,107,
 123,123,123,139,139,139,155,155,155,171,171,171,187,187,187,203,203,203,219,219,219,235,235,235,

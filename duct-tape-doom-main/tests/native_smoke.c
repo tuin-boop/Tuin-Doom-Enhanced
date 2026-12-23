@@ -2165,6 +2165,18 @@ void I_TestFrame(void)
         if(frames==24)I_Render3DScreenshotTo("hsv-restored.png");
         if(frames>25){puts("PASS HSV rendering: live toggle, thirteen patterns, range extremes and disabled restoration");I_Quit();}return;
     }
+    if(getenv("DOOM_TEST_CREDITS")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void M_StartControlPanel(void),I_TestCredits(void);
+        if(++frames==1){M_StartControlPanel();I_TestCredits();I_Render3DSettingsKey(SDL_SCANCODE_F7,0);return;}
+        if(frames==4)I_Render3DScreenshotTo("f7-credits.png");
+        if(frames==5)I_Render3DSettingsKey(SDL_SCANCODE_PAGEDOWN,0);
+        if(frames==7)I_Render3DScreenshotTo("f7-tuin-development.png");
+        if(frames==8)I_Render3DSettingsKey(SDL_SCANCODE_RIGHT,0);
+        if(frames==10)I_Render3DScreenshotTo("f7-licence.png");
+        if(frames>11)I_Quit();return;
+    }
     if(getenv("DOOM_TEST_PATCH_NOTES")){
         static int frames;
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;

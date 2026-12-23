@@ -32,7 +32,7 @@ int M_ControlKeyAssigned(int key){
 static const struct {char *action,*key;} control_shortcuts[]={
     {"STARTUP GUIDE","F1"},{"SAVE GAME","F2"},{"LOAD GAME","F3"},
     {"SETTINGS / SEARCH","F4"},{"CHEATS / TESTS","F5"},{"QUICKSAVE","F6"},
-    {"SCREENSHOT","F7"},{"PHOTO MODE","F8"},{"QUICKLOAD","F9"},
+    {"CREDITS (MENU) / SCREENSHOT","F7"},{"PHOTO MODE","F8"},{"QUICKLOAD","F9"},
     {"QUIT PROMPT","F10"},{"FULLSCREEN","F11"},{"SPY (MULTIPLAYER)","F12"},
     {"CONSOLE","~"},{"MAIN MENU","ESC"},
     {"FIRE","MOUSE 1"},{"ALT / TRICKS","MOUSE 2"},{"CYCLE WEAPON","WHEEL"},

@@ -33,6 +33,7 @@ int I_Render3DGuidePortrait(const unsigned **pixels, int *width, int *height, in
 float I_Render3DShortcutPromptWidth(void);
 int I_Render3DSettingsOpen(void);
 void I_Render3DSettingsKey(int scancode, int shift);
+int I_Render3DCreditsOpen(void);
 void I_Render3DSettingsText(const char *text);
 void I_Render3DSettingsClick(int x, int y, int button);
 void I_Render3DSettingsDraw(unsigned *pixels);

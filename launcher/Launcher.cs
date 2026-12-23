@@ -245,6 +245,7 @@ internal sealed class Launcher : Form {
     }
     void Label(string text,int x,int y,int width,int height) { Controls.Add(new Label { Text=text,Left=x,Top=y,Width=width,Height=height }); }
     public Launcher() {
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text="Tuin Engine"; ClientSize=new Size(740,610); FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen; Font=new Font("Segoe UI",10); BackColor=Color.FromArgb(19,25,23); ForeColor=Color.FromArgb(219,228,220);
 
