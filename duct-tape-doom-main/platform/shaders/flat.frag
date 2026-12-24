@@ -12,7 +12,12 @@ void main() {
 #elif defined(HEAT)
     outColor=vec4(0,0,0,1.0-saturate(vLight));
 #else
-    if((vMode&8192u)!=0u){
+    if(vMode==32768u){
+        float r=dot(vUV,vUV);
+        vec3 n=vec3(vUV,sqrt(max(0.0,1.0-r)));
+        float glint=pow(max(0.0,dot(n,normalize(vec3(-.4,.5,.75)))),18.0);
+        outColor=vec4(vTint*(.45+.55*n.z)+vec3(.76,1,.54)*glint,vLight*(1.0-smoothstep(.72,1.0,r)));
+    }else if((vMode&8192u)!=0u){
         // Liquid rivulet: moving thickness, soft edges and a small wet highlight.
         // Phase comes from the effect, so no extra textures or render pass.
         float bend=.15*sin(vUV.y*2.7-vSun.x*5.0)+.07*sin(vUV.y*6.1+vSun.x*3.0);

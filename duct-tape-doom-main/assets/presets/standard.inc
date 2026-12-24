@@ -22,3 +22,4 @@ s.playerSurfaceDamage=1;
 s.monsterSurfaceDamage=1;
 s.windowGlass=0;
 s.hsvDither=0;
+s.barrelToxicWaste=1;

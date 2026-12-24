@@ -13,6 +13,50 @@ float heightFogTau(float oz,float pz,float distance,float density,float falloff,
 void main() {
     float d=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
     float sceneZ=c.projection.z*c.projection.w/(c.projection.w-d*(c.projection.w-c.projection.z));
+    if((vMode&MODE_SCREEN)!=0u) {
+        // Integrate light through the air up to the nearest visible surface.
+        vec2 slope=vWorld.xy/c.projection.xy;
+        vec3 ray=normalize(c.forward.xyz+c.right.xyz*slope.x+c.up.xyz*slope.y);
+        vec3 axis=normalize(vec3(vUV,vLight));
+        float cosRay=dot(ray,axis);
+        float start=max(0.0,dot(vTint,axis)/max(cosRay,0.001));
+        float stop=min(sceneZ/max(dot(ray,c.forward.xyz),0.001),start+vSun.x);
+        if(cosRay<0.25||stop<=start){outColor=vec4(0);return;}
+        // Reject rays outside the outer cone before sampling cloud noise.
+        // Squared radial distance minus squared cone radius is quadratic in t.
+        float axial=dot(vTint,axis);
+        vec3 side=ray-axis*cosRay, offset=vTint-axis*axial;
+        float base=1.55-axial*0.195, slopeR=cosRay*0.195;
+        float a=dot(side,side)-5.0*slopeR*slopeR;
+        float b=dot(side,offset)+5.0*base*slopeR;
+        float h=dot(offset,offset)-5.0*base*base;
+        float closest=a>0.0?clamp(b/a,start,stop):start;
+        if(min((a*closest-2.0*b)*closest,(a*stop-2.0*b)*stop)+h>0.0){
+            outColor=vec4(0);return;
+        }
+        float scatter=0.0;
+        // Quadratic spacing concentrates samples near the lens.
+        for(int i=0;i<14;i++){
+            float u=(float(i)+0.5)/14.0;
+            float t=start+(stop-start)*u*u;
+            vec3 q=ray*t-vTint;
+            float z=max(dot(q,axis),0.0);
+            vec3 radial=q-axis*z;
+            float r2=dot(radial,radial);
+            float width=1.55+z*0.195;
+            float r=r2/(width*width);
+            if(r>5.0)continue;
+            float cone=(exp2(-2.2*r)+0.23*exp2(-0.75*r))*(1.0-smoothstep(3.0,5.0,r));
+            vec3 pos=c.eye.xyz+ray*t;
+            vec2 uv=pos.xy+pos.z*vec2(0.47,-0.73);
+            float cloudiness=textureLod(cloud,uv/85.0+c.fog.w*vec2(0.012,-0.008),0.0).r;
+            float density=0.62+0.78*cloudiness;
+            scatter+=cone*density*(2.0*u/14.0)*(stop-start)/(66.0+z);
+        }
+        vec3 tint=mix(vec3(1.0,0.96,0.86),vec3(1.0,0.86,0.62),vSun.y);
+        outColor=vec4(tint*c.fx.x,0.17*(1.0-exp(-0.68*scatter)));
+        return;
+    }
     float layerZ=dot(vWorld-c.eye.xyz,c.forward.xyz);
     vec3 delta=vWorld-c.eye.xyz;
     float distance=length(delta);

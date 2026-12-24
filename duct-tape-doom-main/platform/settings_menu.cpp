@@ -625,7 +625,7 @@ void presetFields(Settings &to,const Settings &from){
     COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
     COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
-    COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);
+    COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);COPY_PRESET(barrelToxicWaste);
 #undef COPY_PRESET
 }
 Settings standardAppearance(){
@@ -638,7 +638,7 @@ Settings presetAppearance(int next){
     if(next==1){
         s.retroPixels=200;s.palette=1;s.retro=s.filter=s.spriteFilter=s.ps2Style=0;s.msaa=0;
         s.emissive=s.detail=s.fog=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
-        s.quakeRocketImpact=s.breakableWalls=s.destruction2=s.impactDents=0;
+        s.quakeRocketImpact=s.breakableWalls=s.destruction2=s.impactDents=s.barrelToxicWaste=0;
         s.boostChaingun=0;
     }else if(next==2){
         s.retroPixels=0;s.breakableWalls=s.destruction2=s.quakeRocketImpact=1;s.impactDents=0;
@@ -649,6 +649,7 @@ Settings presetAppearance(int next){
 }
 bool matchesPreset(const Settings &a,int mode){
     auto b=presetAppearance(mode);
+    if(mode==0&&a.bloodStyle!=b.bloodStyle)return false;
     if(mode==1&&a.boostChaingun!=b.boostChaingun)return false;
     if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
@@ -656,13 +657,14 @@ bool matchesPreset(const Settings &a,int mode){
     SAME(emissive);SAME(detail);SAME(fog);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
-    SAME(hsvDither);
+    SAME(hsvDither);SAME(barrelToxicWaste);
 #undef SAME
     return true;
 }
 void choosePreset(int next){
     if(next==2&&(arcade_active||netgame||demoplayback||demorecording)){S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}
     auto appearance=presetAppearance(next);presetFields(panel.draft,appearance);
+    if(next==0)panel.draft.bloodStyle=appearance.bloodStyle;
     if(next==1)panel.draft.boostChaingun=appearance.boostChaingun;
     if(next==2)panel.draft.switchDoorShield=appearance.switchDoorShield;
     panel.preset=panel.draft.appearancePreset=next;
@@ -1454,8 +1456,12 @@ extern "C" int I_TestSettingsControls(void) {
     panel.draft.switchDoorShield=0;if(matchesPreset(panel.draft,2))return 0;
     panel.draft.switchDoorShield=1;
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
+    if(Settings{}.bloodStyle!=1)return 0;
+    panel.draft.bloodStyle=0;
     panel.draft.emissive=panel.draft.bounce=0;panel.draft.windowGlass=1;auto standard=standardAppearance();choosePreset(0);if(!panel.draft.emissive||!panel.draft.bounce||panel.draft.windowGlass||!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
-    if(panel.preset!=0||panel.draft.appearancePreset!=0)return 0;
+    if(panel.preset!=0||panel.draft.appearancePreset!=0||panel.draft.bloodStyle!=1)return 0;
+    auto nativeBlood=panel.draft;readOption(nativeBlood,"blood_style",0);
+    if(nativeBlood.bloodStyle!=0||matchesPreset(nativeBlood,0))return 0;
     Settings custom;readOption(custom,"appearance_preset",-1);if(custom.appearancePreset!=-1)return 0;
     readOption(custom,"appearance_preset",3);if(custom.appearancePreset!=-1)return 0;
     FILE *presetFile=tmpfile();if(!presetFile)return 0;writeOptions(presetFile,custom);rewind(presetFile);

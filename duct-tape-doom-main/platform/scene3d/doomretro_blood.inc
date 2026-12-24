@@ -7,6 +7,12 @@
 struct RetroDrop {float x,y,z,oldx,oldy,oldz,vx,vy,vz;int state,tics,tint;bool flip;};
 struct RetroSlide {float x,y;int remaining=512;};
 static std::vector<RetroDrop> retroDrops;
+struct RetroSplash {float x,y,z,born,strength;int tint;};
+static std::vector<RetroSplash> retroSplashes;
+static void retroSplash(float x,float y,float z,float strength,int tint){
+    if(retroSplashes.size()>=96)retroSplashes.erase(retroSplashes.begin());
+    retroSplashes.push_back({x,y,z,gameSeconds(),strength,tint});
+}
 static std::unordered_map<const mobj_t*,RetroSlide> retroSlides;
 static unsigned retroLevel=~0u;
 static int retroStyle=-1;
@@ -18,7 +24,7 @@ static int retroSpriteDimension(const mobj_t &m,int frame,bool width){
     const Image &image=lumpImage(firstspritelump+sprite.spriteframes[frame].lump[0],false);
     return width?image.width:image.height;
 }
-static void retroBloodReset(){retroDrops.clear();retroSlides.clear();retroLevel=r_levelserial;retroStyle=settings.bloodStyle;}
+static void retroBloodReset(){retroDrops.clear();retroSplashes.clear();retroSlides.clear();retroLevel=r_levelserial;retroStyle=settings.bloodStyle;}
 static void retroCheck(){if(retroLevel!=r_levelserial||retroStyle!=settings.bloodStyle)retroBloodReset();}
 static bool retroFloor(float x,float y,float maximum,const mobj_t *origin=nullptr){
     const sector_t *s=R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector;
@@ -37,6 +43,7 @@ void retroBloodHit(const mobj_t *target,float x,float y,float z,float dx,float d
     if(!target||!bloodOn()||(target->flags&MF_NOBLOOD)||target->type==MT_SKULL||target->type==MT_BOSSBRAIN)return;
     retroCheck();BloodSourceScope tint(target);
     if(!settings.bloodSpray){retroFloor(x,y,units(target->floorz),target);return;}
+    retroSplash(x,y,z,std::clamp(damage*.08f,.75f,2.f),bloodSourceTint);
     // P_SpawnBlood's count, graded momentum, reverse direction and spread.
     int blood=(std::max(0,damage)>>2)+1,count=std::min(blood,128);
     angle_t angle=R_PointToAngle2(0,0,fixed_t(dx*FRACUNIT),fixed_t(dy*FRACUNIT))+ANG180;
@@ -51,6 +58,7 @@ void retroBloodHit(const mobj_t *target,float x,float y,float z,float dx,float d
 void retroBloodGib(const mobj_t &target){
     if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn()||(target.flags&MF_NOBLOOD))return;
     retroCheck();BloodSourceScope tint(&target);
+    retroSplash(units(target.x),units(target.y),units(target.z)+4,2,bloodSourceTint);
     for(int i=0;i<30;++i)retroAdd(units(target.x),units(target.y),units(target.z)+units(target.height)*2/3,
         float(retroRandom(2,8)),float(retroRandom(-8,8)),float(retroRandom(-8,8)),20);
 }
@@ -72,17 +80,24 @@ void retroCorpseGibbed(mobj_t *target,mobj_t *barrel,int damage){
         float n=std::max(.01f,std::hypot(dx,dy));sprayKill(*target,dx/n,dy/n,4,-1,true,damage);}
 }
 void tickRetroBlood(){
-    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();return;}
+    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();retroSplashes.clear();return;}
+    float now=gameSeconds();
+    retroSplashes.erase(std::remove_if(retroSplashes.begin(),retroSplashes.end(),[&](const auto &s){return now<s.born||now-s.born>.55f;}),retroSplashes.end());
     for(auto &d:retroDrops){
         d.oldx=d.x;d.oldy=d.y;d.oldz=d.z;
         float h=std::hypot(d.vx,d.vy);WallHit hit;
-        if(h>.01f&&firstSolidWall(d.x,d.y,d.z,d.vx/h,d.vy/h,d.vz/h,h,hit)){d.x+=d.vx*std::max(0.f,hit.t-.05f)/h;d.y+=d.vy*std::max(0.f,hit.t-.05f)/h;d.vx=d.vy=0;}
+        if(h>.01f&&firstSolidWall(d.x,d.y,d.z,d.vx/h,d.vy/h,d.vz/h,h,hit)){d.x+=d.vx*std::max(0.f,hit.t-.05f)/h;d.y+=d.vy*std::max(0.f,hit.t-.05f)/h;float z=d.z+d.vz*hit.t/h;
+            int previous=bloodSourceTint;bloodSourceTint=d.tint;
+            bloodWallSplat(hit,d.x,d.y,z,std::clamp(h*4,4.f,13.f),1,now,BLOOD_SPLAT,h>1.3f);
+            bloodSourceTint=previous;
+            retroSplash(d.x,d.y,z,.7f,d.tint);
+            d.vx=d.vy=0;}
         else{d.x+=d.vx;d.y+=d.vy;}
         d.z+=d.vz;
         const sector_t *s=R_PointInSubsector(fixed_t(d.x*FRACUNIT),fixed_t(d.y*FRACUNIT))->sector;
         if(d.z<=floorZ(s)){
             int previous=bloodSourceTint;bloodSourceTint=d.tint;
-            retroFloor(d.x,d.y,1e9f);
+            if(retroFloor(d.x,d.y,1e9f))retroSplash(d.x,d.y,floorZ(s)+.2f,.62f,d.tint);
             int x1=retroRandom(-5,5),y1=retroRandom(-5,5),x2,y2;
             do{x2=retroRandom(-5,5);}while(x2==x1);do{y2=retroRandom(-5,5);}while(y2==y1);
             retroFloor(d.x+x1,d.y+y1,1e9f);
@@ -109,6 +124,27 @@ void tickRetroBlood(){
 }
 static void buildRetroBlood(const Uniforms &camera){
     retroCheck();if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn())return;
+    // Short ballistic spray with stable variation, independent of frame rate.
+    for(const auto &s:retroSplashes){
+        float t=gameSeconds()-s.born;
+        if(t<0||t>.55f)continue;
+        float light=.38f+.62f*lighting(R_PointInSubsector(fixed_t(s.x*FRACUNIT),fixed_t(s.y*FRACUNIT))->sector);
+        std::array<float,3> color={.87f*light,.012f,.008f};
+        if(s.tint==1)color={.035f,.09f,.95f*light};
+        if(s.tint==2)color={.035f,.74f*light,.015f};
+        for(int i=0;i<(s.strength>1?10:4);++i){
+            float phase=i*2.4f+s.x*.37f+s.y*.81f;
+            float radius=t*s.strength*(32+14*std::cos(phase*3));
+            float x=s.x+radius*std::cos(phase),y=s.y+radius*std::sin(phase);
+            float vz=std::sqrt(s.strength)*(42+18*std::sin(phase*4)),z=s.z+t*(vz-150*t);
+            if(z<s.z-.1f)continue;
+            float w=(.38f+.13f*std::cos(phase))*s.strength,h=w*(1+std::abs(vz-300*t)*.012f);
+            auto v=[&](float u,float v){
+                return Vertex{x+camera.right[0]*w*u+camera.up[0]*h*v,y+camera.right[1]*w*u+camera.up[1]*h*v,z+camera.right[2]*w*u+camera.up[2]*h*v,u,v,1,32768u,color[0],color[1],color[2]};
+            };
+            quad(particleVertices,v(-1,1),v(1,1),v(1,-1),v(-1,-1));
+        }
+    }
     for(const auto &d:retroDrops){
         const auto &state=states[d.state];if(state.sprite<0||state.sprite>=numsprites)continue;
         int frame=state.frame&FF_FRAMEMASK;if(frame>=sprites[state.sprite].numframes)continue;

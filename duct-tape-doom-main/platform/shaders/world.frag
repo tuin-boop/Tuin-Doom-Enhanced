@@ -232,6 +232,14 @@ void main() {
         vec3 paint=texelFetch(palette,ivec2(int(vStatic&255u),0),0).rgb;
         vec3 floorPaint=indexed(nextImage,palette,vec2(vWorld.x,-vWorld.y),false,true).rgb;
         vec3 mixed=mix(floorPaint*clamp(vLight,0.0,1.0),paint,.5);
+        // Preserve the Retro mask and palette while wet paint mirrors the room.
+        if((vMode&MODE_MIRROR_FLOOR)!=0u&&c.water.z>0.0&&c.effects.z==0.0){
+            vec2 uv=(gl_FragCoord.xy-c.water.xy)*c.water.zw;
+            vec2 ripple=sin(vWorld.xy*.52+c.fog.w)+cos(vWorld.yx*.37-c.fog.w);
+            vec3 room=textureLod(reflection,clamp(uv+ripple*.0015,vec2(.002),vec2(.998)),0.0).rgb;
+            float grazing=1.0-abs(normalize(c.eye.xyz-vWorld).z);
+            mixed+=room*(.28+.46*grazing)*vTint.r;
+        }
         outColor=vec4(texelFetch(paletteLUT,ivec3(round(clamp(mixed,0.0,1.0)*31.0)),0).rgb,1.0);
 #if !defined(REFLECT)&&!defined(CUTOUT)&&!defined(COVERAGE)
         gl_FragDepth=gl_FragCoord.z;
@@ -397,7 +405,16 @@ void main() {
     // shading survives; the scale matches the walls' additive light.
     if(sprite&&(bakeFlags&(FEATURE_CAUSTICS|FEATURE_CAUSTICS_SPRITES))==(FEATURE_CAUSTICS|FEATURE_CAUSTICS_SPRITES)&&(vMode&(MODE_SCREEN|MODE_SOFT))==0u&&c.effects.z==0.0)
         color.rgb+=albedo*(1.0-emission)*caustics(vWorld,normal,0u,true)*2.5;
-    if((vMode&MODE_MIRROR_FLOOR)!=0u&&c.water.z>0.0&&c.effects.z==0.0) liquidMirror(color,albedo);
+    if((vMode&MODE_MIRROR_FLOOR)!=0u&&c.water.z>0.0&&c.effects.z==0.0) {
+        if(blood&&(vMode&MODE_TOXIC_WASTE)!=0u){
+            vec2 uv=(gl_FragCoord.xy-c.water.xy)*c.water.zw;
+            vec2 waves=sin(vWorld.xy*.6+c.fog.w*vec2(1.3,-1.7))+cos(vWorld.yx*.37+c.fog.w);
+            vec3 room=textureLod(reflection,clamp(uv+.0025*waves,vec2(.002),vec2(.998)),0.0).rgb;
+            float grazing=1.0-abs(normalize(c.eye.xyz-vWorld).z);
+            vec3 reflected=room*vec3(1.2,1.55,1.28)/(1.0+.55*room);
+            color.rgb=color.rgb*(1.0-.18*vTint.r)+reflected*(.48+.38*grazing)*vTint.r;
+        }else liquidMirror(color,albedo);
+    }
     // Outdoor haze (c.haze, Game_Sun): surfaces under open sky fade toward
     // the sky's horizon color with distance, so far walls meet the sky.
     if(mapped&&c.haze.w>0.0&&(vMode&MODE_SCREEN)==0u&&sectorInfo[sector].w>0.0) {

@@ -441,7 +441,7 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *&pass,cons
         bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);
     }
     SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,particleVertices);
-    drawVertices(pass,handheldFlashlightBeam);
+    if(!handheldFlashlightBeam.empty()&&handheldFlashlightBeam.front().mode!=MODE_SCREEN)drawVertices(pass,handheldFlashlightBeam);
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);
     for(const auto &batch:effectBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,effectAddPipeline);

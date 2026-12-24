@@ -125,7 +125,8 @@ struct Settings {
     int deaths=0; // Deaths: 0 the game's frames, 1 varied, 2 procedural falls, 3 ragdolls, 4 ragdolls Hollywood (flying, punch, spins).
     int hitReactions=1; // Hit reactions: death reactions and hit flinches.
     int bloodLevel=2; // Blood: 0 off, 1 splats and pools, 2 full (spray, shine).
-    int bloodStyle=0,barrelCorpseGibs=0; // 0 native, 1 Doom Retro; optional barrel corpse reaction.
+    int bloodStyle=1,barrelCorpseGibs=0; // 0 native, 1 RetroBloodPlus; optional barrel corpse reaction.
+    int barrelToxicWaste=1; // Cosmetic wet green residue from exploding barrels.
     int blood=1; // Splats on floors and walls from hitscan hits; pools under corpses.
     int bloodSpray=1; // With blood: hits and kills throw drops that land as splats; sliding bodies smear, bodies thrown into walls splash them.
     int bloodShine=1; // Fresh blood glints under dynamic lights, then dries matte.

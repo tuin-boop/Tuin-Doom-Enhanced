@@ -95,6 +95,7 @@ static void clearImpactDents(){impactDents.clear();actorDentContacts.clear();}
 #include "surface_glow.inc"
 #include "quake_rocket_effects.inc"
 #include "fluid_effects.inc"
+int softParticleImage(){return fluidImage(15);}
 #include "environment_reactions.inc"
 #include "kamehameha.inc"
 
@@ -343,6 +344,7 @@ void craterCrumble(float x,float y,float z){
     }
 }
 void barrelBlast(const mobj_t &thing,float x,float y,float z) {
+    toxicBarrelSplash(x,y,z);
     blastRoomSmoke(thing,x,y,z);
     dropOldLevelImpacts();dentFlat(int(thing.subsector->sector-sectors),false,x,y,true);
     environmentBlast(x,y,z+24,1);
@@ -351,11 +353,23 @@ void barrelBlast(const mobj_t &thing,float x,float y,float z) {
     float now=gameSeconds();
     if(scorches.size()>=48)scorches.erase(scorches.begin());
     scorches.push_back({x,y,now,randomRange(60,76),int(thing.subsector->sector-sectors)});
-    if(debris.size()>480)debris.erase(debris.begin(),debris.begin()+(debris.size()-480));
-    for(int i=0;i<32;++i) {
-        float angle=randomRange(0,2*doomPi),speed=randomRange(60,220),heat=randomRange(0,1);
-        debris.push_back({x,y,z+randomRange(8,32),std::cos(angle)*speed,std::sin(angle)*speed,randomRange(80,260),now,
-            randomRange(0.6f,1.3f),randomRange(1.0f,2.2f),{1.0f,0.45f+0.5f*heat,0.08f+0.3f*heat*heat}});
+    sparkFlash(x,y,z+22,154,1.6f,{1,.54f,.17f});
+    // Six sprays from the rupturing shell, plus heavier, longer-lived embers.
+    float phase=randomRange(0,2*doomPi);
+    for(int jet=0;jet<6;++jet){
+        float azimuth=phase+(jet+randomRange(-.3f,.3f))*doomPi/3;
+        float elevation=randomRange(-.35f,.85f);
+        for(int i=0;i<10&&impactParticles.size()<512;++i){
+            bool ember=i>=7;
+            float a=azimuth+randomRange(-.17f,.17f);
+            float pitch=ember?randomRange(.15f,1.35f):elevation+randomRange(-.18f,.18f);
+            float speed=ember?randomRange(95,235):randomRange(235,510);
+            float radial=speed*std::cos(pitch);
+            impactParticle(x,y,z+randomRange(12,28),std::cos(a)*radial,std::sin(a)*radial,
+                speed*std::sin(pitch),ember?randomRange(.66f,1.18f):randomRange(.22f,.58f),
+                ember?randomRange(.35f,.56f):randomRange(.17f,.32f),5,{1,.65f,.14f});
+            impactParticles.back().wallBouncesLeft=ember?2:1;
+        }
     }
 }
 // A square decal on a sector's floor or ceiling, clipped to its leaves.
@@ -562,8 +576,8 @@ void buildImpacts(const Uniforms &camera) {
     // Do not reuse Doom's grey PUFF sprite as a persistent impact decal.
     // The imported Uzi flash and voxel dust are the complete surface effect.
     debris.erase(std::remove_if(debris.begin(),debris.end(),[&](const Debris &p){return now-p.born>p.life||now<p.born;}),debris.end());
+    drawFluidEffects(camera); // Clears additive batches before spark halos are submitted.
     drawImpactParticles(camera);
-    drawFluidEffects(camera);
     drawKamehameha(camera);
     drawQuakeBlasts(camera);
     drawSurfaceGlows();
@@ -626,7 +640,7 @@ float valueNoise(float x,float y,float cell,uint32_t seed) {
     float top=a+(b-a)*fx,bottom=c+(d-c)*fx;
     return top+(bottom-top)*fy;
 }
-void impactsShutdown() {clearImpactDents();resetEnvironment();smokeBatches.clear();quakeBlastParticles.clear();quakeBlastMesh.clear();fluidParticles.clear();fluidBursts.clear();fluidMarks.clear();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();impactParticles.clear();gunPuffs.clear();}
+void impactsShutdown() {toxicWasteReset();clearImpactDents();resetEnvironment();smokeBatches.clear();quakeBlastParticles.clear();quakeBlastMesh.clear();fluidParticles.clear();fluidBursts.clear();fluidMarks.clear();wallDecals.clear();flatDecals.clear();debris.clear();scorches.clear();impactParticles.clear();gunPuffs.clear();}
 } // namespace doom3d
 
 #ifdef DOOM_TEST_DRIVER
@@ -691,7 +705,7 @@ extern "C" void I_TestRocketFireView(int style){
     if(trailVertices<60)I_Error((char*)"Moving rocket trail missing fading fire particles");
     printf("PASS rocket fire billboard: style %d, sprite mode prevents scenery flag collision, five-tick fading trail\n",style);
 }
-extern "C" void I_TestImpactOptions() {
+extern "C" void I_TestParticleBounces() {
     using namespace doom3d;
     // A solid boundary must reflect debris; an open doorway must admit it.
     {sector_t fixture[2]={};sector_t *original=sectors;
@@ -708,7 +722,27 @@ extern "C" void I_TestImpactOptions() {
      p={};p.z=32;p.vx=100;p.life=1;fixture[1].ceilingheight=16*FRACUNIT;
      moveImpactParticle(p,.02f);
      if(p.x>=1||p.vx>=0)I_Error("Impact fragment crossed closed door");
+     for(int limit:{1,2}){
+         p={};p.kind=5;p.life=1;p.wallBouncesLeft=limit;
+         for(int hit=0;hit<=limit;++hit){
+             p.x=0;p.z=32;p.vx=100;
+             moveImpactParticle(p,.02f);
+             if(hit<limit){
+                 if(p.age>=p.life||p.vx>=0||p.vx<=-100||p.wallBouncesLeft!=limit-hit-1)
+                     I_Error("Barrel spark failed to ricochet and lose speed");
+             }else if(p.age<p.life)I_Error("Barrel spark exceeded wall bounce limit");
+         }
+     }
+     fixture[1].ceilingheight=64*FRACUNIT;
+     p={};p.kind=5;p.z=32;p.vx=100;p.life=1;p.wallBouncesLeft=2;
+     moveImpactParticle(p,.02f);
+     if(p.sector!=1||p.wallBouncesLeft!=2)I_Error("Open portal consumed spark bounce");
      sectors=original;}
+    puts("PASS barrel sparks reflect once or twice, lose speed and cross open portals");
+}
+extern "C" void I_TestImpactOptions() {
+    using namespace doom3d;
+    I_TestParticleBounces();
     for(const auto &mask:fluidMasks){bool clear=false,covered=false;for(int i=0;i<mask.w*mask.h;++i){clear|=mask.alpha[i]==0;covered|=mask.alpha[i]>0;}if(!clear||!covered)I_Error("Fluid mask lost transparency");}
     resetFluidEffects();
     auto saveFluidParticles=fluidParticles;auto saveFluidMarks=fluidMarks;auto saveFluidBursts=fluidBursts;
@@ -943,6 +977,7 @@ extern "C" void I_TestImpactOptions() {
 #include "../rewind_state.h"
 namespace doom3d {
 void rewindImpacts() {
+ rewindToxicWaste();
  doomrewind::vector(impactDents);
  doomrewind::vector(wallDecals);doomrewind::vector(flatDecals);doomrewind::vector(debris);doomrewind::vector(scorches);
  doomrewind::vector(doorPanels);doomrewind::vector(doorShields);

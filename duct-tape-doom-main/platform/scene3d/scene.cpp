@@ -235,6 +235,14 @@ void applySettings() {
     if(!RunReplay_Playing())p_bossphase=settings.bossSecondPhases;
     if(!RunReplay_Playing())p_barrelcorpsegibs=settings.barrelCorpseGibs?3:0;
     if(!RunReplay_Playing())p_sidewaysdoors=settings.accelerated&&settings.slidingDoors&&SV_MapMode();
+    R_BodySplash=settings.accelerated&&settings.blood&&settings.bloodStyle==1?+[](mobj_t *m,mobj_t *source,int damage){
+        if(!m||!source||m->type==MT_BARREL||m->player||(m->flags&MF_NOBLOOD))return;
+        float dx=units(m->x)-units(source->x),dy=units(m->y)-units(source->y);
+        float len=std::max(.01f,std::hypot(dx,dy));
+        float height=P_ExplosionCorpseCandidate(m)?4.f:units(m->height)*.45f;
+        float sign=source->type==MT_BARREL?-1.f:1.f;
+        retroBloodHit(m,units(m->x),units(m->y),units(m->z)+height,sign*dx/len,sign*dy/len,std::clamp(damage,12,56));
+    }:nullptr;
     R_CorpseGib=settings.accelerated?retroCorpseGibbed:nullptr;
     R_BloodGib=settings.accelerated&&settings.bloodStyle==1?+[](mobj_t *m){retroBloodGib(*m);}:nullptr;
     if(!p_bullettime&&!RunReplay_Playing())P_BulletTimeSet(0);
@@ -360,7 +368,7 @@ void sceneShutdown() {
     toastyTexture.reset();toastyVisible=0;romeroTexture.reset();romeroAge=-1;
     commentaryTexture.reset();commentaryVisible=false;
     stopRelight();
-    R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_ProjectileActorImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_SecretDoorSpeed=nullptr;M_CycleHUD=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
+    R_BodySplash=nullptr;R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_ProjectileActorImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_SecretDoorSpeed=nullptr;M_CycleHUD=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
     lightBlockers.clear();flashes={};oldThings.clear();oldHeights.clear();
     vertexSections.clear();batches.clear();shadowBatches.clear();decalBatches.clear();effectBatches.clear();effectAddBatches.clear();mirrorBatches.clear();particleVertices.clear();
     mistVertices.clear();skyVertices.clear();shaftVertices.clear();heatVertices.clear();

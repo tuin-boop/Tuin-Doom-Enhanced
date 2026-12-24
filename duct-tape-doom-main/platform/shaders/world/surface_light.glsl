@@ -6,6 +6,7 @@
 // glassy surfaces use the glass dome (screenNormal) for their normal.
 void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool glassy,bool blood,vec4 color,
                   vec3 dp1,vec3 dp2,vec2 duv1,vec2 duv2,inout vec3 pulse,inout vec3 specular,inout vec3 pickupTint) {
+    bool toxic=blood&&(vMode&MODE_TOXIC_WASTE)!=0u;
     uint bakeFlags=uint(c.flashlightTint.w);
     vec4 baked=lit.baked,direction=lit.direction;vec3 bounce=lit.bounce;float shownLight=lit.shown,occlusion=lit.occlusion;
     vec3 specularBefore=specular;
@@ -29,6 +30,14 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     vec3 bumped=glassy?screenNormal:detail?detailNormal(vUV,normal,dp1,dp2,duv1,duv2,tiles,busy):normal;
     if((vMode&MODE_LIQUID)!=0u)
         bumped=normalize(mix(bumped,normal,0.8*smoothstep(192.0,1024.0,length(vWorld-c.eye.xyz))));
+    if(toxic){
+        vec3 tangent=normalize(abs(normal.z)>.5?vec3(1,0,0):cross(vec3(0,0,1),normal));
+        vec3 bitangent=cross(normal,tangent);
+        float phase=c.fog.w*.65;
+        vec2 wetUV=vec2(dot(vWorld,tangent),dot(vWorld,bitangent));
+        vec2 ripple=vec2(sin(wetUV.x*.24+phase)+sin(wetUV.y*.39-phase*.7),cos(wetUV.y*.21-phase)+sin(wetUV.x*.43+phase*.6));
+        bumped=normalize(normal+(tangent*ripple.x+bitangent*ripple.y)*.055);
+    }
     float gloss=0.0,shininess=glassy?64.0:24.0;
     if(glassy) gloss=0.9;
     else if(ice&&detail) {gloss=0.8;shininess=56.0;}
@@ -58,6 +67,17 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     // in two hard steps, so a flat splat never lights up as a whole.
     bool wet=blood&&vTint.r>0.0;
     vec3 wetColor=wet?texelFetch(paletteLUT,ivec3(round(saturate(color.rgb*1.8+0.04)*31.0)),0).rgb:vec3(0);
+    if(toxic){
+        wetColor=mix(wetColor,vec3(.85,1,.62),.65);
+        vec2 st=clamp(floor(vUV),vec2(1),vec2(62));
+        ivec2 p=ivec2(st);
+        vec2 edge=vec2(texelFetch(image,p+ivec2(1,0),0).g-texelFetch(image,p-ivec2(1,0),0).g,
+                       texelFetch(image,p+ivec2(0,1),0).g-texelFetch(image,p-ivec2(0,1),0).g);
+        float rim=max(0.0,dot(edge,vec2(.55,.83)));
+        float glint=pow(max(0.0,dot(reflect(-view,bumped),normalize(vec3(.3,-.4,.85)))),32.0);
+        specular+=wetColor*(.29*rim+.42*glint)*vTint.r*(.28+.72*lit.light);
+    }
+    if(toxic)specular+=wetColor*lit.light*.045*pow(1.0-saturate(dot(normal,view)),3.0)*vTint.r;
     // Static lights come from the bake; their dynamic copies only add
     // what it lacks: flicker, bump detail and gloss. The bake's flicker
     // groups (bakeFlicker) are already applied to it. With bake-only lights
@@ -91,8 +111,8 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
                 }
             }
             if(wet) {
-                float highlight=pow(saturate(dot(bumped,normalize(toLight+view))),40.0);
-                highlight=highlight>0.6?1.0:highlight>0.3?0.5:0.0;
+                float highlight=pow(saturate(dot(bumped,normalize(toLight+view))),toxic?24.0:40.0);
+                highlight=toxic?smoothstep(.04,.75,highlight):(highlight>0.6?1.0:highlight>0.3?0.5:0.0);
                 specular+=wetColor*staticLight*staticShare*highlight*vTint.r*0.6*grazing;
             }
             staticLight=shaded;
@@ -140,8 +160,8 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
         }
         if(wet) {
             vec3 toLight=normalize(lights[i].position.xyz-vWorld);
-            float highlight=pow(saturate(dot(bumped,normalize(toLight+view))),40.0);
-            highlight=highlight>0.6?1.0:highlight>0.3?0.5:0.0;
+            float highlight=pow(saturate(dot(bumped,normalize(toLight+view))),toxic?24.0:40.0);
+            highlight=toxic?smoothstep(.04,.75,highlight):(highlight>0.6?1.0:highlight>0.3?0.5:0.0);
             specular+=wetColor*lights[i].color.rgb*amount*highlight*vTint.r*0.6*saturate(dot(normal,toLight)*4.0);
         }
     }

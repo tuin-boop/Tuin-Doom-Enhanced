@@ -416,6 +416,11 @@ void buildEmbers(const Uniforms &camera);
 
 // impacts.cpp
 void dropOldLevelImpacts();
+void toxicBarrelSplash(float x,float y,float z);
+void toxicReflection(const Uniforms &camera);
+void buildToxicWaste(const Uniforms &camera);
+void toxicWasteReset();
+void rewindToxicWaste();
 void impactsShutdown();
 extern std::vector<FlatDecal> flatDecals;
 extern std::vector<Debris> debris;

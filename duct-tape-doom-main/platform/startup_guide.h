@@ -53,9 +53,9 @@ static const GuidePage guidePages[]={
         "The whole panel splits at the centre, including its upper section. Textured edges, walking and shots match the gap.",
         "Unusual doors stay vertical. Local accelerated play only. Sliding panels cannot be excavated in this trial."}},
     {"BLOOD AND CORPSE GIBS",{
-        "F4 > Combat > Blood style selects Tuin Engine or Doom Retro blood. Retro uses its original splat art and corpse trails.",
+        "F4 > Combat > Blood style selects Tuin Engine or RetroBloodPlus. The latter adds splashes, wall drips and wet reflections.",
         "Explosions gib nearby corpses lets rockets and barrels gib dead monsters and fallen marines in single-player.",
-        "Retro blood and corpse gibbing start off. Blood, spray and body motion have separate F4 switches."}},
+        "RetroBloodPlus is the default. Corpse gibbing starts off. Blood, spray and body motion have separate F4 switches."}},
     {"BOSS ENCOUNTERS",{
         "F4 > Gameplay > Combat and arenas has Boss HP: base + 40% carried ammo. It starts off. Bars are separate.",
         "The first hit locks base HP plus 40% of damage from your carried ammo and owned weapons. Uncollected map ammo does not count.",
@@ -134,7 +134,7 @@ static const GuidePage guidePages[]={
         "Highscore / Hall of Fame runs disable most mod functions during play, including cheats, rewind, time slow and saving/loading, to keep scores consistent."}},
     {"PERFORMANCE AND FILES",{
         "F4 > Display > View > Show FPS and frame time shows performance. Resolution, MSAA and reflections affect GPU cost.",
-        "Performance settings reduce lighting work. The native and Retro blood styles keep their own visual behaviour.",
+        "Performance settings reduce lighting work. The Tuin Engine and RetroBloodPlus styles keep their own visual behaviour.",
         "Supply your own IWAD. Classic/Boom maps work; arbitrary GZDoom scripts are not supported. Reopen this guide anytime."}},
     {"TELEPORTER PREVIEWS",{
         "See the other side before stepping in: a nearby teleporter shows the actual exit and the direction you will face.",

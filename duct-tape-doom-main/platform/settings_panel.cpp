@@ -160,6 +160,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("environment_effects","Environmental reactions",&s.environmentEffects,"Master switch for pressure dust, settling dust, debris splashes and electrical sputtering. Collapse gameplay has separate controls under Destruction."),
                 choice("environment_budget","Particle budget",&s.effectBudget,{"Low","Balanced","High"},{64,128,256},"Maximum active environmental dust particles. Existing weapon and liquid effects retain their own caps.",[](const Settings &d){return d.environmentEffects!=0;})}},
             {"Blasts and rubble",{
+                check("barrel_toxic_waste","Toxic barrel residue",&s.barrelToxicWaste,"Exploding barrels splash random green waste on nearby floors and walls. Animated drips, downhill runoff and nearby puddle reflections share the liquid mirror. Cosmetic only; bounded, fades after three minutes and supports rewind."),
                 check("quake_rocket_impact","QuakeVR rocket explosions",&s.quakeRocketImpact,"Original QuakeVR fireball, smoke, spark and rock textures plus molten debris model, adapted to Tuin. Replaces the original player rocket blast, including voxel replacements; glowing fragments trail fire and smoke. Cosmetic only, bounded particles and lights. Off by default."),
                 check("rocket_chunks","Rocket voxel chunks",&s.rocketChunks,"Rocket impacts throw up to six wall-colored tumbling chunks. Cosmetic, with a shared cap of 48 pieces."),
                 check("pressure_waves","Blast pressure waves",&s.pressureWaves,"Blasts push loose debris and throw out a ground dust wave. Cosmetic: does not push actors.",[](const Settings &d){return d.environmentEffects!=0;}),
@@ -196,7 +197,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("gun_impacts","Gun impacts",&s.gunImpacts,"Uzi animated sparks, voxel dust and impact puff from Stewie-Brian Arsenal. Disable to restore original bullet puffs. Blood and shootable lights have separate options."),
                 check("blood","Blood splats and pools",&s.blood,
                     "Hitscan hits leave splats on floors and nearby walls; corpses grow a pool. Colors come from the WAD's blood sprite."),
-                choice("blood_style","Blood style",&s.bloodStyle,{"Tuin Engine","Doom Retro"},{0,1},"Doom Retro's damage-scaled blood spray, twelve original floor-splat masks and corpse trails, ported to the 3D renderer. The original blood style remains available.",[](const Settings &d){return d.blood!=0;}),
+                choice("blood_style","Blood style",&s.bloodStyle,{"Tuin Engine","RetroBloodPlus"},{0,1},"RetroBloodPlus adds impact splashes, wet reflections and wall drips to Doom Retro's blood spray, original splats and corpse trails.",[](const Settings &d){return d.blood!=0;}),
                 check("barrel_corpse_gibs","Explosions gib nearby corpses",&s.barrelCorpseGibs,"Rocket and barrel explosions turn nearby dead monsters and fallen marine decorations into gibs when blast damage reaches 25 or more. Walls block the blast. Does not add kills or item drops. Local single player only; off by default."),
                 check("blood_spray","Blood spray and trails",&s.bloodSpray,"Flying blood droplets and corpse smears. Cosmetic only."),
                 check("blood_shine","Wet blood shine",&s.bloodShine,"Fresh blood on the floor glints in a brighter palette red under dynamic lights, then dries matte.",
@@ -389,7 +390,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("player_shadow","Player shadow",&s.playerShadow,"Your own sprite's shadow from the sun or the strongest light above you.")}}}},
         {"Atmosphere",{
             {"Air",{
-                check("fog","Atmospheric fog",&s.fog,"Height fog and soft cloud layers derived from pits, liquids and damaging floors."),
+                check("fog","Atmospheric fog",&s.fog,"Light scattering in the flashlight beam, height fog and soft mist over pits and liquids."),
                 check("sun_shafts","Sunbeams",&s.sunShafts,
                     "Soft shafts of sunlight slant down through ceiling holes and windows, where the dust motes glint. Needs sun shadows.",
                     [](const Settings &d){return d.sun!=0;}),

@@ -2,11 +2,13 @@
 
 **Classic worlds. New possibilities.**
 
-Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOOM/DERP** with native Fluid weapons, rewind and bullet time, interactive wall media, graffiti, modern lighting and sound, controller support, and optional Doom Retro blood.
+Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOOM/DERP** with native Fluid weapons, rewind and bullet time, interactive wall media, graffiti, modern lighting and sound, controller support, and RetroBloodPlus effects based on Doom Retro blood, enabled by default.
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
-The [latest December 23 update](docs/changes/RELEASE-2026-12-23-LIGHTS-CREDITS-LIBREQUAKE.md) restores **Standard/Explosive 2.0 light bleed**, adds **F7 credits and licences**, replaces the backpack with **LibreQuake artwork**, and adds the supplied **TE application icon**. Restart, reselect your preset in F4 and apply it to restore lighting in an existing profile.
+The [December 24 release](docs/changes/RELEASE-2026-12-24-RETROBLOODPLUS.md) makes **RetroBloodPlus** the default for new profiles and Standard, adds toxic barrel splashes and bouncing sparks, improves flashlight fog and dust, and lets controller players advance the tally with A.
+
+The [December 23 lighting update](docs/changes/RELEASE-2026-12-23-LIGHTS-CREDITS-LIBREQUAKE.md) restores **Standard/Explosive 2.0 light bleed**, adds **F7 credits and licences**, replaces the backpack with **LibreQuake artwork**, and adds the supplied **TE application icon**. Restart, reselect your preset in F4 and apply it to restore lighting in an existing profile.
 
 The [December 23 update](docs/changes/RELEASE-2026-12-23-UVII-BACKPACK-DITHER.md) adds **Ultra-Violence II** (Ultra-Violence with fast monsters), recoverable **netmode backpacks** (now using an embedded LibreQuake model), and optional **HSV Dither** with 13 patterns. Dithering defaults off; find it in **F4 > Advanced options > Display**.
 

@@ -321,6 +321,7 @@ if(DOOM_BUILD_SDL)
         platform/scene3d/voxels.cpp
         platform/scene3d/rubble_material.cpp
         platform/scene3d/images.cpp
+        platform/scene3d/toxic_waste.cpp
         platform/scene3d/impacts.cpp
         platform/scene3d/lights.cpp
         platform/scene3d/liquids.cpp
@@ -526,6 +527,10 @@ if(DOOM_BUILD_SDL)
                 -nosound -window)
             set_tests_properties(gpu-sprite-flinch-grounding PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_SPRITE_FLINCH_GROUNDING=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS sprite flinch grounding:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/toxic-waste-data")
+            add_test(NAME gpu-toxic-barrel-waste COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window)
+            set_tests_properties(gpu-toxic-barrel-waste PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/toxic-waste-data"
+                ENVIRONMENT "DOOM_TEST_TOXIC_WASTE=1" TIMEOUT 90 PASS_REGULAR_EXPRESSION "PASS toxic barrel waste:")
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/credits-data")
             add_test(NAME gpu-credits COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window)
             set_tests_properties(gpu-credits PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/credits-data"

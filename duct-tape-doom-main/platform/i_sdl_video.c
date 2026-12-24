@@ -286,6 +286,12 @@ static void sampleGamepad(boolean focused)
 #endif
     P_TinyPad(inGame&&!wheelOpen&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_SOUTH),inGame&&!wheelOpen&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_EAST),inGame&&!wheelOpen&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_LEFT_STICK));
     if(P_TinyFlying()){use=0;speed=0;}
+    // Tally confirmation is the physical A/South button, independent of
+    // gameplay action remaps. WI's Use-edge latch requires release to advance again.
+    if(gamestate==GS_INTERMISSION&&!menuactive&&!paused){
+        extern int joybuse;
+        use=joybuse>=0&&joybuse<4&&SDL_GetGamepadButton(gamepad,SDL_GAMEPAD_BUTTON_SOUTH)?(1<<joybuse):0;
+    }
     float sensitivity=1.0f;
 #ifdef DOOM_RENDER3D
     if(accel)sensitivity=I_Render3DControllerSensitivity();
@@ -383,6 +389,28 @@ void I_TestControllerGestureInput(void){
     if(p_runaux&3)I_Error("Alternate gesture remained stuck after focus loss");
     sampleGamepad(true);I_TestControllerAltGestureBinding(-2);sampleGamepad(true);G_BuildTiccmd(&command);
     if(p_runaux&1)I_Error("Disabled alternate gesture still activated");
+    // Drive the real intermission with a virtual A button, not a keyboard surrogate.
+    extern void WI_Start(wbstartstruct_t*),WI_Ticker(void),D_ProcessEvents(void);
+    int oldState=gamestate,oldAction=gameaction;boolean oldMenu=menuactive,oldPause=paused;
+    wbstartstruct_t tally={0};tally.epsd=gameepisode-1;tally.last=0;tally.next=1;tally.pnum=consoleplayer;
+    tally.maxkills=tally.maxitems=tally.maxsecret=1;tally.plyr[consoleplayer].in=true;tally.plyr[consoleplayer].skills=1;tally.plyr[consoleplayer].stime=10*TICRATE;
+    gamestate=GS_INTERMISSION;gameaction=ga_nothing;menuactive=paused=false;
+    players[consoleplayer].usedown=players[consoleplayer].attackdown=false;WI_Start(&tally);
+    SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_SOUTH,true);SDL_UpdateJoysticks();
+    sampleGamepad(true);D_ProcessEvents();G_BuildTiccmd(&command);players[consoleplayer].cmd=command;
+    if(!(command.buttons&BT_USE))I_Error("Controller A did not reach tally Use input");WI_Ticker();
+    for(int tick=0;tick<6*TICRATE;++tick)WI_Ticker();
+    if(gameaction!=ga_nothing)I_Error("Holding A skipped multiple tally stages");
+    for(int press=0;press<2;++press){
+        SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_SOUTH,false);SDL_UpdateJoysticks();sampleGamepad(true);D_ProcessEvents();G_BuildTiccmd(&command);players[consoleplayer].cmd=command;
+        if(command.buttons&BT_USE)I_Error("Tally A input remained stuck after release");WI_Ticker();
+        SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_SOUTH,true);SDL_UpdateJoysticks();sampleGamepad(true);D_ProcessEvents();G_BuildTiccmd(&command);players[consoleplayer].cmd=command;WI_Ticker();
+    }
+    for(int tick=0;tick<12;++tick)WI_Ticker();if(gameaction!=ga_worlddone)I_Error("Controller A did not advance through tally");
+    sampleGamepad(false);D_ProcessEvents();G_BuildTiccmd(&command);if(command.buttons&BT_USE)I_Error("Focus loss left tally A held");
+    gamestate=oldState;gameaction=oldAction;menuactive=oldMenu;paused=oldPause;
+    SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_SOUTH,false);SDL_UpdateJoysticks();
+    puts("PASS controller tally: real A/South input, count completion, release-between-presses, next-stage advance and focus cleanup");
     SDL_CloseGamepad(gamepad);SDL_DetachVirtualJoystick(id);gamepad=saved;controllerTestSampling=false;
     G_SetControllerActive(false);G_SetControllerAxes(0,0,0);
 }

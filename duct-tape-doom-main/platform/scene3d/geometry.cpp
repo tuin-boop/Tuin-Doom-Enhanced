@@ -222,7 +222,8 @@ static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candid
 // frame's mirror plane (visibleLeaves).
 static void findReflection(const Uniforms &camera) {
     reflectionActive=false;
-    if(!settings.reflections||(profile.skip&I_RENDER3D_SKIP_REFLECTIONS)||camera.effects[2]!=0)return;
+    if((profile.skip&I_RENDER3D_SKIP_REFLECTIONS)||camera.effects[2]!=0)return;
+    if(!settings.reflections){toxicReflection(camera);return;}
     static std::vector<char> candidate,visible;
     static std::vector<std::pair<float,int>> near;near.clear();
     for(int i=0;i<numsectors;++i) {
@@ -435,7 +436,7 @@ static void flatGeometry(const std::vector<float> &skyTop) {
             if(ceiling&&secretDissolveDoor(int(sector-sectors)))z=SD_Description(int(sector-sectors))->top;
             if(ceiling&&support>=0){float floor=floorZ(sector);P_GlobalDigBreachRoomBounds(int(sector-sectors),&floor,&z);}
             // MODE_MIRROR_FLOOR: this floor samples the mirrored pass.
-            unsigned mirror=reflectionActive&&!ceiling&&sectorMist[sector-sectors].reflective&&std::abs(z-reflectionPlane)<0.5f?MODE_MIRROR_FLOOR:0;
+            unsigned mirror=settings.reflections&&reflectionActive&&!ceiling&&sectorMist[sector-sectors].reflective&&std::abs(z-reflectionPlane)<0.5f?MODE_MIRROR_FLOOR:0;
             if(!ceiling&&sectorMist[sector-sectors].liquid)mirror|=MODE_LIQUID;
 
             if(addExcavatedFlat(i,ceiling,-1-lump,z,light,mirror|sectorMode(sector)))continue;
@@ -827,6 +828,11 @@ void geometry(const Uniforms &camera,float fraction) {
     std::copy(camera.eye,camera.eye+3,surfaceEye);collectFlashes(fraction,camera);
     timing(0);collectFlatLights();timing(1);
     findReflection(camera);
+    if(!(profile.skip&I_RENDER3D_SKIP_REFLECTIONS)&&camera.effects[2]==0){
+        if(settings.reflections)toxicReflection(camera);
+        extern void retroBloodReflection(const Uniforms &);
+        retroBloodReflection(camera);
+    }
     teleporterPreviewPrepare(camera);
     skyVertices.clear();
     const auto &skyTop=skyTops(fraction);
@@ -896,7 +902,7 @@ void geometry(const Uniforms &camera,float fraction) {
         flashlightSilhouette(*c.thing,*c.image,c.lump,c.flip,c.x,c.y,c.z,camera,*beam,c.card.key?&c.card:nullptr);
     }
     playerShadow(camera,fraction);
-    timing(8);buildBlood(camera);
+    timing(8);buildBlood(camera);buildToxicWaste(camera);
     buildHeat(camera);
     buildDust(camera);
     buildEmbers(camera);

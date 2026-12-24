@@ -1,6 +1,6 @@
-# Doom Retro blood option
+# RetroBloodPlus
 
-F4 > Combat > Blood style > Doom Retro selects this port. The existing Tuin Doom style is the default. F4 > Combat > Explosions gib nearby corpses is a separate switch, off by default. Blood effects and Blood spray remain master switches.
+F4 > Combat > Blood style > RetroBloodPlus selects the enhanced Doom Retro effects with wet reflections, impact splashes and wall drips. RetroBloodPlus is the default for new profiles and the Standard preset. Tuin Engine remains available. F4 > Combat > Explosions gib nearby corpses is a separate switch, off by default. Blood effects and Blood spray remain master switches.
 
 ## Source and credit
 
@@ -22,7 +22,7 @@ Source routines ported:
 
 Hit blood uses `(damage >> 2) + 1` particles, capped at 128 per hit, graded reverse momentum, the original three BLUD states and durations, original sprite measurements, and gravity at 35 world tics per second. Gibs throw 30 blood particles. A particle that reaches a solid floor makes three splats, with distinct random offsets. Floor splats use the original twelve masks, palette index 186 translated by the original tables, and persist until the level changes or the source's 131072-splat FIFO limit is reached.
 
-Corpse smear budgets are 512 successful splats per corpse, shared with the scatter around preplaced bodies and blood-bearing decorations. Sliding corpses leave at most eight splats per world tic, based on their momentum and sprite width. Original hanging decorations keep their scatter centered. Liquids reject splats. The Retro style does not add the Tuin Doom wall splats, expanding pools, drying sheen, rain fading, wound drips or ordinary missile-hit spray.
+Corpse smear budgets are 512 successful splats per corpse, shared with the scatter around preplaced bodies and blood-bearing decorations. Sliding corpses leave at most eight splats per world tic, based on their momentum and sprite width. Original hanging decorations keep their scatter centered. Liquids reject splats. Tuin adds secondary impact spray, wall splats and drips. Fresh floor marks share the scene mirror with water and barrel waste and dry over 60 seconds. Only one floor height can reflect the scene at a time. Bullets passing through bodies and nearby barrel blasts can spray blood independently of the corpse gib option. These cosmetic hits do not stop the bullet or award kills.
 
 The explosion option covers barrels and rockets. It uses line-of-sight and classic radius falloff, requires at least 25 remaining damage and a Doom Retro xdeath state, and switches the corpse to its final gib frame. Another qualifying blast after one second makes the generic gib pile. Monsters without an xdeath state remain intact, as in the source. It changes no kill totals and drops no additional inventory. It is disabled for classic demos, network games and scored Arcade. Clean runs store the option in their configuration; older 35/36-field recordings default the new field to off.
 

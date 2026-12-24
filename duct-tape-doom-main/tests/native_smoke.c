@@ -1357,7 +1357,17 @@ static void test_retro_blood(void){
         P_SetMobjState(corpse,S_POSS_DIE5);
         I_TestRetroBloodOption(0,0);P_ExplosionGibCorpse(corpse,barrel,128);
         if(corpse->state!=&states[S_POSS_DIE5])I_Error("Corpse gibbing changed when disabled");
-        I_TestRetroBloodOption(1,1);I_TestRetroBloodParticles(corpse);
+        I_TestRetroBloodOption(1,0);I_TestRetroBloodParticles(corpse);
+        extern int I_TestRetroSplashCount(void);
+        mobj_t *testBody=P_SpawnMobj(p->mo->x,p->mo->y+48*FRACUNIT,ONFLOORZ,MT_MISC63);
+        int before=I_TestRetroSplashCount();
+        P_LineAttack(p->mo,ANG90,56*FRACUNIT,-(32*FRACUNIT)/48,8);
+        if(I_TestRetroSplashCount()<=before||testBody->state!=&states[S_POSS_DIE5])I_Error("Retro corpse shot failed");
+        P_RemoveMobj(testBody);
+        before=I_TestRetroSplashCount();
+        P_RadiusAttack(barrel,p->mo,128);
+        if(I_TestRetroSplashCount()<=before||corpse->state!=&states[S_POSS_DIE5])I_Error("Barrel splash without gibbing failed");
+        I_TestRetroBloodOption(1,1);
         P_ExplosionGibCorpse(corpse,barrel,24);
         if(corpse->state!=&states[S_POSS_DIE5])I_Error("Corpse gib threshold below 25");
         p_rewind=1;P_RewindClear();P_RewindCapture();
@@ -2165,6 +2175,23 @@ void I_TestFrame(void)
         if(frames==24)I_Render3DScreenshotTo("hsv-restored.png");
         if(frames>25){puts("PASS HSV rendering: live toggle, thirteen patterns, range extremes and disabled restoration");I_Quit();}return;
     }
+    if(getenv("DOOM_TEST_TOXIC_WASTE")){
+        static int frames,start=-1,phase=0;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        extern void I_TestToxicWasteView(int);
+        if(++frames==1){extern int I_TestToxicWaste(float,float,float);mobj_t *p=players[0].mo;unsigned a=p->angle>>ANGLETOFINESHIFT;
+            float x=p->x/(float)FRACUNIT+finecosine[a]/(float)FRACUNIT*64,y=p->y/(float)FRACUNIT+finesine[a]/(float)FRACUNIT*64;
+            extern void I_TestParticleBounces(void);I_TestParticleBounces();
+            if(!I_TestToxicWaste(x,y,p->z/(float)FRACUNIT))I_Error("Toxic barrel fixture failed");start=leveltime;return;}
+        if(phase==0&&leveltime>=start+12){I_Render3DScreenshotTo("toxic-spray.png");phase=5;return;}
+        if(phase==5&&leveltime>=start+TICRATE){I_TestToxicWasteView(0);phase=6;return;}
+        if(phase==6&&leveltime>=start+2*TICRATE){I_Render3DScreenshotTo("toxic-barrel-residue.png");phase=1;return;}
+        if(phase==1&&leveltime>=start+2*TICRATE+5){I_TestToxicWasteView(1);phase=7;return;}
+        if(phase==7&&leveltime>=start+3*TICRATE){I_Render3DScreenshotTo("toxic-floor-flashlight.png");phase=2;return;}
+        if(phase==2&&leveltime>=start+4*TICRATE-4){I_TestToxicWasteView(2);phase=4;return;}
+        if(phase==4&&leveltime>=start+4*TICRATE){I_Render3DScreenshotTo("toxic-wall-flashlight.png");phase=3;return;}
+        if(phase==3&&leveltime>=start+5*TICRATE)I_Quit();return;
+    }
     if(getenv("DOOM_TEST_CREDITS")){
         static int frames;
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
@@ -2268,12 +2295,13 @@ void I_TestFrame(void)
         puts("PASS controller gestures: virtual Xbox LT, trigger release, keyboard mixing, focus loss, LB cycling, remapping, disabled mode, saved binding and Use+LT inspection");
         I_Quit();return;
     }
-    if(getenv("DOOM_TEST_RETRO_SPLAT_VIEW")){
+    if(getenv("DOOM_TEST_RETRO_SPLAT_VIEW")||getenv("DOOM_TEST_RETRO_WALL")){
         static int frames;
         extern void I_TestRetroBloodView(void);
         extern void I_TestRetroBloodOption(int,int);
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
-        if(++frames==1){I_TestRetroBloodOption(1,0);I_TestRetroBloodView();I_Render3DScreenshotTo("retro-splat-view.png");}
+        if(++frames==1){I_TestRetroBloodOption(1,0);I_TestRetroBloodView();}
+        if(frames==2)I_Render3DScreenshotTo(getenv("DOOM_TEST_RETRO_WALL")?"retro-wall.png":"retro-splat-view.png");
         if(frames>2)I_Quit();return;
     }
     if(getenv("DOOM_TEST_RETRO_BLOOD")){test_retro_blood();return;}
@@ -2343,6 +2371,16 @@ void I_TestFrame(void)
     if(getenv("DOOM_TEST_HANDHELD_FLASHLIGHT")){
         extern int I_TestHandheldFlashlight(void);
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(getenv("DOOM_TEST_BEAM_CAPTURE")){
+            extern void I_TestFlashlightAtmosphere(int);
+            static int step=0;
+            const char *names[]={"flash-clear.png","flash-fog.png","headlamp-fog.png"};
+            players[consoleplayer].message=NULL;
+            if(step>=9){I_Quit();return;}
+            I_TestFlashlightAtmosphere(step/3);
+            if(step%3==1)I_Render3DScreenshotTo(names[step/3]);
+            step++;return;
+        }
         int result=I_TestHandheldFlashlight();if(!result)return;
         if(result<0)I_Error("Handheld flashlight integration failed");I_Quit();return;
     }

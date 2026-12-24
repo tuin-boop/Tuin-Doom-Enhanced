@@ -1,5 +1,6 @@
 /* Effects in the air: mist, sunbeams, heat haze and dust motes. */
 #include "internal.h"
+#include "handheld_flashlight.h"
 
 namespace doom3d {
 // Dust scatters sunlight mostly onward: a Henyey-Greenstein lobe (g 0.35,
@@ -19,6 +20,8 @@ static float sunScatter(float x,float y,float z) {
 // has since moved are skipped.
 void buildShafts(const Uniforms &camera) {
     shaftVertices.clear();
+    if(!handheldFlashlightBeam.empty()&&handheldFlashlightBeam.front().mode==MODE_SCREEN)
+        shaftVertices=handheldFlashlightBeam;
     if(!settings.sunShafts||!settings.sun||sunLevel<=0||camera.effects[2]!=0)return;
     const float *d=sunDirection,*eye=camera.eye;
     for(const SunShaft &s:sunShafts) {
@@ -125,55 +128,85 @@ void buildHeat(const Uniforms &camera) {
     }
 }
 // Dust motes: one speck in about half of the 48-unit cells around the eye,
-// world-anchored with a slow tic-stepped drift, shown only where the
+// world-anchored with a slow interpolated drift, shown only where the
 // flashlight beam or a sunbeam (in beamAir) catches it: a point is sunlit when the
 // floor point its sun ray leaves from is (the floor sun map, baked at
 // sunElevation). Each is one Doom pixel across at its distance.
+int softParticleImage();
 void buildDust(const Uniforms &camera) {
     if(!settings.dust||camera.effects[2]!=0||seamCells.empty())return;
     const Flash *beam=flashlightOn&&flashes.count&&flashes.lights[0].direction[3]>0?&flashes.lights[0]:nullptr;
     bool sun=settings.sun&&sunLevel>0&&!contactCells.empty();
     if(!beam&&!sun)return;
-    constexpr float cell=48;
-    float t=leveltime/(float)TICRATE;
-    int gx0=(int)std::floor(camera.eye[0]/cell),gy0=(int)std::floor(camera.eye[1]/cell),gz0=(int)std::floor(camera.eye[2]/cell);
-    for(int gz=gz0-2;gz<=gz0+2;++gz)for(int gy=gy0-6;gy<=gy0+6;++gy)for(int gx=gx0-6;gx<=gx0+6;++gx) {
-        uint32_t seed=(uint32_t)gz*83492791u;
-        if(hashUnit(gx,gy,seed)<0.5f)continue;
-        float phase=hashUnit(gx,gy,seed^7u)*2*doomPi;
-        float p[3]={(gx+hashUnit(gx,gy,seed^1u))*cell+6*std::sin(t*0.31f+phase),(gy+hashUnit(gx,gy,seed^2u))*cell+6*std::cos(t*0.27f+phase),
-                    (gz+hashUnit(gx,gy,seed^3u))*cell+4*std::sin(t*0.19f+phase*1.7f)};
-        float dx=p[0]-camera.eye[0],dy=p[1]-camera.eye[1],dz=p[2]-camera.eye[2],distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-        if(distance<24||distance>320)continue;
-        int cx=(int)std::floor((p[0]-mapOrigin[0])/mapCell),cy=(int)std::floor((p[1]-mapOrigin[1])/mapCell);
-        if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)continue;
-        int own=seamCells[(size_t)cy*mapWidth+cx].own;
-        if(own==noSector)continue;
-        const sector_t &sector=sectors[own];
-        // Rain washes the air under the sky clear of dust (weather.cpp).
-        if(rainNow>0.01f&&sector.ceilingpic==skyflatnum)continue;
-        float floor=floorZ(&sector);
-        if(p[2]<floor+2||p[2]>ceilZ(&sector)-2)continue;
-        float bright=0,color[3]={};
-        if(beam) {
-            float amount=flashAt(p[0],p[1],p[2],*beam)/beam->strength;
-            bright+=amount;for(int c=0;c<3;++c)color[c]+=beam->color[c]*amount;
+    // A denser, independent field of fine grains only inside the flashlight.
+    auto field=[&](bool fine){
+        float cell=fine?24.f:48.f;
+        float t=(leveltime+renderFraction)/(float)TICRATE;
+        int gx0=(int)std::floor(camera.eye[0]/cell),gy0=(int)std::floor(camera.eye[1]/cell),gz0=(int)std::floor(camera.eye[2]/cell);
+        int vertical=fine?6:2;
+        for(int gz=gz0-vertical;gz<=gz0+vertical;++gz)for(int gy=gy0-6;gy<=gy0+6;++gy)for(int gx=gx0-6;gx<=gx0+6;++gx) {
+            uint32_t seed=(uint32_t)gz*83492791u;
+            if(fine)seed^=0x75bca3d1u;
+            if(!fine&&hashUnit(gx,gy,seed)<0.5f)continue;
+            float phase=hashUnit(gx,gy,seed^7u)*2*doomPi;
+            float p[3]={(gx+hashUnit(gx,gy,seed^1u))*cell+6*std::sin(t*0.31f+phase),(gy+hashUnit(gx,gy,seed^2u))*cell+6*std::cos(t*0.27f+phase),
+                        (gz+hashUnit(gx,gy,seed^3u))*cell+4*std::sin(t*0.19f+phase*1.7f)};
+            float grain=hashUnit(gx,gy,seed^13u);
+            if(fine){
+                p[0]+=1.6f*std::sin(t*(.6f+grain)+phase);
+                p[2]+=2.2f*std::cos(t*.73f+phase);
+            }
+            float dx=p[0]-camera.eye[0],dy=p[1]-camera.eye[1],dz=p[2]-camera.eye[2],distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+            if(distance<12||distance>(fine?136:320))continue;
+            if(fine&&(dx*camera.forward[0]+dy*camera.forward[1]+dz*camera.forward[2])<distance*.45f)continue;
+            int cx=(int)std::floor((p[0]-mapOrigin[0])/mapCell),cy=(int)std::floor((p[1]-mapOrigin[1])/mapCell);
+            if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)continue;
+            int own=seamCells[(size_t)cy*mapWidth+cx].own;
+            if(own==noSector)continue;
+            const sector_t &sector=sectors[own];
+            // Rain washes the air under the sky clear of dust (weather.cpp).
+            if(rainNow>0.01f&&sector.ceilingpic==skyflatnum)continue;
+            float floor=floorZ(&sector);
+            if(p[2]<floor+2||p[2]>ceilZ(&sector)-2)continue;
+            float bright=0,color[3]={};
+            float caught=0;
+            if(beam&&beam->strength>0) {
+                float amount=flashAt(p[0],p[1],p[2],*beam)/beam->strength;
+                caught=amount;bright+=amount;for(int c=0;c<3;++c)color[c]+=beam->color[c]*amount;
+            }
+            if(!fine&&sun&&(size_t)own<beamAir.size()&&beamAir[own]) {
+                float lift=(p[2]-floor)/std::tan(sunElevation);
+                int fx=std::clamp((int)std::floor((p[0]-sunAzimuth[0]*lift-mapOrigin[0])/mapCell),0,mapWidth-1);
+                int fy=std::clamp((int)std::floor((p[1]-sunAzimuth[1]*lift-mapOrigin[1])/mapCell),0,mapHeight-1);
+                float visible=contactCells[4*((size_t)fy*mapWidth+fx)+2]/255.0f*0.6f;
+                bright+=visible;for(int c=0;c<3;++c)color[c]+=sunTint[c]*visible;
+            }
+            if(bright<(caught>0?.005f:.05f))continue;
+            float glint=std::min(1.0f,0.55f+0.5f*bright),h=std::max(0.25f,distance/(100*camera.projection[1]))*0.5f,alpha=std::min(0.75f,bright*0.9f);
+            if(caught>0){
+                float fade=std::clamp((distance-12)/20,0.f,1.f)*std::clamp(((fine?136:320)-distance)/36,0.f,1.f);
+                if(!fine)fade*=std::clamp((88.f-std::abs(dz))/24.f,0.f,1.f);
+                float turn=.78f+.22f*std::sin(phase+t*(1.1f+grain));
+                float radius=.5f*h*(.48f+grain*.8f)*(fine?.78f:1.f);
+                float opacity=fade*turn*std::min(.82f,bright*1.1f);
+                auto mote=[&](float u,float v){
+                    float sx=u*radius*2.35f,sz=v*radius*2.35f;
+                    return Vertex{p[0]+camera.right[0]*sx+camera.up[0]*sz,p[1]+camera.right[1]*sx+camera.up[1]*sz,
+                        p[2]+camera.right[2]*sx+camera.up[2]*sz,(u+1)*64,(1-v)*64,opacity,MODE_SPRITE,
+                        color[0]/bright,color[1]/bright,color[2]/bright};
+                };
+                quad(effectAddBatches[softParticleImage()],mote(-1,1),mote(1,1),mote(1,-1),mote(-1,-1));
+                continue;
+            }
+            auto vertex=[&](float sx,float sz) {
+                Vertex v={p[0]+camera.right[0]*sx+camera.up[0]*sz,p[1]+camera.right[1]*sx+camera.up[1]*sz,p[2]+camera.right[2]*sx+camera.up[2]*sz,0,0,alpha,0};
+                v.red=std::min(1.0f,color[0]/bright*glint);v.green=std::min(1.0f,color[1]/bright*glint);v.blue=std::min(1.0f,color[2]/bright*glint);
+                return v;
+            };
+            quad(particleVertices,vertex(-h,h),vertex(h,h),vertex(h,-h),vertex(-h,-h));
         }
-        if(sun&&(size_t)own<beamAir.size()&&beamAir[own]) {
-            float lift=(p[2]-floor)/std::tan(sunElevation);
-            int fx=std::clamp((int)std::floor((p[0]-sunAzimuth[0]*lift-mapOrigin[0])/mapCell),0,mapWidth-1);
-            int fy=std::clamp((int)std::floor((p[1]-sunAzimuth[1]*lift-mapOrigin[1])/mapCell),0,mapHeight-1);
-            float visible=contactCells[4*((size_t)fy*mapWidth+fx)+2]/255.0f*0.6f;
-            bright+=visible;for(int c=0;c<3;++c)color[c]+=sunTint[c]*visible;
-        }
-        if(bright<0.05f)continue;
-        float glint=std::min(1.0f,0.55f+0.5f*bright),h=std::max(0.25f,distance/(100*camera.projection[1]))*0.5f,alpha=std::min(0.75f,bright*0.9f);
-        auto vertex=[&](float sx,float sz) {
-            Vertex v={p[0]+camera.right[0]*sx+camera.up[0]*sz,p[1]+camera.right[1]*sx+camera.up[1]*sz,p[2]+camera.right[2]*sx+camera.up[2]*sz,0,0,alpha,0};
-            v.red=std::min(1.0f,color[0]/bright*glint);v.green=std::min(1.0f,color[1]/bright*glint);v.blue=std::min(1.0f,color[2]/bright*glint);
-            return v;
-        };
-        quad(particleVertices,vertex(-h,h),vertex(h,h),vertex(h,-h),vertex(-h,-h));
-    }
+    };
+    field(false);
+    if(beam)field(true);
 }
 } // namespace doom3d

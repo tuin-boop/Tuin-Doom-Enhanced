@@ -144,6 +144,20 @@ void handheldFlashlightPrepare(const Uniforms &camera){
  }
  std::sort(faces.begin(),faces.end(),[](const Face &a,const Face &b){return a.distance>b.distance;});
  for(const auto &face:faces)handheldFlashlightVertices.insert(handheldFlashlightVertices.end(),face.v.begin(),face.v.end());
+ // The additive mist pass reconstructs viewing rays from clip coordinates.
+ // Send the lens offset, beam direction and central wall distance once per frame.
+ if(settings.fog&&camera.effects[2]==0){
+  float reach=360;WallHit stop;
+  if(firstSolidWall(lens[0],lens[1],lens[2],axis[0],axis[1],axis[2],reach,stop))
+   reach=std::max(1.f,stop.t);
+  V offset=sub(lens,eye);
+  auto corner=[&](float x,float y){
+   Vertex v{x,y,0,axis[0],axis[1],axis[2],MODE_SCREEN,offset[0],offset[1],offset[2]};
+   v.sunU=reach;v.sunV=settings.classicFlashlight?1.f:0.f;return v;
+  };
+  quad(handheldFlashlightBeam,corner(-1,1),corner(1,1),corner(1,-1),corner(-1,-1));
+  return;
+ }
  // A faint open cone from the actual lens, stopped at the first wall. Depth
  // testing also clips its sides against the room, monsters and door panels.
  float reach=180;WallHit hit;if(firstSolidWall(lens[0],lens[1],lens[2],axis[0],axis[1],axis[2],reach,hit))reach=std::max(1.f,hit.t-.5f);
@@ -167,6 +181,10 @@ extern boolean *mousebuttons;
 void P_FireWeapon(player_t*);
 void P_MovePsprites(player_t*);
 void G_BuildTiccmd(ticcmd_t*);
+}
+extern "C" void I_TestFlashlightAtmosphere(int mode){
+ using namespace doom3d;
+ settings.fog=mode!=0;settings.dust=1;flashlightOn=true;flashlightHeadlamp=mode==2;
 }
 extern "C" int I_TestHandheldFlashlight(){
  using namespace doom3d;

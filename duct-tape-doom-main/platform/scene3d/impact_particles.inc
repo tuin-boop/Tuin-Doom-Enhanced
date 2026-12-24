@@ -1,10 +1,6 @@
 // Detailed, world-space impact particles. Physics runs once per game tic;
 // drawing interpolates it without consuming the gameplay random stream.
-struct ImpactParticle {
-    float x,y,z,ox,oy,oz,vx,vy,vz,age,life,size,spin;
-    int sector,kind; // 0 streak, 1 fragment, 2 dust, 3 flame, 4 rocket voxel chunk
-    std::array<float,3> color;
-};
+#include "impact_particle.h"
 static std::vector<ImpactParticle> impactParticles;
 
 struct GunPuff {float x,y,z;int tic;};
@@ -32,7 +28,7 @@ static void impactParticle(float x,float y,float z,float vx,float vy,float vz,fl
 }
 // Cross open portals, but reflect at solid wall sections. Scan only the
 // current sector's boundary, never every line of a large map per particle.
-static void moveImpactParticle(ImpactParticle &p,float dt) {
+void moveImpactParticle(ImpactParticle &p,float dt,WallHit *wall) {
     if(p.kind==4&&SV_Active()){
         float dx=p.vx*dt,dy=p.vy*dt,dz=p.vz*dt,len=std::sqrt(dx*dx+dy*dy+dz*dz),hit[6];int owner;
         if(len>.001f){float extra=p.size*.55f/len;
@@ -65,26 +61,44 @@ static void moveImpactParticle(ImpactParticle &p,float dt) {
            at<std::min(units(sec.ceilingheight),units(next->ceilingheight))-.3f) {
             p.sector=int(next-sectors);start=best;continue;
         }
+        if(wall){
+            int side=edge->frontsector==&sec?0:1;
+            *wall={int(edge-lines),side,!next?0:at>=units(next->ceilingheight)-.3f?1:2,best};
+            p.x+=dx*best;p.y+=dy*best;p.z=at;
+            return;
+        }
         float len=std::hypot(units(edge->dx),units(edge->dy));
         float nx=units(edge->dy)/len,ny=-units(edge->dx)/len;
         float dot=p.vx*nx+p.vy*ny;if(dot>0){nx=-nx;ny=-ny;dot=-dot;}
         p.x+=dx*best+nx*.35f;p.y+=dy*best+ny*.35f;p.z=at;
         float bounce=p.kind<2?.45f:.1f;
+        if(p.kind==5){
+            if(!p.wallBouncesLeft){p.age=p.life;return;}
+            --p.wallBouncesLeft;
+            bounce=p.wallBouncesLeft?.82f:.62f;
+            p.vz*=.8f;
+        }
         p.vx=(p.vx-(1+bounce)*dot*nx)*.8f;p.vy=(p.vy-(1+bounce)*dot*ny)*.8f;
         break;
     }
     const sector_t &sec=sectors[p.sector];float low=units(sec.floorheight)+.3f,high=units(sec.ceilingheight)-.3f;
     if(high<low){p.age=p.life;return;}
-    if(p.z<low){p.z=low;p.vz=std::abs(p.vz)*.25f;p.vx*=.7f;p.vy*=.7f;}
+    if(wall)return; // Waste checks excavated floors before settling.
+    if(p.z<low){p.z=low;p.vz=std::abs(p.vz)*(p.kind==5?.42f:.25f);p.vx*=.7f;p.vy*=.7f;}
     if(p.z>high){p.z=high;p.vz=-std::abs(p.vz)*.25f;}
 }
 void tickImpactParticles() {
+    tickToxicSpray();
     resetImpactLevel();
     constexpr float dt=1.f/TICRATE;
     for(auto &p:impactParticles) {
         p.ox=p.x;p.oy=p.y;p.oz=p.z;p.age+=dt;
-        p.vz+=(p.kind==4?-420.f:p.kind==0?-245.f:0.f)*dt;
-        float drag=1.f;p.vx*=drag;p.vy*=drag;
+        if(p.kind==5){
+            // Fine sparks shed speed faster than heavy embers.
+            float speed=std::sqrt(p.vx*p.vx+p.vy*p.vy+p.vz*p.vz);
+            float drag=1.f/(1.f+.00135f*speed*dt/p.size);
+            p.vx*=drag;p.vy*=drag;p.vz=p.vz*drag-385.f*dt;
+        }else p.vz+=(p.kind==4?-420.f:p.kind==0?-245.f:0.f)*dt;
         moveImpactParticle(p,dt);
     }
     impactParticles.erase(std::remove_if(impactParticles.begin(),impactParticles.end(),[](const auto &p){return p.age>=p.life||(p.kind==4&&!settings.rocketChunks);}),impactParticles.end());
@@ -104,6 +118,7 @@ static void uziImpact(float x,float y,float z,float ax,float ay,float az) {
                        (shortLife?3.f:6.f)*2/TICRATE,i==0?.6f:.4f,0,{shortLife?1.f:0.f,1,1});
     }
 }
+static int fluidImage(int mask);
 static void drawImpactParticles(const Uniforms &camera) {
     resetImpactLevel();
     auto *pal=(const byte*)W_CacheLumpName("PLAYPAL",PU_CACHE);
@@ -115,6 +130,39 @@ static void drawImpactParticles(const Uniforms &camera) {
         float t=std::max(0.f,p.age-(1-renderFraction)/TICRATE);
         float x=p.ox+(p.x-p.ox)*renderFraction,y=p.oy+(p.y-p.oy)*renderFraction,z=p.oz+(p.z-p.oz)*renderFraction;
         if(depth(ptr)<2)continue;
+        if(p.kind==5){
+            // Follow the last flight segment so the tail stays on the incoming
+            // side until the spark actually reaches a bounce.
+            float heat=std::clamp(1-t/p.life,0.f,1.f);
+            float intensity=std::min(1.f,heat*4)*(.92f+.08f*std::sin(p.spin+73*t));
+            auto project=[&](const float *axis){
+                if(!p.age)return p.vx*axis[0]+p.vy*axis[1]+p.vz*axis[2];
+                return TICRATE*((p.x-p.ox)*axis[0]+(p.y-p.oy)*axis[1]+(p.z-p.oz)*axis[2]);
+            };
+            float dx=project(camera.right),dy=project(camera.up),speed=std::hypot(dx,dy);
+            if(speed<.01f){dx=1;dy=0;}else{dx/=speed;dy/=speed;}
+            float width=p.size*(.65f+.35f*heat);
+            float trail=width+std::min(11.f,speed*std::min(.024f,t))*(.45f+.55f*heat);
+            auto point=[&](float along,float across,float u,float v,float alpha,float temp){
+                float h=dx*along-dy*across,k=dy*along+dx*across;
+                return Vertex{x+camera.right[0]*h+camera.up[0]*k,y+camera.right[1]*h+camera.up[1]*k,
+                    z+camera.right[2]*h+camera.up[2]*k,u,v,alpha*intensity,MODE_SPRITE,
+                    1.f,.08f+.9f*temp,.86f*temp*temp*temp};
+            };
+            // Stretch the soft additive glow along the path, around a thin hot filament.
+            auto &out=effectAddBatches[fluidImage(15)];
+            float halo=width*5,front=halo+.2f*trail,back=-halo-trail;
+            quad(out,point(back,halo,0,0,.18f,heat*.42f),point(front,halo,128,0,.7f,heat*.68f),
+                     point(front,-halo,128,128,.7f,heat*.68f),point(back,-halo,0,128,.18f,heat*.42f));
+            auto core=[&](float d,float w,float alpha,float temp){
+                return point(d,w,64,64,alpha,heat*temp);
+            };
+            quad(out,core(-trail,.08f*width,0,.18f),core(0,width,1,1),
+                     core(0,-width,1,1),core(-trail,-.08f*width,0,.18f));
+            quad(out,core(0,width,1,1),core(width,.35f*width,.7f,1),
+                     core(width,-.35f*width,.7f,1),core(0,-width,1,1));
+            continue;
+        }
         if(p.kind==4){
             float a=p.spin+t*3,b=p.spin*.7f+t*2,ca=std::cos(a),sa=std::sin(a),cb=std::cos(b),sb=std::sin(b);
             auto rotate=[&](float u,float v,float w){float y=cb*v-sb*w,z=sb*v+cb*w;return std::array<float,3>{ca*u-sa*y,sa*u+ca*y,z};};

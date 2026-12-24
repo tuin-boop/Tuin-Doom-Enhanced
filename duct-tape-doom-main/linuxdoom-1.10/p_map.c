@@ -984,6 +984,7 @@ mobj_t*		shootthing;
 // ???: use slope for monsters?
 fixed_t		shootz;	
 
+void (*R_BodySplash)(mobj_t *,mobj_t *,int)=NULL;
 int		la_damage;
 fixed_t		attackrange;
 
@@ -1283,7 +1284,17 @@ boolean PTR_ShootTraverse (intercept_t* in)
 	return true;		// can't shoot self
     
     if (!(th->flags&MF_SHOOTABLE))
-	return true;		// corpse or something
+    {
+        // Cosmetic only. Corpses never intercept shots or change autoaim.
+        if (R_BodySplash && la_damage>0 && P_ExplosionCorpseCandidate(th))
+        {
+            fixed_t at=shootz+FixedMul(aimslope,FixedMul(attackrange,in->frac));
+            fixed_t h=th->height<4*FRACUNIT?4*FRACUNIT:th->height;
+            if (at>=th->z && at<=th->z+h)
+                R_BodySplash(th,shootthing,la_damage);
+        }
+        return true;
+    }
 		
     // check angles to see if the thing can be aimed at
     dist = FixedMul (attackrange, in->frac);
@@ -1529,7 +1540,7 @@ boolean PIT_RadiusAttack (mobj_t* thing)
     fixed_t	dist;
 	
     if (!(thing->flags & MF_SHOOTABLE) &&
-        !(P_CorpseGibBlast(bombspot)&&P_ExplosionCorpseCandidate(thing)))
+        !((P_CorpseGibBlast(bombspot)||(R_BodySplash&&bombspot->type==MT_BARREL))&&P_ExplosionCorpseCandidate(thing)))
 	return true;
 
     // Boss spider and cyborg
@@ -1553,6 +1564,8 @@ boolean PIT_RadiusAttack (mobj_t* thing)
     if ( P_CheckSight (thing, bombspot) )
     {
 	// must be in direct path
+        if(R_BodySplash && bombspot->type==MT_BARREL && thing!=bombspot)
+            R_BodySplash(thing,bombspot,bombdamage-dist);
         if(P_ExplosionCorpseCandidate(thing))P_ExplosionGibCorpse(thing,bombspot,bombdamage-dist);
         else P_DamageMobj (thing, bombspot, bombsource, bombdamage - dist);
     }

@@ -6,7 +6,13 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "LATEST: STANDARD LIGHT BLEED RESTORED",
+        "LATEST: RETROBLOODPLUS",
+        "RetroBloodPlus is now the default. Change it under F4 > Combat > Blood style. Fresh floor blood reflects the room. Droplets splash on impact and leave wall drips. Shots through bodies and nearby barrel blasts spray blood even with corpse gibbing off.",
+        "TOXIC BARREL RESIDUE",
+        "Barrels burst into hot sparks and fast jets of waste. Airborne drops splash again on walls and floors, leaving drips and puddles. Nearby puddles reflect the room. Cosmetic only, bounded and rewind-aware; switch it off under Environment > Blasts and rubble. Classic leaves it off.",
+        "CONTROLLER TALLY CONFIRM",
+        "Press controller A on the tally screen to finish the count, then release and press A again to continue. Gameplay button remaps do not change this confirm button.",
+        "STANDARD LIGHT BLEED RESTORED",
         "Standard and Explosive 2.0 enable emissive texture glow and bounced light again. Reselect the preset and apply it to restore coloured light bleed in an existing profile. Classic keeps its original lighting style.",
         "CREDITS AND LICENCES",
         "F7 on the title/menu opens the offline credits and full licence viewer. Tuin feature development, original engine authors, native adaptations, art, libraries and original archive notices are included. Gameplay F7 remains Screenshot.",
