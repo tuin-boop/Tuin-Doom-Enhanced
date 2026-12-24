@@ -27,7 +27,7 @@ layout(std140,set=1,binding=2)
 #else
 layout(std140,set=1,binding=1)
 #endif
-uniform Voxel {vec4 origin;vec4 pivotLight;vec4 rotation;vec4 baked;vec4 localEye;uvec4 shading;} voxel;
+uniform Voxel {vec4 origin;vec4 pivotLight;vec2 rotation;uvec2 lightMask;vec4 baked;vec4 localEye;uvec4 shading;} voxel;
 void main() {
     gl_ClipDistance[0]=1.0;gl_ClipDistance[1]=1.0;
     vec3 position=inPosition;
@@ -38,7 +38,7 @@ void main() {
     }
     vToEye=c.eye.xyz-position;
     vUV=inUV;vLight=inLight;vMode=inMode;vWorld=position;vTint=inTint;vLightMask=inLightMask;vSun=inSun;vStatic=inStatic;vLampTint=inLampTint;
-    if(localMesh){vLight=voxel.pivotLight.w;vMode=voxel.shading.x;vTint=voxel.baked.xyz;vStatic=voxel.shading.y;vLampTint=voxel.shading.z;}
+    if(localMesh){vLight=voxel.pivotLight.w;vMode=voxel.shading.x;vTint=voxel.baked.xyz;vStatic=voxel.shading.y;vLampTint=voxel.shading.z;vLightMask=voxel.lightMask;}
     if((inMode&MODE_SCREEN)!=0u) {gl_Position=vec4(inPosition.xy,0,1);vDistance=0;}
     else {
         vec3 d=position-c.eye.xyz;

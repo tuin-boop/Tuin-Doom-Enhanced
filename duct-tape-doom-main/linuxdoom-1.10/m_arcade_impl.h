@@ -308,7 +308,8 @@ static void menu_birthday(void){
     if(holiday>=0){
         static const int y[]={80,91,116,126,150,161};
         arcade_ink=8+menu_holidays[holiday].color;
-        for(int i=0;i<6;++i){const char *line=menu_holidays[holiday].lines[i];arcade_font(31-arcade_width(line)/2,y[i],line,1);}
+        const char *const *greeting=MenuHoliday_Lines(holiday,day);
+        for(int i=0;i<6;++i){const char *line=greeting[i];arcade_font(31-arcade_width(line)/2,y[i],line,1);}
         holiday_icon(holiday);
     }else{
     arcade_ink=4;

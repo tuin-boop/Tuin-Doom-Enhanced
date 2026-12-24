@@ -697,11 +697,31 @@ if(DOOM_BUILD_SDL)
                 ENVIRONMENT "DOOM_TEST_BLOOD_STRESS=1" PASS_REGULAR_EXPRESSION "PASS blood stress:")
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data")
             file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data/splats.cfg" "accelerated 1\nstartup_guide 0\nfullscreen 0\nhud_style 4\n")
+            add_test(NAME gpu-enhanced-liquids COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics splats.cfg -nosound -window -rendercheck liquid-test.png -rendertic 10000000)
+            set_tests_properties(gpu-enhanced-liquids PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_LTP=FWATER1;DOOM_TEST_LTP_SPLASH=1"
+                PASS_REGULAR_EXPRESSION "PASS liquid material FWATER1 enabled 1")
             add_test(NAME gpu-doomretro-splats COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -graphics splats.cfg -nosound -window -rendercheck retro-splat-view.png -rendertic 10000000)
             set_tests_properties(gpu-doomretro-splats PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data" TIMEOUT 90
                 ENVIRONMENT "DOOM_TEST_RETRO_SPLAT_VIEW=1" PASS_REGULAR_EXPRESSION "PASS Retro splat rendering:")
+            add_test(NAME gpu-doomretro-splats-dim COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                -graphics splats.cfg -nosound -window -rendercheck retro-splat-dim.png -rendertic 10000000)
+            set_tests_properties(gpu-doomretro-splats-dim PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_RETRO_SPLAT_VIEW=1;DOOM_TEST_SPLAT_DIM=1"
+                PASS_REGULAR_EXPRESSION "PASS Dim floor blood:")
+            foreach(tint blue green)
+                add_test(NAME gpu-doomretro-splats-${tint} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -graphics splats.cfg -nosound -window -rendercheck retro-splat-${tint}.png -rendertic 10000000)
+                set_tests_properties(gpu-doomretro-splats-${tint} PROPERTIES
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/retro-blood-data" TIMEOUT 90
+                    ENVIRONMENT "DOOM_TEST_RETRO_SPLAT_VIEW=1;DOOM_TEST_SPLAT_TINT=${tint}"
+                    PASS_REGULAR_EXPRESSION "PASS Retro splat rendering:")
+            endforeach()
             add_test(NAME gpu-doomretro-splats-down COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -graphics splats.cfg -nosound -window -rendercheck retro-splat-down.png -rendertic 10000000)
             set_tests_properties(gpu-doomretro-splats-down PROPERTIES

@@ -9,6 +9,7 @@ s.msaa=0;
 s.emissive=1;
 s.detail=0;
 s.fog=0;
+s.enhancedLiquids=1;
 s.reflections=0;
 s.sun=0;
 s.bounce=1;

@@ -508,6 +508,18 @@ void selectFogLights(const Uniforms &camera) {
 // A sphere that misses a triangle's bounds cannot illuminate any fragment
 // of it. The conservative mask preserves every light inside its radius.
 void assignLightMasks() {
+    auto collectMask=[](const float *low,const float *high,unsigned *mask){
+        for(unsigned i=0;i<flashes.count;++i)
+            if(!fogOnly[i]&&doom_flash_reaches_bounds(&flashes.lights[i],low,high))mask[i/32]|=1u<<(i%32);
+    };
+    // GPU voxel meshes are shared across actors. Light each placement separately.
+    for(auto *list:{&voxelDraws,&voxelMirrorDraws,&teleporterPreview.voxels})for(auto &v:*list){
+        v.lightMask[0]=v.lightMask[1]=0;
+        if(!(v.shading[0]&MODE_RELIT))continue;
+        float low[3],high[3];
+        for(int k=0;k<3;++k){low[k]=v.origin[k]-v.origin[3];high[k]=v.origin[k]+v.origin[3];}
+        collectMask(low,high,v.lightMask);
+    }
     struct Job {Vertex *vertices;size_t count;VertexSection* section;uint64_t stamp=0;};
     static std::vector<Job> jobs;jobs.clear();size_t triangles=0;
     for(auto *group:{&batches,&mirrorBatches,&teleporterPreview.sprites})for(auto &batch:*group) {
@@ -531,10 +543,7 @@ void assignLightMasks() {
                 const auto &a=vertices[n],&b=vertices[n+1],&c=vertices[n+2];
                 float low[3]={std::min({a.x,b.x,c.x}),std::min({a.y,b.y,c.y}),std::min({a.z,b.z,c.z})};
                 float high[3]={std::max({a.x,b.x,c.x}),std::max({a.y,b.y,c.y}),std::max({a.z,b.z,c.z})};
-                for(unsigned i=0;i<flashes.count;++i) {
-                    const auto &light=flashes.lights[i];
-                    if(!fogOnly[i]&&doom_flash_reaches_bounds(&light,low,high))mask[i/32]|=1u<<(i%32);
-                }
+                collectMask(low,high,mask);
             }
             job.stamp=(job.stamp^mask[0])*1099511628211ULL;job.stamp=(job.stamp^mask[1])*1099511628211ULL;
             for(size_t v=n;v<n+3;++v)std::copy(mask,mask+2,vertices[v].lightMask);

@@ -208,13 +208,14 @@ void bindSurface(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,int key,U
     SDL_BindGPUFragmentSamplers(pass,2,&next,1);
     if(world) {
         SDL_GPUTextureSamplerBinding frame={binding.image->glassFrame?gpu(binding.image->glassFrame):dummyBake,nearestClamp};
+        if(binding.cycleMean[3]<0)frame={gpu(liquidAtlas),linearRepeat};
         SDL_BindGPUFragmentSamplers(pass,13,&frame,1);
         SDL_GPUTextureSamplerBinding relief={binding.image->relief?gpu(binding.image->relief):dummyRelief,nearestClamp};
         SDL_BindGPUFragmentSamplers(pass,15,&relief,1);
     }
     // The crossfade, the weapon's surroundings (unused here), then the
     // liquid's frame and cycle averages.
-    float blend[36]={binding.blend};
+    float blend[36]={binding.blend,binding.cycleMean[3]};
     std::copy(binding.frameMean.begin(),binding.frameMean.end(),blend+28);
     std::copy(binding.cycleMean.begin(),binding.cycleMean.end(),blend+32);
     SDL_PushGPUFragmentUniformData(command,blendSlot,blend,world?sizeof(blend):4*sizeof(float));

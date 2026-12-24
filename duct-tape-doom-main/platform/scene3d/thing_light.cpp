@@ -171,6 +171,18 @@ std::array<float,3> bakedLightAt(float x,float y,float z,const sector_t *sector,
     if(sample)*sample=statics;
     return result;
 }
+float roomLightAt(float x,float y,const sector_t *sector,float light) {
+    return sunLightAt(x,y,sector,flowLightAt(x,y,sector,seamLightAt(x,y,sector,light)));
+}
+unsigned packedStaticDirection(const StaticSample &statics) {
+    unsigned packedStatics=0;
+    float towards=std::sqrt(statics.towards[0]*statics.towards[0]+statics.towards[1]*statics.towards[1]+statics.towards[2]*statics.towards[2]);
+    if(bakeOnlyActive&&statics.amount>0&&towards>1e-6f) {
+        for(int c=0;c<3;++c)packedStatics|=(unsigned)std::lround((statics.towards[c]/towards*0.5f+0.5f)*255)<<(8*c);
+        packedStatics|=(unsigned)std::lround(std::clamp(towards/statics.amount,0.0f,1.0f)*255)<<24;
+    }
+    return packedStatics;
+}
 // The lamp color of the sector light at a sprite lit at that level (lampTint),
 // packed for Vertex::lampTint; white without static light.
 unsigned packedLampTint(const StaticSample &statics,float light) {

@@ -632,7 +632,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     // Airborne blood shines like the floor blood (needs the normals of MODE_RELIT).
     if(settings.bloodShine&&Game_ThingRole(thing->type)==GAME_THING_BLOOD&&(mode&MODE_RELIT))mode|=MODE_WET_SPRITE;
     if(settings.glowingEyes&&(thing->flags&MF_COUNTKILL)&&thing->health>0)mode|=MODE_GLOWING_EYES;
-    if(!(death.frame&FF_FULLBRIGHT))light=sunLightAt(x,y,&sectors[i],flowLightAt(x,y,&sectors[i],seamLightAt(x,y,&sectors[i],light)));
+    if(!(death.frame&FF_FULLBRIGHT))light=roomLightAt(x,y,&sectors[i],light);
     // MODE_SOFT: effect sprites (shots, puffs, fogs) dither out at floors
     // and ceilings and draw in front of walls within half their width.
     bool soft=settings.softSprites&&((thing->flags&MF_MISSILE)||((thing->flags&MF_NOBLOCKMAP)&&(thing->flags&MF_NOGRAVITY)));
@@ -650,12 +650,7 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     // The classic beam lifts toward BEAM_CEILING (lighting.glsl), never past it, as in world.frag.
     if(mode&MODE_RELIT)pulse=baked;
     else for(int c=0;c<3;++c) {pulse[c]+=baked[c];pulse[c]+=beamLight[c]*std::max(0.0f,1.2f-light-pulse[c]);}
-    unsigned packedStatics=0;
-    float towards=std::sqrt(statics.towards[0]*statics.towards[0]+statics.towards[1]*statics.towards[1]+statics.towards[2]*statics.towards[2]);
-    if(bakeOnlyActive&&(mode&MODE_RELIT)&&statics.amount>0&&towards>1e-6f) {
-        for(int c=0;c<3;++c)packedStatics|=(unsigned)std::lround((statics.towards[c]/towards*0.5f+0.5f)*255)<<(8*c);
-        packedStatics|=(unsigned)std::lround(std::clamp(towards/statics.amount,0.0f,1.0f)*255)<<24;
-    }
+    unsigned packedStatics=(mode&MODE_RELIT)?packedStaticDirection(statics):0;
     if(death.frame&FF_FULLBRIGHT) pulse={};
     unsigned tint=death.frame&FF_FULLBRIGHT?0xFFFFFFFFu:packedLampTint(statics,light);
     // MODE_GROUNDED: grounding darkens the feet of things that rest on the floor.

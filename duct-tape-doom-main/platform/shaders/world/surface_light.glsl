@@ -30,6 +30,11 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     vec3 bumped=glassy?screenNormal:detail?detailNormal(vUV,normal,dp1,dp2,duv1,duv2,tiles,busy):normal;
     if((vMode&MODE_LIQUID)!=0u)
         bumped=normalize(mix(bumped,normal,0.8*smoothstep(192.0,1024.0,length(vWorld-c.eye.xyz))));
+    if(cycleMean.a<0.0&&!blood){
+        vec3 tangent=abs(normal.z)>.5?vec3(1,0,0):vec3(normal.y,-normal.x,0);
+        vec3 bitangent=abs(normal.z)>.5?vec3(0,-1,0):vec3(0,0,-1);
+        bumped=normalize(normal+.65*(tangent*liquidSlope.x+bitangent*liquidSlope.y));
+    }
     if(toxic&&vTint.r>0.0){
         vec3 tangent=normalize(abs(normal.z)>.5?vec3(1,0,0):cross(vec3(0,0,1),normal));
         vec3 bitangent=cross(normal,tangent);
@@ -69,7 +74,8 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     bool wet=blood&&vTint.r>0.0;
     vec3 wetColor=wet?texelFetch(paletteLUT,ivec3(round(saturate(color.rgb*1.8+0.04)*31.0)),0).rgb:vec3(0);
     if(toxic&&vTint.r>0.0){
-        wetColor=mix(wetColor,vec3(.85,1,.62),.65);
+        vec3 highlightTint=color.r>color.g?vec3(1,.48,.40):vec3(.85,1,.62);
+        wetColor=mix(wetColor,highlightTint,.65);
         vec2 st=clamp(floor(vUV),vec2(1),vec2(62));
         ivec2 p=ivec2(st);
         vec2 edge=vec2(texelFetch(image,p+ivec2(1,0),0).g-texelFetch(image,p-ivec2(1,0),0).g,

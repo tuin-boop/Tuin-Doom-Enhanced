@@ -331,6 +331,8 @@ StaticCell staticCellAt(const BakeMap &map,int gx,int gy);
 void bakeStaticGrid();
 void invalidateStaticSamples();
 std::array<float,3> bakedLightAt(float x,float y,float z,const sector_t *sector,StaticSample *sample=nullptr);
+float roomLightAt(float x,float y,const sector_t *sector,float light);
+unsigned packedStaticDirection(const StaticSample &statics);
 unsigned packedLampTint(const StaticSample &statics,float light);
 void staticShadows(const StaticSample &sample,float z,ShadowLights &lights);
 
@@ -416,6 +418,9 @@ void buildEmbers(const Uniforms &camera);
 
 // impacts.cpp
 void dropOldLevelImpacts();
+struct BloodWall { int line,side,section;float along,dz,born,size,stretch;int variant;bool flip;int drips;float dripU[2],dripLength[2]; };
+void drawRedWallSplash(const BloodWall &mark,const Uniforms &camera,float wash);
+Image &floorSplashMask(int variant);
 void toxicBarrelSplash(float x,float y,float z);
 void toxicReflection(const Uniforms &camera);
 void buildToxicWaste(const Uniforms &camera);

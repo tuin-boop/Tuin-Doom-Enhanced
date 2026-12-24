@@ -76,11 +76,11 @@ void main() {
         vec3 glow=textureLod(bloom,sceneUV,0.0).rgb*(1.0-coverage)*0.8;
         color.rgb=1.0-(1.0-color.rgb)*exp(-glow);
     }
-    // Detailed skies keep continuous cloud and haze gradients. The sky
-    // marks them with alpha 254/255, below the heat-haze threshold; solid
+    // Detailed skies and enhanced liquids keep continuous cloud and haze gradients. They
+    // are marked with alpha 254/255, below the heat-haze threshold; solid
     // world surfaces retain their palette option and ordinary alpha.
-    bool smoothSky=color.a>0.995&&color.a<0.998;
-    if((c.materials.w>0.0&&!smoothSky)||chunky) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
+    bool continuousColor=color.a>0.995&&color.a<0.998;
+    if((c.materials.w>0.0&&!continuousColor)||chunky) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
     if(hsvAdjust.x>.5&&uiCoverage(vUV)<.01){
         // GZDoom's scene shader excludes HUD/menu layers. Use drawable pixel
         // coordinates (bottom-up like gl_FragCoord in the supplied shader).

@@ -623,7 +623,7 @@ void presetFields(Settings &to,const Settings &from){
 #define COPY_PRESET(k) to.k=from.k
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
     COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
-    COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
+    COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
     COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);COPY_PRESET(barrelToxicWaste);
 #undef COPY_PRESET
@@ -637,7 +637,7 @@ Settings presetAppearance(int next){
     auto s=standardAppearance();
     if(next==1){
         s.retroPixels=200;s.palette=1;s.retro=s.filter=s.spriteFilter=s.ps2Style=0;s.msaa=0;
-        s.emissive=s.detail=s.fog=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
+        s.emissive=s.detail=s.fog=s.enhancedLiquids=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
         s.quakeRocketImpact=s.breakableWalls=s.destruction2=s.impactDents=s.barrelToxicWaste=0;
         s.boostChaingun=0;
     }else if(next==2){
@@ -654,7 +654,7 @@ bool matchesPreset(const Settings &a,int mode){
     if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(ps2Style);SAME(msaa);
-    SAME(emissive);SAME(detail);SAME(fog);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
+    SAME(emissive);SAME(detail);SAME(fog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
     SAME(hsvDither);SAME(barrelToxicWaste);
@@ -1456,6 +1456,7 @@ extern "C" int I_TestSettingsControls(void) {
     panel.draft.switchDoorShield=0;if(matchesPreset(panel.draft,2))return 0;
     panel.draft.switchDoorShield=1;
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
+    if(!standardAppearance().enhancedLiquids||presetAppearance(1).enhancedLiquids||!presetAppearance(2).enhancedLiquids)return 0;
     if(Settings{}.bloodStyle!=1||!Settings{}.quakeRocketImpact)return 0;
     readOption(panel.draft,"quake_rocket_impact",0);
     if(panel.draft.quakeRocketImpact)return 0;

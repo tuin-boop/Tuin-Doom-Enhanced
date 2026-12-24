@@ -108,6 +108,7 @@ struct Settings {
     int unevenTiles=1; // Tiles painted into floors each lie a little crooked, with a lit or shadowed lip where they meet.
     int unevenWalls=1; // The same for the tiles, plates and bricks painted into walls and ceilings.
     int softLight=1; // Light seam blending and edge contact shading.
+    int enhancedLiquids=1;
     int reflections=1; // Mirrored scene on water.
     int retroReflections=1; // Eighth resolution, palette colors, stepped wobble.
     int spriteFilter=0; // 0: crisp, 1: bilinear.
@@ -125,7 +126,7 @@ struct Settings {
     int deaths=0; // Deaths: 0 the game's frames, 1 varied, 2 procedural falls, 3 ragdolls, 4 ragdolls Hollywood (flying, punch, spins).
     int hitReactions=1; // Hit reactions: death reactions and hit flinches.
     int bloodLevel=2; // Blood: 0 off, 1 splats and pools, 2 full (spray, shine).
-    int bloodStyle=1,barrelCorpseGibs=0; // 0 native, 1 RetroBloodPlus; optional barrel corpse reaction.
+    int bloodStyle=1,barrelCorpseGibs=0; // 0 native, 1 TuinBlood; optional barrel corpse reaction.
     int barrelToxicWaste=1; // Cosmetic wet green residue from exploding barrels.
     int blood=1; // Splats on floors and walls from hitscan hits; pools under corpses.
     int bloodSpray=1; // With blood: hits and kills throw drops that land as splats; sliding bodies smear, bodies thrown into walls splash them.
@@ -252,6 +253,7 @@ struct Profile { bool enabled=false; unsigned skip=0; const char *screenshotPath
 extern Profile profile;
 
 extern Settings settings;
+extern GpuTextureRef liquidAtlas;
 extern SDL_Window *gameWindow;
 extern FlashSet flashes;
 // What the GPU gets: flashes with first/count into lightWords, the blockers
@@ -268,7 +270,10 @@ extern std::unordered_map<int,Image> images;
 // this frame's CPU batches; GPU residency validates the final vertex bytes.
 struct VoxelInstance {
  int meshKey,imageKey;
- float origin[4],pivotLight[4],rotation[4],baked[4],localEye[4];
+ // origin.w bounds the rotated mesh for per-instance light culling.
+ float origin[4],pivotLight[4],rotation[2];
+ unsigned lightMask[2];
+ float baked[4],localEye[4];
  unsigned shading[4];
 };
 extern std::vector<VoxelInstance> voxelDraws,voxelMirrorDraws;

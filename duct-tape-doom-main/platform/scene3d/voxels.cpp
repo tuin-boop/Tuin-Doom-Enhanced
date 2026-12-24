@@ -60,7 +60,7 @@ bool prepareVoxelScan(int sprite,int frame,float angle) {
   float cs=std::cos(angle),sn=std::sin(angle);
   float distance=std::max({float(m.size[0]),float(m.size[1]),float(m.size[2])})*1.2f+10;
   scanCamera.eye[1]=-distance;
-  VoxelInstance v={e.key,e.key,{0,0,0,0},{m.size[0]*.5f,m.size[1]*.5f,m.size[2]*.5f,1},{cs,sn,0,0},{0,0,0,0},{0,0,0,0},{MODE_SPRITE|MODE_VOXEL|0x40000000u,0,0xffffffffu,0}};
+  VoxelInstance v={e.key,e.key,{0,0,0,0},{m.size[0]*.5f,m.size[1]*.5f,m.size[2]*.5f,1},{cs,sn},{0,0},{0,0,0,0},{0,0,0,0},{MODE_SPRITE|MODE_VOXEL|0x40000000u,0,0xffffffffu,0}};
   v.localEye[0]=-sn*distance+v.pivotLight[0];v.localEye[1]=cs*distance+v.pivotLight[1];v.localEye[2]=v.pivotLight[2];
   scanVoxels.push_back(v);return true;
  }catch(const std::exception &e){I_Error("Monster scan voxel: %s",e.what());}
@@ -90,7 +90,68 @@ bool voxelDetected() {
  }catch(const std::exception &e){I_Error("VoxelDoom: %s",e.what());}
  return bool(voxelArchive);
 }
+// The official NashGore voxel pack supplies airborne A and settled B frames.
+// Keep these separate from VoxelDoom's actor namespace and mesh cache.
+namespace {
+std::array<Entry,20> nashFrames;
+bool nashLoaded=false;
+void prepareNashFrames(){
+    int arg=M_CheckParm((char*)"-nashvoxels");
+    if(!arg||nashLoaded)return;
+    if(arg+1>=myargc||myargv[arg+1][0]=='-')I_Error("-nashvoxels requires the official voxel PK3");
+    try{
+        doommod::Archive pack(myargv[arg+1]);
+        if(!pack.contains("voxeldef.txt")||!pack.contains("zscript.zc"))throw std::runtime_error("Expected NashGore official voxel pack");
+        for(int i=0;i<20;++i){
+            auto &e=nashFrames[i];
+            e.file="voxels/gib"+std::to_string(i/2)+(i%2?"b.kvx":"a.kvx");
+            auto model=doomvoxel::decode(pack.read(e.file));
+            if(model.faces.empty()||model.faces.size()>4096||*std::max_element(model.size,model.size+3)>64)
+                throw std::runtime_error("Invalid gib frame "+e.file);
+            e.model=std::make_unique<doomvoxel::Model>(std::move(model));
+        }
+        nashLoaded=true;
+        fprintf(stderr,"NashGore: 20 native gib frames loaded (Cheello). TuinBlood handles physics.\n");
+    }catch(const std::exception &e){I_Error("NashGore voxels: %s",e.what());}
+}
+}
+bool nashGibsActive(){return nashLoaded&&settings.voxelModels;}
+void drawNashGib(int frame,int tint,float x,float y,float z,float yaw,float roll,const Uniforms &camera){
+    if(!nashGibsActive()||frame<0||frame>=20||std::hypot(x-camera.eye[0],y-camera.eye[1])>1024)return;
+    auto &entry=nashFrames[frame];ensureTexture(entry);
+    auto &m=*entry.model;int key=entry.key;
+    if(tint)bloodVoxelImage(images.at(key),key,tint,key,m.texels);
+    auto &out=batches[key];
+    auto sector=R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector;
+    float light=roomLightAt(x,y,sector,lighting(sector));
+    float c=std::cos(yaw),s=std::sin(yaw),r=std::cos(roll),t=std::sin(roll);
+    float scale=.65f,dx=(camera.eye[0]-x)/scale,dy=(camera.eye[1]-y)/scale;
+    float pivotZ=frame%2?float(m.size[2]):m.pivot[2],dz=(camera.eye[2]-z)/scale;
+    // Sample the rotated model centre. Resting frames pivot at the floor.
+    float midZ=z+scale*(r*(pivotZ-.5f*m.size[2])-t*(.5f*m.size[1]-m.pivot[1]));
+    StaticSample statics{};
+    auto baked=bakedLightAt(x,y,midZ,sector,&statics);
+    unsigned direction=packedStaticDirection(statics),lamp=packedLampTint(statics,light);
+    float across=s*dx-c*dy;
+    float eye[]={m.pivot[0]+c*dx+s*dy,m.pivot[1]+r*across-t*dz,pivotZ-t*across-r*dz};
+    for(const auto &f:m.faces){
+        if((eye[f.axis]-f.p[f.axis])*f.sign<=0)continue;
+        int u=(f.axis+1)%3,v=(f.axis+2)%3;Vertex q[4];
+        for(int n=0;n<4;++n){
+            auto p=f.p;int du=(n==1||n==2)?f.w:0,dv=n>=2?f.h:0;
+            p[u]+=du;p[v]+=dv;
+            float a=p[0]-m.pivot[0],b=p[1]-m.pivot[1],h=pivotZ-p[2];
+            float side=r*b+t*h;
+            q[n]={x+scale*(c*a+s*side),y+scale*(s*a-c*side),z+scale*(r*h-t*b),
+                  float(f.tx+du),float(f.ty+dv),light,MODE_SPRITE|MODE_VOXEL|MODE_RELIT};
+            q[n].red=baked[0];q[n].green=baked[1];q[n].blue=baked[2];
+            q[n].statics=direction;q[n].lampTint=lamp;
+        }
+        if(f.sign>0)quad(out,q[0],q[1],q[2],q[3]);else quad(out,q[3],q[2],q[1],q[0]);
+    }
+}
 void prepareVoxelModels() {
+ if(settings.voxelModels)prepareNashFrames();
  if(!settings.voxelModels||!voxelDetected())return;
  try {registerVoxels();if(voxelMap==r_levelserial)return;voxelMap=r_levelserial;
   // Preload every animation in each actor family already present on the map.
@@ -125,7 +186,9 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   float dx=(camera.eye[0]-x)/scale,dy=(camera.eye[1]-y)/scale;
   const float localEye[3]={cs*dx+sn*dy+m.pivot[0],sn*dx-cs*dy+m.pivot[1],m.pivot[2]-(camera.eye[2]-z)/scale};
   if(scale==1&&!M_CheckParm((char*)"-cpuvoxels")){
-   VoxelInstance instance={entry.key,imageKey,{x,y,z,0},{m.pivot[0],m.pivot[1],m.pivot[2],light},{cs,sn,0,0},
+   auto extent=[&](int i){return std::max(std::abs(m.pivot[i]),std::abs(float(m.size[i])-m.pivot[i]));};
+   float radius=std::max(std::hypot(extent(0),extent(1)),extent(2));
+   VoxelInstance instance={entry.key,imageKey,{x,y,z,radius},{m.pivot[0],m.pivot[1],m.pivot[2],light},{cs,sn},{0,0},
     {full?0:baked[0],full?0:baked[1],full?0:baked[2],0},{localEye[0],localEye[1],localEye[2],0},{mode,statics,tint,0}};
    (&out==&teleporterPreview.sprites?teleporterPreview.voxels:&out==&mirrorBatches?voxelMirrorDraws:voxelDraws).push_back(instance);return true;
   }

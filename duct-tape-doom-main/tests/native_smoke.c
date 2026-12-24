@@ -2300,12 +2300,30 @@ void I_TestFrame(void)
         puts("PASS controller gestures: virtual Xbox LT, trigger release, keyboard mixing, focus loss, LB cycling, remapping, disabled mode, saved binding and Use+LT inspection");
         I_Quit();return;
     }
+    if(getenv("DOOM_TEST_LTP")){
+        static int frames;
+        extern void I_TestLiquidView(const char *);
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frames==1)I_TestLiquidView(getenv("DOOM_TEST_LTP"));
+        if(frames==3)I_Render3DScreenshotTo("liquid-test.png");
+        if(frames>3)I_Quit();
+        return;
+    }
     if(getenv("DOOM_TEST_RETRO_SPLAT_VIEW")||getenv("DOOM_TEST_RETRO_WALL")){
         static int frames;
         extern void I_TestRetroBloodView(void);
         extern void I_TestRetroBloodOption(int,int);
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
-        if(++frames==1){I_TestRetroBloodOption(1,0);I_TestRetroBloodView();}
+        if(++frames==1){
+            I_TestRetroBloodOption(1,0);I_TestRetroBloodView();
+            if(getenv("DOOM_TEST_SPLAT_CORPSE")){
+                mobj_t *p=players[0].mo;
+                unsigned a=p->angle>>ANGLETOFINESHIFT;
+                mobj_t *g=P_SpawnMobj(p->x+77*finecosine[a],p->y+77*finesine[a],ONFLOORZ,MT_POSSESSED);
+                g->health=-100;g->flags=MF_CORPSE;g->height/=4;
+                P_SetMobjState(g,S_POSS_XDIE9);
+            }
+        }
         if(frames==2)I_Render3DScreenshotTo(getenv("DOOM_TEST_RETRO_WALL")?"retro-wall.png":"retro-splat-view.png");
         if(frames>2)I_Quit();return;
     }

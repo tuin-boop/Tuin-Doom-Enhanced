@@ -21,7 +21,7 @@ static int MenuBirthday_Find(int year,int month,int day) {
     return -1;
 }
 static int MenuChristmas_IsActive(int month,int day) {
-    return month==12&&(day==25||day==26);
+    return month==12&&day>=24&&day<=26;
 }
 enum {HOL_NEWYEAR,HOL_VALENTINE,HOL_FOOLS,HOL_EASTER,HOL_KINGS,
       HOL_LIBERATION,HOL_HALLOWEEN,HOL_SINTERKLAAS,HOL_CHRISTMAS,HOL_NEWYEARSEVE};
@@ -38,6 +38,10 @@ static const menu_holiday_t menu_holidays[]={
     {12,25,3,{"MERRY","CHRISTMAS!","PEACE ON","EARTH","HELL IN","DOOM!"}},
     {12,31,2,{"HAPPY","NEW YEAR'S","EVE!","PIXEL","FIREWORKS","AT MIDNIGHT"}}
 };
+static const char *const *MenuHoliday_Lines(int holiday,int day){
+    static const char *const eve[]={"CHRISTMAS","EVE!","PEACE ON","EARTH","HELL IN","DOOM!"};
+    return holiday==HOL_CHRISTMAS&&day==24?eve:menu_holidays[holiday].lines;
+}
 /* Gregorian Easter (Meeus/Jones/Butcher). Easter Monday is celebrated too. */
 static void MenuHoliday_Easter(int year,int *month,int *day){
     int a=year%19,b=year/100,c=year%100,d=b/4,e=b%4,f=(b+8)/25;

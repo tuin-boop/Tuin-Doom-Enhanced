@@ -18,12 +18,15 @@ Tuin feature design/integration also includes rewind and bullet time, the Kameha
 
 **Tuin / tuin-boop** designed and tested these changes with implementation assistance from **OpenAI Codex**.
 
-- **RetroBloodPlus** builds on Brad Harding and the Doom Retro contributors' blood routines, splat artwork and colour translations. Tuin Engine adds wet reflections, landing splashes, wall drips and spray from shots through bodies and nearby barrel blasts.
+- **TuinBlood** by Tuin / tuin-boop adds reflective pools, wall drips, impact splashes, moving gib trails and native physics and room lighting for optional voxel pieces. It uses blood and corpse routines, splat artwork and colour translations from Brad Harding and the Doom Retro contributors.
+- **Optional NashGore voxels** use Daniel "Cheello" Peterson's models for Nash Muhandes's NashGore NEXT, loaded from the player's external pack.
 - **Barrel explosions** use Tuin Engine's procedural waste patterns, reflective puddles, downhill flow, secondary splashes and cooling sparks with wall ricochets.
 - **Flashlight and headlamp** use the QuakeVR flashlight assets credited below. Tuin Engine adds depth-aware beam fog and fine drifting dust to the atmospheric rendering developed by Robert Heidenreich and the Duct-Tape DOOM contributors.
 - **Controller support** includes the A / South button for advancing the end-of-level tally independently of gameplay bindings.
 
 ## Native adaptations and art
+
+- **ProjectRemap** created [Doom Liquid Texture Pack 6.7](https://www.moddb.com/games/doom-ii/addons/doom-liquid-texture-pack). Tuin / tuin-boop adapted the liquid shaders for the native renderer using ProjectRemap's material maps and splash frames. The integration includes rolling waves, lighting, texture filtering and the LiquidLab test map. ProjectRemap credits Enjay for the original splash base.
 
 - **Brad Harding and Doom Retro contributors** — blood/corpse-gib routines and artwork, HUD layouts and widescreen status-bar artwork; supplied GPL-3.0-or-later notices retained.
 - **mickromash and FluidWeapons contributors** — Fluid weapon animations, effects and source mod. Original credits include id Software, Perkristian, JoeyTD, Agent_Ash, DrPyspy, Patis, Smooth Doom, Beautiful Doom, Hideous Destructor and the other contributors listed in the full archive credits. The SFX add-on's separate original credits are also included.

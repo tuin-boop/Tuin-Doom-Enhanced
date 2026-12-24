@@ -51,6 +51,7 @@ void liquidMirror(inout vec4 color,vec3 albedo) {
     ivec2 cell=ivec2(floor(vUV));
     float here=texelLuma(cell);
     wobble+=vec2(texelLuma(cell+ivec2(1,0))-here,texelLuma(cell+ivec2(0,1))-here)*mix(0.15,0.04,near);
+    if(cycleMean.a<0.0)wobble=wobble*.4+liquidSlope*.027;
     // Bound distortion in reference pixels, not a fraction of the screen.
     // Large gradients used to drag distant silhouettes across the pool.
     vec2 limit=vec2(2.5*max(c.fx2.x,1.0))*c.water.zw;

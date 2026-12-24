@@ -12,8 +12,8 @@ extern uint64_t SV_PublishedDestruction();
 namespace doom3d {
 #include "impact_particle.h"
 namespace {
-constexpr int wasteKey=-72000000,wasteLimit=256;
-// Match RetroBloodPlus floor marks. Keep the pigment after the shine is gone.
+constexpr int wasteKey=-72000000,redWallKey=wasteKey+32,wasteLimit=256;
+// Match TuinBlood floor marks. Keep the pigment after the shine is gone.
 constexpr float freshFor=15.f,dryAt=60.f;
 float wetness(float age){return std::clamp((dryAt-age)/(dryAt-freshFor),0.f,1.f);}
 float pigment(float wet){return .52f+.48f*wet;}
@@ -35,11 +35,12 @@ float roll(){wasteRandom=wasteRandom*1664525u+1013904223u;return (wasteRandom>>8
 float range(float a,float b){return a+(b-a)*roll();}
 float hash(int x,int y,int seed){unsigned h=unsigned(x)*374761393u+unsigned(y)*668265263u+unsigned(seed)*2246822519u;h=(h^(h>>13))*1274126177u;return float(h&65535u)/65535.f;}
 void sync(){if(wasteLevel!=r_levelserial){wasteLevel=r_levelserial;clearWaste();wasteRandom=0x70c1c199u;}}
-Image &wasteImage(int variant){
- int key=wasteKey+variant;auto found=images.find(key);if(found!=images.end())return found->second;
+Image &wasteImage(int variant,bool red=false){
+ int key=(red?redWallKey:wasteKey)+variant;auto found=images.find(key);if(found!=images.end())return found->second;
  constexpr int size=64;std::vector<byte> pixels(size*size*2);byte colors[16];
  const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
  for(int n=0;n<16;++n){float shade=.30f+n*.045f;int target[3]={int(36*shade),int(175*shade),int(12*shade)},best=0,distance=INT_MAX;
+  if(red){target[0]=int(205*shade);target[1]=int(12*shade);target[2]=int(18*shade);}
   for(int p=0;p<256;++p){int score=0;for(int c=0;c<3;++c){int d=int(pal[p*3+c])-target[c];score+=d*d;}if(score<distance){distance=score;best=p;}}colors[n]=(byte)best;}
  bool wall=variant>=8;int seed=variant*191+31;
  for(int y=0;y<size;++y)for(int x=0;x<size;++x){float u=(x+.5f)/size*2-1,v=(y+.5f)/size*2-1,mask=0;
@@ -150,21 +151,24 @@ void drawFloor(const Waste &d,const Uniforms &camera,float wet){
   for(size_t n=1;n+1<polygon.size();++n)out.insert(out.end(),{vertex(polygon[0]),vertex(polygon[n]),vertex(polygon[n+1])});
  }
 }
-void drawWall(const Waste &d,const Uniforms &camera,float wet){
+void drawWall(const Waste &d,const Uniforms &camera,float wet,const BloodWall *blood=nullptr,float wash=0){
+ bool red=blood!=nullptr;
+ int key=red?redWallKey:wasteKey;
+ float shade=red?(wash>0?1.f:.72f+.28f*wetness(gameSeconds()-d.born)):pigment(wet);
  if(d.line<0||d.line>=numlines)return;WallSpan span;if(!wallSpan(lines[d.line],d.side,d.section,span))return;
  float dx=span.b.x-span.a.x,dy=span.b.y-span.a.y,length=std::hypot(dx,dy);if(length<1||dx*(camera.eye[1]-span.a.y)-dy*(camera.eye[0]-span.a.x)>0)return;
  float z=span.anchor+d.z,h=d.size*.5f,high=h*d.stretch,lo=std::max(0.f,d.x-h),hi=std::min(length,d.x+h),bottom=std::max(span.bottom,z-high),top=std::min(span.top,z+h);
  if(hi<=lo||top<=bottom)return;float tx=dx/length,ty=dy/length;
  float cx=span.a.x+tx*d.x,cy=span.a.y+ty*d.x;if(SV_Edited(cx,cy,z))return;
  const sector_t *sector=sides[lines[d.line].sidenum[d.side]].sector;float light=lighting(sector),lift=decalLift(cx,cy,camera)+.05f;
- const Image &image=wasteImage(d.variant);unsigned mode=MODE_BLOOD|MODE_TOXIC_WASTE|sectorMode(sector);
- auto v=[&](float u,float zz){Vertex q={span.a.x+tx*u+ty*lift,span.a.y+ty*u-tx*lift,zz,(u-d.x+h)/d.size*image.width,(z+h-zz)/(h+high)*image.height,light,mode,wet,pigment(wet),0};bakeWallCoordinates(lines[d.line],d.side,u,q);return q;};
- quad(batches[wasteKey+d.variant],v(lo,top),v(hi,top),v(hi,bottom),v(lo,bottom));
+ const Image &image=wasteImage(d.variant,red);unsigned mode=MODE_BLOOD|MODE_TOXIC_WASTE|sectorMode(sector);
+ auto v=[&](float u,float zz){Vertex q={span.a.x+tx*u+ty*lift,span.a.y+ty*u-tx*lift,zz,(u-d.x+h)/d.size*image.width,(z+h-zz)/(h+high)*image.height,light,mode,wet,shade,wash};bakeWallCoordinates(lines[d.line],d.side,u,q);return q;};
+ quad(batches[key+d.variant],v(lo,top),v(hi,top),v(hi,bottom),v(lo,bottom));
  float age=gameSeconds()-d.born;
  // Use the same lighting, palette and wetness as the parent mark. Keep
  // the channel fixed on the wall as the leading bead moves down it.
  int seed=int(d.x*17)+int(d.z*31)+d.variant*137;
- int runs=hash(0,0,seed)<.38f?2:1;
+ int runs=red?blood->drips:(hash(0,0,seed)<.38f?2:1);
  for(int i=0;i<runs;++i){
   float t=age-i*.57f-hash(i,4,seed)*.52f;
   if(t<=0)continue;
@@ -175,8 +179,8 @@ void drawWall(const Waste &d,const Uniforms &camera,float wet){
   if(drop<.3f||u<=0||u>=length)continue;
   float radius=(.32f+.46f*hash(i,2,seed))*std::min(1.f,h/9);
   float phase=hash(i,3,seed)*6.28f,drift=hash(i,5,seed)-.5f;
-  wasteImage(16);
-  auto &out=batches[wasteKey+16];
+  wasteImage(16,red);
+  auto &out=batches[key+16];
   auto section=[&](float down,float width){
    float center=u+drift*down*.12f+.28f*(std::sin(phase+down*.38f)-std::sin(phase));
    center=std::clamp(center,0.f,length);
@@ -205,6 +209,16 @@ void drawWall(const Waste &d,const Uniforms &camera,float wet){
  }
 }
 }
+// Share geometry and motion without adding blood to the barrel waste pool.
+void drawRedWallSplash(const BloodWall &mark,const Uniforms &camera,float wash){
+ int variant=8+(mark.variant-1)*2+int(mark.flip);
+ Waste splash={0,mark.line,mark.side,mark.section,variant,mark.along,0,mark.dz,
+               mark.size*mark.stretch,0,1.55f/mark.stretch,mark.born};
+ float wet=settings.bloodShine?wetness(gameSeconds()-mark.born):0.f;
+ drawWall(splash,camera,wet,&mark,wash);
+}
+// TuinBlood samples only the alpha of these cached splash textures.
+Image &floorSplashMask(int variant){return wasteImage(variant%8);}
 void toxicWasteReset(){clearWaste();wasteLevel=~0u;}
 void tickToxicSpray(){
  sync();

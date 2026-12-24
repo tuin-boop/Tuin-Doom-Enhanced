@@ -31,9 +31,14 @@ int main(void){
     CHECK(MenuBirthday_Find(1993,12,10)==-1);
     CHECK(MenuBirthday_Find(2026,0,10)==-1);
     CHECK(MenuBirthday_Find(2026,12,0)==-1);
+    CHECK(MenuChristmas_IsActive(12,24));
+    CHECK(!strcmp(MenuHoliday_Lines(HOL_CHRISTMAS,24)[0],"CHRISTMAS"));
+    CHECK(!strcmp(MenuHoliday_Lines(HOL_CHRISTMAS,24)[1],"EVE!"));
+    CHECK(!strcmp(MenuHoliday_Lines(HOL_CHRISTMAS,25)[0],"MERRY"));
+    CHECK(!strcmp(MenuHoliday_Lines(HOL_CHRISTMAS,26)[1],"CHRISTMAS!"));
     CHECK(MenuChristmas_IsActive(12,25));
     CHECK(MenuChristmas_IsActive(12,26));
-    CHECK(!MenuChristmas_IsActive(12,24));
+    CHECK(!MenuChristmas_IsActive(12,23));
     CHECK(!MenuChristmas_IsActive(12,27));
     CHECK(!MenuChristmas_IsActive(11,25));
     CHECK(MenuHoliday_Find(2027,1,1,0)==HOL_NEWYEAR);
@@ -55,10 +60,11 @@ int main(void){
     CHECK(MenuHoliday_Find(2027,5,5,0)==HOL_LIBERATION);
     CHECK(MenuHoliday_Find(2027,10,31,0)==HOL_HALLOWEEN);
     CHECK(MenuHoliday_Find(2027,12,5,0)==HOL_SINTERKLAAS);
+    CHECK(MenuHoliday_Find(2027,12,24,0)==HOL_CHRISTMAS);
     CHECK(MenuHoliday_Find(2027,12,25,0)==HOL_CHRISTMAS);
     CHECK(MenuHoliday_Find(2027,12,26,0)==HOL_CHRISTMAS);
     CHECK(MenuHoliday_Find(2027,12,31,0)==HOL_NEWYEARSEVE);
-    CHECK(MenuHoliday_Find(2027,12,24,0)==-1);
+    CHECK(MenuHoliday_Find(2027,12,23,0)==-1);
     CHECK(MenuHoliday_Find(2027,12,27,0)==-1);
     CHECK(MenuHoliday_Find(2027,0,1,0)==-1);
     CHECK(MenuHoliday_Find(2027,1,0,0)==-1);

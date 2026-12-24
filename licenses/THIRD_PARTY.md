@@ -7,6 +7,8 @@ comes from elsewhere, and its license.
 
 | Part | Where | License |
 | --- | --- | --- |
+| Doom Liquid Texture Pack 6.7 by ProjectRemap, original splash base by Enjay | Embedded material maps and splash frames in `assets/liquid_maps.inc` and `assets/liquid_splashes.inc`, native shader adaptation in `platform/shaders/world/liquids.glsl` | [Author's pack](https://www.moddb.com/games/doom-ii/addons/doom-liquid-texture-pack) permits map and mod creators to use the texture pack in their own projects. |
+| NashGore NEXT by Nash Muhandes, voxel models by Daniel "Cheello" Peterson | Optional external voxel pack, loaded by `platform/scene3d/nash_gibs.inc` | Player supplied. Neither NashGore pack is distributed here. |
 | Doom Retro blood and corpse-gib routines and artwork, Brad Harding | `platform/scene3d/doomretro_blood.inc`, `linuxdoom-1.10/p_inter.c`, `assets/doomretro-blood/`; see [port notes](../DOOM-RETRO-BLOOD.md) | [GPL 3 or later](DOOM-RETRO-GPL-3.0.md) |
 | Doom Retro HUD layouts and widescreen status-bar artwork, Brad Harding and contributors | `platform/scene3d/retro_hud.cpp`, `assets/doomretro-hud/`; see [HUD notes](../DOOM-RETRO-HUDS.md) | [GPL 3 or later](DOOM-RETRO-GPL-3.0.md) |
 | DOOM source code, id Software | `linuxdoom-1.10/`, the base of the engine | GPL 2 or later, used here under GPL 3 |

@@ -9,7 +9,12 @@ const char *graphicsConfig="graphics.cfg";
 void loadSettings() {
     FILE *file=fopen(graphicsConfig,"r"); if(!file) return;
     char key[64];float value;
-    while(fscanf(file,"%63s %f",key,&value)==2) readOption(settings,key,value);
+    bool savedLiquids=false;
+    while(fscanf(file,"%63s %f",key,&value)==2){
+        if(!strcmp(key,"enhanced_liquids"))savedLiquids=true;
+        readOption(settings,key,value);
+    }
+    if(!savedLiquids&&settings.appearancePreset==1)settings.enhancedLiquids=0;
     finishReading(settings);
     fclose(file);
 }

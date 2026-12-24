@@ -24,8 +24,6 @@ static int retroSpriteDimension(const mobj_t &m,int frame,bool width){
     const Image &image=lumpImage(firstspritelump+sprite.spriteframes[frame].lump[0],false);
     return width?image.width:image.height;
 }
-static void retroBloodReset(){retroDrops.clear();retroSplashes.clear();retroSlides.clear();retroLevel=r_levelserial;retroStyle=settings.bloodStyle;}
-static void retroCheck(){if(retroLevel!=r_levelserial||retroStyle!=settings.bloodStyle)retroBloodReset();}
 static bool retroFloor(float x,float y,float maximum,const mobj_t *origin=nullptr){
     const sector_t *s=R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector;
     if(floorZ(s)>maximum+.1f||s->floorpic==skyflatnum||(size_t(s-sectors)<sectorMist.size()&&sectorMist[s-sectors].liquid))return false;
@@ -34,6 +32,9 @@ static bool retroFloor(float x,float y,float maximum,const mobj_t *origin=nullpt
     bloodFloorSplat(x,y,int(s-sectors),8,retroSubRandom()*(0x002C62C6u*(2.0*doomPi/4294967296.0)),1,false,gameSeconds(),BLOOD_SPLAT);
     return true;
 }
+#include "nash_gibs.inc"
+static void retroBloodReset(){retroDrops.clear();nashGibs.clear();retroSplashes.clear();retroSlides.clear();retroLevel=r_levelserial;retroStyle=settings.bloodStyle;}
+static void retroCheck(){if(retroLevel!=r_levelserial||retroStyle!=settings.bloodStyle)retroBloodReset();}
 static void retroAdd(float x,float y,float z,float vx,float vy,float vz,int damage){
     int state=damage<9?S_BLOOD3:damage<=12?S_BLOOD2:S_BLOOD1;
     int tics=std::max(1,int(states[state].tics)-(state==S_BLOOD1?(retroRandom(0,255)&3):0));
@@ -71,6 +72,25 @@ void retroBloodHit(const mobj_t *target,float x,float y,float z,float dx,float d
         angle+=retroSubRandom()*0x002C62C6u;
     }
 }
+// Only direct shots carry blood past a living monster. Reuse followers so
+// shotgun volleys keep the normal particle budget and the first impact drop.
+static void retroShotHit(const mobj_t *target,float x,float y,float z,float dx,float dy,float slope,int damage){
+    size_t first=retroDrops.size();
+    retroBloodHit(target,x,y,z,dx,dy,damage);
+    if(retroDrops.size()<=first+1||target->health<=0||!(target->flags&MF_COUNTKILL))return;
+    if(randomRange(0,1)>=std::min(.34f,.10f+.012f*damage))return;
+    int count=damage>=12&&retroDrops.size()>=first+3?2:1;
+    float speed=randomRange(13.f,19.f),spread=randomRange(-.08f,.08f);
+    for(int i=0;i<count;++i){
+        auto &d=retroDrops[retroDrops.size()-1-i];
+        float side=spread+(i?randomRange(-.14f,.14f):0.f);
+        // Trace from the hit, even when the monster is touching a wall.
+        d.x=d.oldx=x;d.y=d.oldy=y;d.z=d.oldz=z;
+        d.vx=speed*(dx-side*dy);d.vy=speed*(dy+side*dx);
+        d.vz=speed*slope+randomRange(1.f,3.f);
+        speed*=.8f;
+    }
+}
 void retroBloodGib(const mobj_t &target){
     if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn()||(target.flags&MF_NOBLOOD))return;
     retroCheck();BloodSourceScope tint(&target);
@@ -90,6 +110,7 @@ void retroBloodGib(const mobj_t &target){
             std::cos(angle)*speed+carry*units(target.momx),
             std::sin(angle)*speed+carry*units(target.momy),
             randomRange(-8,8)+carry*units(target.momz),20);
+        if(i<6&&nashGibsActive())spawnNashGib(retroDrops.back(),i);
     }
 }
 static void retroGibTrail(const mobj_t &m,RetroSlide &slide){
@@ -150,7 +171,8 @@ void retroCorpseGibbed(mobj_t *target,mobj_t *barrel,int damage){
         float n=std::max(.01f,std::hypot(dx,dy));sprayKill(*target,dx/n,dy/n,4,-1,true,damage);}
 }
 void tickRetroBlood(){
-    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();retroSplashes.clear();retroSlides.clear();return;}
+    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();retroSplashes.clear();retroSlides.clear();nashGibs.clear();return;}
+    tickNashGibs();
     float now=gameSeconds();
     retroSplashes.erase(std::remove_if(retroSplashes.begin(),retroSplashes.end(),[&](const auto &s){return now<s.born||now-s.born>.55f;}),retroSplashes.end());
     for(auto &d:retroDrops){
@@ -195,6 +217,7 @@ void tickRetroBlood(){
 }
 static void buildRetroBlood(const Uniforms &camera){
     retroCheck();if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn())return;
+    buildNashGibs(camera);
     // Short ballistic spray with stable variation, independent of frame rate.
     for(const auto &s:retroSplashes){
         float t=gameSeconds()-s.born;
@@ -223,7 +246,7 @@ static void buildRetroBlood(const Uniforms &camera){
         const Image &image=bloodSpriteImage(lump,d.tint,key);
         float f=std::clamp(renderFraction,0.f,1.f),x=d.oldx+(d.x-d.oldx)*f,y=d.oldy+(d.y-d.oldy)*f,z=d.oldz+(d.z-d.oldz)*f;
         float light=lighting(R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector);
-        auto vertex=[&](float u,float v){float across=u-image.left;Vertex result={x+camera.right[0]*across,y+camera.right[1]*across,z+image.top-v,d.flip?image.width-u:u,v,light,MODE_SPRITE};result.sunU=-3;result.sunV=.67f;return result;};
+        auto vertex=[&](float u,float v){float across=u-image.left;Vertex result={x+camera.right[0]*across,y+camera.right[1]*across,z+image.top-v,d.flip?image.width-u:u,v,light,MODE_SPRITE|MODE_RELIT|(d.flip?MODE_FLIPPED:0u)};result.sunU=-3;result.sunV=.67f;return result;};
         quad(batches[key],vertex(0,0),vertex(float(image.width),0),vertex(float(image.width),float(image.height)),vertex(0,float(image.height)));
     }
 }

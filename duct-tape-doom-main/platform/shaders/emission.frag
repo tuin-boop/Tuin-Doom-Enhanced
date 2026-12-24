@@ -18,7 +18,7 @@ layout(set=2,binding=4) uniform sampler2D causticPattern;
 #define SECTOR_BINDING 5
 #endif
 layout(std430,set=2,binding=SECTOR_BINDING) readonly buffer Sectors { vec4 sectorInfo[]; };
-layout(std140,set=3,binding=0) uniform Blend { float blend; };
+layout(std140,set=3,binding=0) uniform Blend { float blend; float liquidTag; };
 layout(std140,set=3,binding=1) uniform Camera CAMERA_BLOCK c;
 layout(location=0) out vec4 outColor;
 #include "indexed.glsl"
@@ -40,6 +40,8 @@ void main() {
         vec3 paint;float glow;
         if(abs(normal.z)<=0.5&&edgeStrip(vWorld,normal,paint,glow)>0.0&&glow>e) {color.rgb=paint;e=glow;}
     }
+    // The legacy flat highlights do not follow the animated liquid crust.
+    if(!sprite&&liquidTag<0.0&&c.effects.z==0.0)e*=.06;
     // White strips glow in every channel at once and wash the view out up
     // close; colored bulbs keep their full bloom.
     float hi=max(color.r,max(color.g,color.b)),lo=min(color.r,min(color.g,color.b));

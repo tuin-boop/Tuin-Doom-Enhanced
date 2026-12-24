@@ -2,13 +2,15 @@
 
 **Classic worlds. New possibilities.**
 
-Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOOM/DERP** with native Fluid weapons, rewind and bullet time, interactive wall media, graffiti, modern lighting and sound, controller support, and RetroBloodPlus effects based on Doom Retro blood, enabled by default.
+Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOOM/DERP** with native Fluid weapons, rewind and bullet time, interactive wall media, graffiti, modern lighting and sound, controller support, and TuinBlood effects based on Doom Retro blood, enabled by default.
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [Enhanced Liquids update](docs/changes/RELEASE-2026-12-24.3.md) enables animated liquids by default for new profiles, Standard and Explosive 2.0. Classic keeps the original textures. Use **F4 > Advanced options > Liquids** to switch. Try [LiquidLab](test-maps/LiquidLab.wad) with Doom II on MAP01 to compare the pools. The update also adds optional voxel gibs and improves TuinBlood lighting.
+
 The [December 24 effects update](docs/changes/RELEASE-2026-12-24.2.md) adds dark green stains as barrel waste dries, sideways blood spray and moving gib trails. Standard now uses QuakeVR rocket explosions.
 
-The [December 24 release](docs/changes/RELEASE-2026-12-24-RETROBLOODPLUS.md) makes **RetroBloodPlus** the default for new profiles and Standard, adds toxic barrel splashes and bouncing sparks, improves flashlight fog and dust, and lets controller players advance the tally with A.
+The [December 24 release](docs/changes/RELEASE-2026-12-24-RETROBLOODPLUS.md) made **RetroBloodPlus** (now TuinBlood) the default for new profiles and Standard, adds toxic barrel splashes and bouncing sparks, improves flashlight fog and dust, and lets controller players advance the tally with A.
 
 The [December 23 lighting update](docs/changes/RELEASE-2026-12-23-LIGHTS-CREDITS-LIBREQUAKE.md) restores **Standard/Explosive 2.0 light bleed**, adds **F7 credits and licences**, replaces the backpack with **LibreQuake artwork**, and adds the supplied **TE application icon**. Restart, reselect your preset in F4 and apply it to restore lighting in an existing profile.
 
@@ -136,7 +138,9 @@ The November 1 release adds **in-game LAN hosting and browsing**, **mid-match jo
 
 Previous updates include **Camera Director (F9)** with saved wall-camera layouts, per-level takes, replay and take deletion; an **Arcade / Hall of Fame** mode with per-level scores; a smoothly interpolated slow-motion weapon wheel; and Toasty once per level on a randomly chosen early gib. It also includes key pickup hands, helmet mugshots, HUD refinements and hold-to-peek controls.
 
-Surface-coloured destruction, refined weapon impacts, liquid splashes and native VoxelDoom support remain included. Load VoxelDoom v2.4 separately through the launcher; it is not bundled.
+Surface-coloured destruction, refined weapon impacts, liquid splashes and native VoxelDoom support remain included. Load VoxelDoom v2.4 separately through the launcher.
+
+For optional voxel gibs, select **VoxelDoom_v2.4.pk3** and **nashgore_voxels_official.pk3** in either order. Enable Voxel models, TuinBlood and blood spray. The official add-on uses Daniel "Cheello" Peterson's models for Nash Muhandes's NashGore NEXT. Tuin loads ten airborne and ten resting frames and handles movement, impacts and rewind natively. Six pieces can tumble from a gibbed body, bounce twice and remain for up to 12 seconds, with a limit of 96 pieces. Neither pack is bundled. The base nashgore.pk3 is unnecessary and ignored when paired with its voxel pack. This adapter does not execute ZScript or implement NashGore menus, ice chunks or sticky gibs.
 
 Type `johnromerogod` for the optional sticky/drunken rocket cheat. Right-click launches 25 rockets along your aim before they begin wandering; child rockets never multiply. A shaking Doomguy popup and Toasty sound mark the toggle.
 
@@ -280,4 +284,4 @@ Experimental local trial: F4 > Destruction > Destruction and doors > **Split sli
 
 Optional [ammo-scaled boss encounters and Doom-font boss bars](BOSS-HEALTH.md) are available in F4 > Gameplay > Combat and arenas.
 
-The main menu celebrates New Year, Valentine's Day, April Fools, Easter Sunday/Monday, King's Day, Liberation Day, Halloween, Sinterklaas, Christmas (December 25 and 26), and New Year's Eve. Christmas brings falling pixel snow; New Year brings pixel fireworks. Greetings follow the local calendar, including Easter and the King's Day Sunday exception. Overlapping holidays alternate, and game birthdays remain available.
+The main menu celebrates New Year, Valentine's Day, April Fools, Easter Sunday/Monday, King's Day, Liberation Day, Halloween, Sinterklaas, Christmas (December 24 through 26), and New Year's Eve. Christmas brings falling pixel snow; New Year brings pixel fireworks. Greetings follow the local calendar, including Easter and the King's Day Sunday exception. Overlapping holidays alternate, and game birthdays remain available.

@@ -27,6 +27,7 @@ extern "C" void M_StartControlPanel(void);
 #include "retro_hud.h"
 namespace doom3d {void lowerWeaponForFlashlight();}
 #include "tuin_engine_logo.h"
+#include "../../assets/liquid_maps.inc"
 extern "C" int menu_brand_hires;
 #include "../video_player.h"
 #include "../replay_look.h"
@@ -106,6 +107,40 @@ std::vector<std::array<float,2>> oldHeights;
 float renderFraction=1;
 uint64_t tickTime;
 GpuTextureRef engineBrandTexture;
+GpuTextureRef liquidAtlas;
+// Keep the sixteen maps together so the material fits the existing sampler budget.
+static void prepareLiquidAtlas(){
+    if(liquidAtlas||!settings.enhancedLiquids)return;
+    SDL_Surface *atlas=SDL_CreateSurface(1024,1024,SDL_PIXELFORMAT_RGBA32);
+    if(!atlas)I_Error("Liquid atlas allocation failed");
+    const auto *data=liquidMaps;
+    for(int i=0;i<16;++i){
+        auto *tile=SDL_LoadPNG_IO(SDL_IOFromConstMem(data,liquidSizes[i]),true);
+        SDL_Rect rect={(i%4)*256,(i/4)*256,256,256};
+        // Keep the 128px liquid artwork pixel sharp through atlas expansion.
+        // Normals and displacement stay filtered for continuous motion.
+        const bool artwork=i<=4||i==10||i==11;
+        if(!tile||!SDL_SetSurfaceBlendMode(tile,SDL_BLENDMODE_NONE)||
+           !SDL_BlitSurfaceScaled(tile,nullptr,atlas,&rect,artwork?SDL_SCALEMODE_NEAREST:SDL_SCALEMODE_LINEAR))
+            I_Error("Liquid tile %d: %s",i,SDL_GetError());
+        SDL_DestroySurface(tile);
+        data+=liquidSizes[i];
+    }
+    liquidAtlas=gpuCreateTexture(GpuFormat::RGBA8,1024,1024,atlas->pixels,atlas->pitch);
+    SDL_DestroySurface(atlas);
+}
+static int enhancedLiquidKind(int pic,bool flat){
+    char name[9]={};
+    if(flat)memcpy(name,lumpinfo[firstflat+pic].name,8);
+    else R_TextureName(pic,name);
+    // Exact animation families only. Leave custom WAD materials alone.
+    static const char *names[]={"FWATER","BLOOD","SLIME0","NUKAGE","LAVA","WFALL","BFALL","SLIFALL","SFALL","LLFALL"};
+    for(int i=flat?0:5;i<(flat?5:10);++i){
+        auto len=strlen(names[i]);
+        if(!strncmp(name,names[i],len)&&name[len]>='1'&&name[len]<=(i==2?'8':'4')&&!name[len+1])return i+1;
+    }
+    return 0;
+}
 float engineBrandAspect=3.f;
 static void loadEngineBrand(){
     if(engineBrandTexture)return;
@@ -356,6 +391,7 @@ void sceneInit(SDL_Window *window) {
     if(paletteOption&&paletteOption+1<myargc)settings.palette=atoi(myargv[paletteOption+1])!=0;
 }
 void sceneShutdown() {
+    liquidAtlas.reset();
     I_Render3DGuideShutdown();
     graffitiShutdown();
     pictureWallShutdown();
@@ -501,6 +537,10 @@ SurfaceBinding surfaceBinding(int key) {
         }
         binding.cycleMean[3]=floor;
     }
+    if(settings.enhancedLiquids&&liquidAtlas&&(flat||key>=0)&&!image.glassFrame){
+        int kind=enhancedLiquidKind(pic,flat);
+        if(kind)binding.cycleMean[3]=-float(kind);
+    }
     return binding;
 }
 void screenQuad(std::vector<Vertex> &out,float x,float y,float w,float h,float u0,float v0,float u1,float v1,float light,unsigned mode) {
@@ -528,6 +568,7 @@ FrameView prepareFrame(int w,int h) {
     const bool spikes=M_CheckParm((char*)"-profilespikes")!=0;
     uint64_t diag=spikes?SDL_GetTicksNS():0;double stages[6]={};
     auto stamp=[&](int n){if(spikes){auto now=SDL_GetTicksNS();stages[n]=(now-diag)/1e6;diag=now;}};
+    if(worldPending)prepareLiquidAtlas();
     if(Menu_BrandOpen())loadEngineBrand();
     FrameView view={};Uniforms &camera=view.camera;
     uint64_t prepareStart=profileStart();
@@ -891,13 +932,31 @@ bool renderCheckDue() {
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestRetroSplatPixels(const unsigned char *bgra,int width,int height,int stride){
     if(!bgra)I_Error((char*)"Retro splat visual fixture did not produce pixels");
-    int black=0,red=0,total=0;
-    for(int y=height*60/100;y<height*80/100;++y)for(int x=width*4/100;x<width*35/100;++x){
-        const unsigned char *p=bgra+y*stride+x*4;int r=p[2],g=p[1],b=p[0];
-        black+=!r&&!g&&!b;red+=r>40&&r>3*g&&r>3*b;++total;
+    const char *tint=getenv("DOOM_TEST_SPLAT_TINT");
+    int channel=tint?(!strcmp(tint,"blue")?0:1):2;
+    int black=0,coloured=0,total=0;
+    double pigmentSum=0;
+    // The distant wet patch catches the bright room reflection that
+    // previously turned blue and green pigment grey.
+    int y0=tint?height*31/80:height*60/100,y1=tint?height*36/80:height*80/100;
+    int x0=tint?width*36/128:width*4/100,x1=tint?width*60/128:width*35/100;
+    for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){
+        const unsigned char *p=bgra+y*stride+x*4;
+        int other=std::max(p[(channel+1)%3],p[(channel+2)%3]);
+        black+=!p[channel]&&!other;
+        pigmentSum+=std::max(0,int(p[channel])-other);
+        coloured+=p[channel]>40&&p[channel]>(channel==1?2:3)*other;
+        ++total;
     }
-    if(black>total/100||red<total/(getenv("DOOM_TEST_RETRO_SPLAT_LOOK")?50:4))I_Error((char*)"Retro splats regressed to black stripes or thin dark streaks: %d black / %d red / %d pixels",black,red,total);
-    printf("PASS Retro splat rendering: %d red pixels, %d black pixels; original projection and palette colouring\n",red,black);
+    if(getenv("DOOM_TEST_SPLAT_DIM")){
+        double mean=pigmentSum/total;
+        if(mean<2||mean>30)I_Error("Dim blood missing or too bright: %.2f",mean);
+        printf("PASS Dim floor blood: mean red excess %.2f\n",mean);
+        return;
+    }
+    int minimum=tint?total*3/5:total/(getenv("DOOM_TEST_RETRO_SPLAT_LOOK")?50:4);
+    if(black>total/100||coloured<minimum)I_Error((char*)"Retro splats lost colour: %d black / %d %s / %d pixels",black,coloured,tint?tint:"red",total);
+    printf("PASS Retro splat rendering: %d %s pixels, %d black pixels\n",coloured,tint?tint:"red",black);
 }
 
 #endif

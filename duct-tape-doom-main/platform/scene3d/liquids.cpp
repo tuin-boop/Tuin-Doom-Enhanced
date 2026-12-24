@@ -1,6 +1,7 @@
 /* Ripple rings, spouts and bubbles where things enter or move in or are
    shot into liquids. */
 #include "internal.h"
+#include "../../assets/liquid_splashes.inc"
 extern "C" {
 #include "p_solid.h"
 #include "../audio/impact_synth.h"
@@ -39,6 +40,33 @@ static void spout(float x,float y,int sector,float power=1) {
     if(spouts.size()>=16)spouts.erase(spouts.begin());
     spouts.push_back({x,y,now,sector,(uint32_t)leveltime*2654435761u^(uint32_t)(randomRange(0,1)*16777216),power});
 }
+#ifdef DOOM_TEST_DRIVER
+extern "C" void I_TestLiquidView(const char *name){
+    mobj_t *player=players[displayplayer].mo;
+    int pic=W_CheckNumForName((char*)name)-firstflat;
+    if(pic<0||pic>=numflats)I_Error("Missing liquid fixture flat");
+    float a=player->angle*(2*doomPi/4294967296.f);
+    float x=units(player->x)+std::cos(a)*96,y=units(player->y)+std::sin(a)*96;
+    int index=int(R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector-sectors);
+    for(int i=0;i<numsectors;++i){
+        sectors[i].floorpic=pic;
+        auto &m=sectorMist[i];
+        m.liquid=true;m.hot=liquidLook(pic)==LIQUID_LOOK_HOT;m.thick=liquidLook(pic)!=LIQUID_LOOK_WATER;
+        m.toxic=!strncmp(name,"NUKAGE",6);m.reflective=!m.thick;
+        m.color=averageColor(lumpImage(firstflat+pic,true));
+    }
+    if(const char *time=getenv("DOOM_TEST_LTP_TIME"))leveltime=int(atof(time)*TICRATE);
+    const char *look=getenv("DOOM_TEST_LTP_LOOK");
+    pitch=look?float(atof(look)):-.39f;
+    if(getenv("DOOM_TEST_LTP_LIGHT"))flashlightOn=true;
+    if(getenv("DOOM_TEST_LTP_SPLASH")){
+        splashLevelSerial=r_levelserial;spouts.clear();spout(x,y,index);spouts.back().born-=7.f/TICRATE;
+        ripple(x,y,index,32,true);rings.back().born-=7.f/TICRATE;
+    }
+    if((surfaceBinding(-1-firstflat-pic).cycleMean[3]<0)!=bool(settings.enhancedLiquids))I_Error("Liquid material selection failed");
+    printf("PASS liquid material %s enabled %d\n",name,settings.enhancedLiquids);
+}
+#endif
 // A body coming down in a liquid: a plunge (buildPlunges) and a ring wider
 // than the body. How hard is its fall (units a tic) times its weight (mass
 // 100, a zombieman's, counts as 1): a body slumping in throws about 0.6, a
@@ -173,10 +201,35 @@ static std::array<float,3> crestOf(int sector,float fresh) {
 // raise a lower, fatter, sparser spout that takes longer. Laid out across
 // the view like a sprite and rebuilt each frame from the spout's seed;
 // stepped by frameTics, colored from the liquid's own to its brightest texel.
+// ProjectRemap GSPH/HSPH use luminance as coverage. Decode once into
+// a padded sheet so animation never uploads a new frame on impact.
+static constexpr int splashSheet=100000410;
+static void prepareSplashSheet(){
+    if(images.count(-1-splashSheet))return;
+    constexpr int width=66*8,height=130*7;
+    std::vector<byte> pixels(width*height*4,0);
+    const auto *data=splashFrames;
+    for(int frame=0;frame<52;++frame){
+        auto *png=SDL_LoadPNG_IO(SDL_IOFromConstMem(data,splashSizes[frame]),true);
+        auto *rgba=png?SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32):nullptr;
+        SDL_DestroySurface(png);
+        if(!rgba||rgba->w!=64||rgba->h!=128)I_Error("Invalid splash frame %d",frame);
+        for(int y=0;y<128;++y)for(int x=0;x<64;++x){
+            auto p=(const byte*)rgba->pixels+y*rgba->pitch+x*4;
+            auto dest=pixels.data()+4*((frame/8*130+1+y)*width+frame%8*66+1+x);
+            dest[0]=dest[1]=dest[2]=255;dest[3]=byte(std::sqrt(p[0]/255.f)*p[3]);
+        }
+        SDL_DestroySurface(rgba);data+=splashSizes[frame];
+    }
+    Image im;im.width=width;im.height=height;
+    im.texture=gpuCreateTexture(GpuFormat::RGBA8,width,height,pixels.data(),width*4);
+    images.emplace(-1-splashSheet,std::move(im));
+}
 static void buildSpouts(const Uniforms &camera) {
     float now=gameSeconds();
+    if(settings.enhancedLiquids)prepareSplashSheet();
     spouts.erase(std::remove_if(spouts.begin(),spouts.end(),[&](const Spout &s){
-        return now<s.born-0.1f||(now-s.born)*TICRATE>(sectorMist[s.sector].thick?36:22);}),spouts.end());
+        return now<s.born-0.1f||(now-s.born)*TICRATE>(settings.enhancedLiquids?26:(sectorMist[s.sector].thick?36:22));}),spouts.end());
     float rx=camera.right[0],ry=camera.right[1],rl=std::hypot(rx,ry);
     if(rl<1e-3f){rx=1;ry=0;}else{rx/=rl;ry/=rl;}
     auto ease=[](float u){u=std::clamp(u,0.0f,1.0f);return 1-(1-u)*(1-u);};
@@ -209,6 +262,24 @@ static void buildSpouts(const Uniforms &camera) {
                 float side=(i-(n-1)*0.5f)*2;
                 pixelBlock(crestVertices,camera,s.x+rx*side,s.y+ry*side,floor,2,1,tint,true,nullptr,false,&crestCells);
             }
+        }
+        if(settings.enhancedLiquids){
+            int frame=std::clamp(int((now-s.born)*TICRATE),0,25);
+            if(sectorMist[s.sector].hot||sectorMist[s.sector].toxic)frame+=26;
+            float size=std::min(height*1.35f,ceiling-floor);
+            if(size<=0)continue;
+            float ambient=roomLightAt(s.x,s.y,&sector,light);
+            auto lamps=bakedLightAt(s.x,s.y,floor+size*.35f,&sector);
+            auto rgb=thick?albedo[2]:foam(albedo[2],.70f,1.f);
+            for(int k=0;k<3;++k)rgb[k]*=std::clamp(ambient+lamps[k],0.f,1.f);
+            auto vertex=[&](float u,float v){
+                float side=(u-.5f)*size*.57f;
+                Vertex p={s.x+rx*side,s.y+ry*side,floor+size*(1-v),
+                          float(frame%8*66+1)+64*u,float(frame/8*130+1)+128*v,1,MODE_SPRITE|MODE_RGBA_EFFECT};
+                p.red=rgb[0];p.green=rgb[1];p.blue=rgb[2];return p;
+            };
+            quad(effectBatches[splashSheet],vertex(0,0),vertex(1,0),vertex(1,1),vertex(0,1));
+            continue;
         }
         float x=0,split=height*(0.45f+random()*0.15f);
         for(float z=0;z<split;z+=block) {

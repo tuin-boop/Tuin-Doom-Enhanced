@@ -61,7 +61,7 @@ layout(std140,set=3,binding=2) uniform Fog FOG_BLOCK;
 // down in the view's frame (rgb; weaponProbe in scene3d/weapon.cpp).
 // frameMean, cycleMean: a liquid flat's average color at this crossfade and
 // over its whole animation; cycleMean.a is the contrast it keeps far away,
-// 0 for everything that is not a liquid (surfaceBinding in scene3d/scene.cpp).
+// negative for enhanced material IDs and zero for other surfaces.
 // frameMean.a is 1 on ice floors (iceFlat): deep grooves, glassy shine;
 // worn plates add 16 to it (wornPlate in scene3d/scene.cpp).
 layout(std140,set=3,binding=3) uniform Blend { float blend; vec4 weaponProbe[6]; vec4 frameMean; vec4 cycleMean; };
@@ -80,6 +80,7 @@ layout(location=0) out vec4 outColor;
 #include "world/shore.glsl"
 #include "world/wear.glsl"
 #include "world/weapon.glsl"
+#include "world/liquids.glsl"
 #include "world/mirror.glsl"
 // The classic flashlight's light, gathered apart from pulse (classicBeam).
 vec3 beamLight=vec3(0);
@@ -93,6 +94,13 @@ vec3 lampLight=vec3(0);
 float plateWear=-1.0;
 #include "world/sprite_light.glsl"
 #include "world/surface_light.glsl"
+vec3 roomIllumination(SectorLit lit,bool mapped,vec3 lampTint,float light) {
+    if(mapped&&c.bake.x>0.0&&c.effects.z==0.0) {
+        vec3 colored=lit.baked.rgb+lit.bounce*c.bake.y*c.bake.w;float peak=max(colored.r,max(colored.g,colored.b));
+        if(peak>0.0) lampTint=mix(vec3(1),colored/peak,peak/(peak+lit.shown)*bakeOverloadScale(colored));
+    }
+    return vec3(light)*lampTint*mix(vec3(1),c.sun.rgb,lit.sunShare)*mix(vec3(1),c.fx.yzw,lit.skyShare);
+}
 void main() {
     // Isolated identification hologram: palette detail, green scan bands and face shading.
     if((vMode&0x40000000u)!=0u){
@@ -214,6 +222,7 @@ void main() {
         float detail=mix(1.0,cycleMean.a,smoothstep(192.0,1024.0,reach));
         color.rgb=max(cycleMean.rgb+(color.rgb-frameMean.rgb)*detail,vec3(0))*poolTone(vWorld.xy);
     }
+    if(!sprite&&!blood&&cycleMean.a<0.0&&c.effects.z==0.0)animateLiquid(color.rgb,normal);
     // Screen overlays do not use the sun atlas. sunU=-2 marks an explicit
     // overlay opacity in sunV, including soft PNG edges and fading flashes.
     bool overlayOpacity=sprite&&(vMode&MODE_SCREEN)!=0u&&vSun.x==-2.0;
@@ -226,21 +235,70 @@ void main() {
     outColor=color;return;
 #endif
     if(retroSplat){
-        // Retro colours its floor masks with COLORMAP[186], mixes that
-        // with the floor at 50%, then snaps the result to PLAYPAL. A GPU
-        // alpha blend alone leaves thin, muddy brown patches instead.
+        // Keep the COLORMAP shade for each blood type.
         vec3 paint=texelFetch(palette,ivec2(int(vStatic&255u),0),0).rgb;
         vec3 floorPaint=indexed(nextImage,palette,vec2(vWorld.x,-vWorld.y),false,true).rgb;
-        vec3 mixed=mix(floorPaint*clamp(vLight,0.0,1.0),paint,.5);
+
+        // The masks use sprite UVs but receive light as a horizontal surface.
+        vec3 up=vec3(0,0,1);
+        uint floorId=vMode>>MODE_SECTOR_SHIFT;
+        bool onFloor=floorId!=0u&&c.effects.z==0.0;
+        SectorLit floorLit=sectorLighting(up,onFloor,floorId-1u,bakeFlags);
+        vec3 roomLight=roomIllumination(floorLit,onFloor,vec3(1),floorLit.light);
+        float beam=0.0;
+        if(c.effects.z==0.0){
+            vec3 lamps=floorLit.bounce*c.bake.y;
+            if(onFloor&&c.bake.x>0.0)
+                lamps+=floorLit.baked.rgb*bakeKept(floorLit.baked.rgb,bakeHeadroom(floorLit.shown));
+            lamps*=floorLit.occlusion;
+            roomLight+=lamps*bakeOverloadScale(lamps)+c.flashlightTint.rgb;
+            uvec2 mask=vLightMask;
+            float stipple=flashStipple(vWorld,up);
+            while(any(notEqual(mask,uvec2(0)))){
+                uint word=mask.x!=0u?0u:1u;
+                uint i=word*32u+uint(findLSB(mask[word]));
+                mask[word]&=mask[word]-1u;
+                float live=onFloor&&c.bake.x>0.0?1.0-lights[i].baked:1.0;
+                if(live<=0.0)continue;
+                float amount=flashAt(vWorld,up,i,stipple)*flashFacing(vWorld,up,i)*live;
+                if(classicBeam(i))beam=max(beam,saturate(amount));
+                else roomLight+=lights[i].color.rgb*amount;
+            }
+        }
+        vec3 shine=vec3(0);
         // Preserve the Retro mask and palette while wet paint mirrors the room.
         if((vMode&MODE_MIRROR_FLOOR)!=0u&&c.water.z>0.0&&c.effects.z==0.0){
             vec2 uv=(gl_FragCoord.xy-c.water.xy)*c.water.zw;
             vec2 ripple=sin(vWorld.xy*.52+c.fog.w)+cos(vWorld.yx*.37-c.fog.w);
             vec3 room=textureLod(reflection,clamp(uv+ripple*.0015,vec2(.002),vec2(.998)),0.0).rgb;
             float grazing=1.0-abs(normalize(c.eye.xyz-vWorld).z);
-            mixed+=room*(.28+.46*grazing)*vTint.r;
+            shine=room*(.28+.46*grazing)*vTint.r;
         }
-        outColor=vec4(texelFetch(paletteLUT,ivec3(round(clamp(mixed,0.0,1.0)*31.0)),0).rgb,1.0);
+        // Use the floor and reflection brightness without picking up their
+        // hue or snapping the blend to a brown or grey palette entry.
+        uint tint=vStatic>>8u;
+
+        // Only the light reflected by this pigment contributes to its body.
+        int channel=tint==1u?2:tint==2u?1:0;
+        float exposure=saturate(roomLight[channel]);
+        float base=(.75*paint[channel]+.5*dot(floorPaint,vec3(.299,.587,.114)))*exposure;
+        base+=.24*beam;
+        float value=round(saturate(base+dot(shine,vec3(.299,.587,.114)))*31.0)/31.0;
+        vec3 hue=tint==1u?vec3(.07,.10,1.0):tint==2u?vec3(.40,1.0,.30):vec3(1.0,.055,.095);
+        if(tint==0u){
+            // World-space grain stays continuous across overlapping masks.
+            ivec2 cell=ivec2(floor(vWorld.xy));
+            float grain=float(tileHash(cell,173u)&255u)/255.0;
+            float pool=float(tileHash(ivec2(floor(vWorld.xy*.35)),61u)&255u)/255.0;
+            float wet=vTint.r;
+            float depth=.57+.48*grain+.29*pool;
+            float body=round(saturate(base*depth*(.72+.28*wet))*31.0)/31.0;
+            float grazing=1.0-abs(normalize(c.eye.xyz-vWorld).z);
+            float glint=wet*smoothstep(.70,1.0,grain)*(.08*grazing*exposure+.32*beam)*(.4+.6*pool);
+            vec3 reflected=shine/(1.0+.55*shine);
+            vec3 gloss=reflected*vec3(1.20,.69,.65)+glint*vec3(1.0,.62,.56);
+            outColor=vec4(body*hue+min(gloss,vec3(.55,.38,.35)),1.0);
+        }else outColor=vec4(value*hue,1.0);
 #if !defined(REFLECT)&&!defined(CUTOUT)&&!defined(COVERAGE)
         gl_FragDepth=gl_FragCoord.z;
 #endif
@@ -295,11 +353,7 @@ void main() {
     // by bounce take their color, not the flat level's grey. Sprites and the
     // weapon bring theirs from the CPU (lampTint in baked_lighting.h).
     vec3 lampTint=!sprite&&(vMode&MODE_ROCK)!=0u?vec3(1):unpackUnorm4x8(vLampTint).rgb;
-    if(mapped&&c.bake.x>0.0&&c.effects.z==0.0) {
-        vec3 colored=lit.baked.rgb+lit.bounce*c.bake.y*c.bake.w;float peak=max(colored.r,max(colored.g,colored.b));
-        if(peak>0.0) lampTint=mix(vec3(1),colored/peak,peak/(peak+lit.shown)*bakeOverloadScale(colored));
-    }
-    vec3 illumination=vec3(light)*lampTint*mix(vec3(1),c.sun.rgb,lit.sunShare)*mix(vec3(1),c.fx.yzw,lit.skyShare),specular=vec3(0);
+    vec3 illumination=roomIllumination(lit,mapped,lampTint,light),specular=vec3(0);
     vec3 pickupTint=vec3(1);
     if(c.effects.z==0.0) {
         // Sprites carry their baked light (and, without detail, their
@@ -340,6 +394,9 @@ void main() {
         vec2 at=c.effects.x==2.0?sharpen(uv,texelPixel+c.texFilter.x):uv;
         emission=maskAt(image,at,c.effects.x>0.0);
         if(blend>0.0) emission=mix(emission,maskAt(nextImage,at,c.effects.x>0.0),blend);
+        // Keep the emitted light attached to the moving hot channels and foam.
+        if(cycleMean.a==-5.0||cycleMean.a==-10.0)emission=smoothstep(.35,.85,color.r);
+        if(cycleMean.a==-4.0||cycleMean.a==-9.0)emission=smoothstep(.22,.91,color.g)*.82;
         // MODE_DEAD_GLOW: a shot-out lamp or screen. What glowed is a dead,
         // dark tube or screen; the housing around it keeps its shading.
         if(dead||unpowered) {
@@ -399,6 +456,7 @@ void main() {
         }
     }
     color.rgb+=specular;
+    if(!sprite&&!blood&&c.effects.z==0.0&&(cycleMean.a==-2.0||cycleMean.a==-7.0))color.rgb*=vec3(1,.17,.14);
     if(mapped&&(bakeFlags&FEATURE_CAUSTICS)!=0u&&(abs(normal.z)<=0.5||(normal.z<-0.5&&(bakeFlags&FEATURE_CEILING_CAUSTICS)!=0u))) color.rgb+=caustics(vWorld,normal,sector,false);
     // FEATURE_CAUSTICS_SPRITES: things in the world (not the weapon or effect sprites)
     // near liquids catch the caustics too, in their own colors so the painted
@@ -415,6 +473,19 @@ void main() {
             color.rgb=color.rgb*(1.0-.18*vTint.r)+reflected*(.48+.38*grazing)*vTint.r;
         }else liquidMirror(color,albedo);
     }
+    // Preserve the blue ramp through additive lighting and reflected walls.
+    if(!sprite&&!blood&&cycleMean.a==-1.0&&c.effects.z==0.0){
+        float energy=max(color.b,max(color.r,color.g));
+        vec3 blue=vec3(.06,.69,1.0)*min(energy*.96,.82);
+        color.rgb=mix(color.rgb,blue,.83);
+    }
+    if(!sprite&&!blood&&cycleMean.a==-5.0&&c.effects.z==0.0){
+        // The molten channels are self-lit. Limit the second pass of orange room light.
+        color.rgb=mix(albedo,color.rgb,.18);
+    }
+    // Share the detailed sky's continuous-color marker in the main view.
+    if(!sprite&&!blood&&cycleMean.a<0.0&&c.effects.z==0.0&&color.a==1.0
+       &&!(c.water.z==0.0&&c.water.w>0.0))color.a=254.0/255.0;
     // Outdoor haze (c.haze, Game_Sun): surfaces under open sky fade toward
     // the sky's horizon color with distance, so far walls meet the sky.
     if(mapped&&c.haze.w>0.0&&(vMode&MODE_SCREEN)==0u&&sectorInfo[sector].w>0.0) {
