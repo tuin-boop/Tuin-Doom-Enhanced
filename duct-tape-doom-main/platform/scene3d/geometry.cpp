@@ -40,6 +40,34 @@ void quad(std::vector<Vertex> &out,Vertex a,Vertex b,Vertex c,Vertex d) {
 #include "dig_wall_mesh.inc"
 #include "dig_flat_mesh.inc"
 #include "solid_mesh.inc"
+// Only reject whole bounds outside a side plane. Secondary views may see
+// behind the player, so keep their complete geometry and simulation.
+struct DamageView {
+    struct Plane {lab::Vec n;float offset;};
+    Plane planes[4];
+    bool enabled;
+    explicit DamageView(const Uniforms &c):enabled(p_destruction2 &&
+        c.projection[0]>0 && c.projection[1]>0 && !reflectionActive &&
+        !settings.windowGlass && !teleporterPreview.active &&
+        !M_CheckParm((char*)"-nodamagecull")) {
+        if(!enabled)return;
+        for(int i=0;i<4;++i){
+            const auto &axis=i<2?c.right:c.up;
+            float k=c.projection[i/2]*(i%2?1.f:-1.f);
+            lab::Vec n{c.forward[0]+k*axis[0],c.forward[1]+k*axis[1],c.forward[2]+k*axis[2]};
+            planes[i]={n,n.x*c.eye[0]+n.y*c.eye[1]+n.z*c.eye[2]-4.f*lab::length(n)};
+        }
+    }
+    bool visible(lab::Vec lo,lab::Vec hi) const {
+        if(!enabled)return true;
+        for(const auto &plane:planes){
+            const auto &n=plane.n;
+            // Test the corner furthest inside, allowing four units of edge padding.
+            if(n.x*(n.x<0?lo.x:hi.x)+n.y*(n.y<0?lo.y:hi.y)+n.z*(n.z<0?lo.z:hi.z)<plane.offset)return false;
+        }
+        return true;
+    }
+};
 #include "destruction2_render.inc"
 #include "moving_door_damage.inc"
 #include "solid_map_mesh.inc"
@@ -831,6 +859,7 @@ void geometry(const Uniforms &camera,float fraction) {
     teleporterPreviewPrepare(camera);
     skyVertices.clear();
     const auto &skyTop=skyTops(fraction);
+    const DamageView damageView(camera);
     timing(2);
     if(!buildSolidScene(fraction)){
         flatGeometry(skyTop);timing(3);
@@ -842,14 +871,14 @@ void geometry(const Uniforms &camera,float fraction) {
         auto digDiag=SDL_GetTicksNS();
         buildDigMesh();
         auto solidDiag=SDL_GetTicksNS();
-        buildSolidMapMesh();
+        buildSolidMapMesh(damageView);
         prepareSolidCraterTiles();
         auto doneDiag=SDL_GetTicksNS();
         if(M_CheckParm((char*)"-profileskins")&&gametic%5==0)printf("DOORGEOM tic %d wall %.3f dig %.3f solid %.3f ms\n",gametic,(digDiag-wallDiag)/1e6,(solidDiag-digDiag)/1e6,(doneDiag-solidDiag)/1e6);
     }
     timing(4);collectSurfaceLights();timing(5);
     buildImpacts(camera);
-    buildD2Fragments();
+    buildD2Fragments(damageView);
     buildGlass(camera);
     timing(6);static std::vector<Caster> casters;casters.clear();
     const Flash *beam=settings.flashlightShadows&&flashlightOn&&camera.effects[2]==0&&flashes.count&&flashes.lights[0].direction[3]>0?&flashes.lights[0]:nullptr;

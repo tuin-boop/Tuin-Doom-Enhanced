@@ -12,6 +12,7 @@
    pipelining/presentation instead of the profiler's per-frame GPU fence.
    Combat reports median/p95/p99/max intervals and the number over budget;
    the first second is warmup, and fired cells verify that combat ran.
+   -walk-save path measures standing and alternating forward/backward walking in walk.csv.
    -profile-save path profiles four views at a copied save position.
    -rocket-save path fires eight rockets from a copied save's fixed viewpoint,
    then measures the damaged scene until 26 seconds. Uses GPU synchronization
@@ -98,6 +99,7 @@ static double combat_times[120000],combat_intervals[120000];static int combat_co
 static uint64_t combat_previous;
 static const char *door_save;
 static int rocket_save,rocket_start,rocket_shots,rocket_capture;
+static int walk_save,walk_start;
 static int saved_view,saved_realtime;static fixed_t saved_z;static angle_t saved_angle;
 static int monster_test, monster_sim;
 static void out(const char *format, ...);
@@ -545,7 +547,7 @@ void I_TestFrame(void)
     case START:
         if (gamestate != GS_LEVEL || !players[consoleplayer].mo) return;
         if (!I_Render3DIsAccelerated()) I_Error("Performance smoke: the GPU renderer is off");
-        if(rocket_save){int count=0;SDL_Window **windows=SDL_GetWindows(&count);for(int i=0;i<count;++i)SDL_HideWindow(windows[i]);SDL_free(windows);}
+        if(rocket_save||walk_save){int count=0;SDL_Window **windows=SDL_GetWindows(&count);for(int i=0;i<count;++i)SDL_HideWindow(windows[i]);SDL_free(windows);}
         {
             boolean saved=debugnotarget;debugnotarget=false;
             const char *code="notarget";
@@ -721,6 +723,15 @@ void I_TestFrame(void)
                 if(!changed)I_Error("Switch test found no switch textures");
                 out("Changed %d switch textures after the initial lighting bake.\n",changed);
             }
+            if(walk_save){
+                char path[512];snprintf(path,sizeof(path),"%s/walk.csv",out_dir);
+                fclose(csv);csv=fopen(path,"w");if(!csv)I_Error("Cannot open walk timings");
+                fputs("tick,walking,x,y,frame_ms,fragments,corpses\n",csv);
+                players[consoleplayer].cheats|=CF_GODMODE;
+                out("Walk test E%dM%d, Destruction 2.0=%d\n",gameepisode,gamemap,p_destruction2);
+                paused=false;walk_start=gametic;combat_previous=0;state=DOOR;
+                I_Render3DProfile(0,0);return;
+            }
             if(door_save&&!saved_view) {
                 if(monster_test){monster_snapshot(0);I_Render3DScreenshot();}
                 fclose(csv);char path[512];snprintf(path,sizeof(path),"%s/door.csv",out_dir);csv=fopen(path,"w");
@@ -841,6 +852,25 @@ void I_TestFrame(void)
         return;
     }
     case DOOR: {
+        if(walk_save){
+            extern boolean gamekeydown[];
+            extern int key_up,key_down;
+            int tick=gametic-walk_start,walking=(tick/(4*TICRATE))%2;
+            uint64_t stamp=SDL_GetTicksNS();
+            mobj_t *mo=players[consoleplayer].mo;
+            static int last=-1,corpses,frags;
+            if(last!=tick){
+                last=tick;corpses=0;SV_D2Fragments(&frags);
+                for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next)
+                    if(t->function.acp1==(actionf_p1)P_MobjThinker&&(((mobj_t*)t)->flags&MF_CORPSE))++corpses;
+            }
+            if(combat_previous)fprintf(csv,"%d,%d,%.2f,%.2f,%.4f,%d,%d\n",tick,walking,mo->x/(double)FRACUNIT,mo->y/(double)FRACUNIT,(stamp-combat_previous)/1e6,frags,corpses);
+            combat_previous=stamp;
+            gamekeydown[key_up]=walking&&!(tick/TICRATE%2);
+            gamekeydown[key_down]=walking&&(tick/TICRATE%2);
+            if(tick>=16*TICRATE){fclose(report);fclose(csv);state=FINISHED;I_Quit();}
+            return;
+        }
         uint64_t now=SDL_GetTicksNS();double elapsed=(now-combat_start)/1e9;
         if(rocket_save){
             int tick=gametic-rocket_start,count=0;SV_D2Fragments(&count);
@@ -893,6 +923,7 @@ int main(int argc, char **argv)
     {
         if (!strcmp(argv[i], "-maps") && i + 1 < argc) map_filter = argv[++i];
         else if (!strcmp(argv[i], "-rocket-save") && i + 1 < argc) {door_save=argv[++i];saved_realtime=1;rocket_save=1;}
+        else if (!strcmp(argv[i], "-walk-save") && i + 1 < argc) {door_save=argv[++i];walk_save=saved_realtime=1;}
         else if (!strcmp(argv[i], "-live-save") && i + 1 < argc) {door_save=argv[++i];saved_realtime=1;}
         else if (!strcmp(argv[i], "-profile-save") && i + 1 < argc) {door_save=argv[++i];saved_view=1;}
         else if (!strcmp(argv[i], "-door-save") && i + 1 < argc) door_save=argv[++i];
@@ -931,6 +962,8 @@ int main(int argc, char **argv)
             if (file) { fclose(file); args[count++] = "-graphics"; args[count++] = graphics_path; }
         }
     }
+    // Hidden windows have no swapchain to limit outstanding uploads.
+    if (walk_save) args[count++] = "-waitrendercheck";
     if (!skill_given) { args[count++] = "-skill"; args[count++] = "4"; }
     args[count++] = "-warp"; args[count++] = "1"; args[count++] = "1";
     args[count++] = "-config"; args[count++] = "perf.cfg";

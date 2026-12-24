@@ -85,11 +85,14 @@ static void d2MaterialVertex(Vertex &v,lab::Vec p,lab::Vec normal,int material){
     // Keep the sampled surface tint, as in 1.0. Clearing it to white made
     // concrete/metal interiors turn default grey when 2.0 was enabled.
 }
-static void buildD2Fragments(){
+static void buildD2Fragments(const DamageView &view){
     if(!p_destruction2)return;int count=0;const auto *fragments=SV_D2Fragments(&count);
     static constexpr int faces[6][4]={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
     for(int n=0;n<count;++n){const auto &f=fragments[n];float fraction=std::clamp(renderFraction,0.f,1.f);
         lab::Vec p{f.previous[0]+(f.position[0]-f.previous[0])*fraction,f.previous[1]+(f.position[1]-f.previous[1])*fraction,f.previous[2]+(f.position[2]-f.previous[2])*fraction};
+        const float radius=lab::length({f.half[0],f.half[1],f.half[2]});
+        const lab::Vec extent{radius,radius,radius};
+        if(!view.visible(p-extent,p+extent))continue;
         float angle=f.previousAngle+(f.angle-f.previousAngle)*fraction,ca=std::cos(angle),sa=std::sin(angle),cp=std::cos(angle*.7f),sp=std::sin(angle*.7f);
         const auto *room=R_PointInSubsector(fixed_t(p.x*FRACUNIT),fixed_t(p.y*FRACUNIT))->sector;float light=lighting(room);
         int inside=d2Interior(f.material,R_TextureNumForName((char*)"GRAY1"),f.texture);

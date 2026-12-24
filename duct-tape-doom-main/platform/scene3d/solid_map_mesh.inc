@@ -165,7 +165,7 @@ static void prepareSolidCraterTiles(){
 }
 // Replace only edited world tiles. Original map faces outside these boxes
 // retain their texture coordinates, lighting and material.
-static void buildSolidMapMesh(){
+static void buildSolidMapMesh(const DamageView &view){
  const auto* world=SV_MapWorld();if(!world)return;
  if(!world->cutCount()){captureSolidSkinStage();return;}
  const bool profileMesh=M_CheckParm((char*)"-profileskins")!=0;
@@ -320,11 +320,15 @@ static void buildSolidMapMesh(){
  auto skinsEnd=SDL_GetPerformanceCounter();
  if(solidSkinStageHits&&(profileMesh||M_CheckParm((char*)"-verifystagedskins")))printf("SKIN reused %u prepared patches verified %u\n",solidSkinStageHits.load(),solidSkinStageChecks.load());
  int retainedInteriors=0,rebuiltInteriors=0,verifiedInteriors=0,stagedInteriors=0;
+ std::vector<Cached*> visibleTiles;visibleTiles.reserve(boxes.size());
  uint64_t journalStamp=0;
  for(const auto& entry:world->tiles()){
   const auto& tile=entry.second;if(!tile.edited)continue;
   lab::Vec lo=tile.volume.origin,hi=tile.volume.point(16,16,16);
   auto& cache=cached[entry.first];if(!cache.id)cache.id=++nextSection;
+  // Keep the full skin cuts and revision cache even for hidden tiles.
+  // Only the visible list is assembled, light-masked and sent to the GPU.
+  if(view.visible(lo,hi))visibleTiles.push_back(&cache);
   if(cache.checkedRevision!=tile.revision||cache.movingEpoch!=movingDoorEpoch){
    auto staged=solidCraterStage.tiles.find(entry.first);
    if(solidCraterStage.ticket&&solidCraterStage.ticket==SV_PublishedDestruction()&&solidCraterStage.level==r_levelserial&&solidCraterStage.epoch==movingDoorEpoch&&solidCraterStage.mode==materialMode&&staged!=solidCraterStage.tiles.end()){
@@ -374,14 +378,15 @@ static void buildSolidMapMesh(){
    }
   }
  }
+ if(profileMesh&&gametic%35==0)printf("Visible crater tiles %zu/%zu\n",visibleTiles.size(),boxes.size());
  auto tilesEnd=SDL_GetPerformanceCounter();
  if(profileMesh&&stagedInteriors)printf("CRATER publish staged %d tiles %.3f ms\n",stagedInteriors,(tilesEnd-skinsEnd)*1000.0/SDL_GetPerformanceFrequency());
  // Add replacements after clipping ALL tiles; otherwise later boxes would
  // clip the replacement meshes of earlier neighbours.
  std::map<int,size_t> finalSizes;
- for(const auto& entry:world->tiles())if(entry.second.edited)
-  for(const auto& batch:cached[entry.first].vertices)finalSizes[batch.first]+=batch.second.size();
- const bool reuse=finalSizes.size()==1&&finalSizes.begin()->first==concrete&&batches[concrete].empty()&&!M_CheckParm((char*)"-nocachedassembly");
+ for(auto *part:visibleTiles)
+  for(const auto& batch:part->vertices)finalSizes[batch.first]+=batch.second.size();
+ const bool reuse=visibleTiles.size()==boxes.size()&&finalSizes.size()==1&&finalSizes.begin()->first==concrete&&batches[concrete].empty()&&!M_CheckParm((char*)"-nocachedassembly");
  size_t cursor=0;
  if(reuse){
   auto& out=batches[concrete];out.swap(solidAssembly.vertices);
@@ -392,9 +397,9 @@ static void buildSolidMapMesh(){
   for(const auto& size:finalSizes){auto& out=batches[size.first];out.reserve(out.size()+size.second);}
  }
  const bool verifyAssembly=M_CheckParm((char*)"-verifyassembly")!=0;
- for(const auto& entry:world->tiles())if(entry.second.edited)
-  for(const auto& batch:cached[entry.first].vertices){
-   auto& out=batches[batch.first];auto& tile=cached[entry.first];
+ for(auto *part:visibleTiles)
+  for(const auto& batch:part->vertices){
+   auto& out=batches[batch.first];auto& tile=*part;
    // Each material owns a different resident buffer. Sharing the tile ID
    // could release a buffer already referenced by another material's draw.
    auto &partId=tile.materialIds[batch.first];if(!partId)partId=++nextSection;

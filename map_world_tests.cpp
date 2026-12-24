@@ -236,6 +236,22 @@ int main(){try{
  for(const auto& entry:fragments.tiles())
   check(entry.second.volume.density==restoredFragments.tile(entry.first).volume.density,
         "Crumble journal changed the field after loading");
+ // An unchanged grid-aligned surface sample must not leave a floating
+ // floor or ceiling over a removed backing cell, even at a tile boundary.
+ for(float z:{0.f,128.f}){
+  MapWorld ledge;ledge.reset(source());
+  Vec surface{0,0,z},inside{0,0,z+(z==0?-4.f:4.f)};
+  check(ledge.skinRemoval(surface,{0,0,4})<=0,"Undamaged ledge was removed");
+  ledge.blast(inside,3.5f);
+  check(ledge.removal(surface)<=0&&ledge.skinRemoval(surface,{0,0,4})>0,"Floating ledge survived backing removal");
+  check(ledge.skinRemoval({12,0,z},{0,0,4})<=0,"Damage hid a supported neighbour");
+ }
+ {
+  MapWorld wall;wall.reset(source());
+  wall.blast({60,0,56},3.5f);
+  check(wall.removal({56,0,56})<=0&&wall.skinRemoval({56,0,56},{4,0,0})>0,"Floating vertical wall skin");
+  check(wall.skinRemoval({56,12,56},{4,0,0})<=0,"Damage hid an intact wall");
+ }
  MapWorld shallow;shallow.reset(source());
  {
   MapWorld capped;capped.reset(source());

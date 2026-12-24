@@ -6,7 +6,11 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "DECEMBER 24, 2026   BUILD 2026.12.24.4",
+        "DECEMBER 24, 2026   BUILD 2026.12.24.5",
+        "DESTRUCTION 2.0",
+        "Rocket blasts now clear floating texture fragments from damaged walls, ledges and ceilings, including in existing saves.",
+        "The renderer skips off-screen crater interiors and debris where possible. Blast damage and collision stay in place.",
+        "PREVIOUS UPDATE   2026.12.24.4",
         "NETMODE RESPAWN FIX",
         "Fixed a crash after dying with F5 Netmode enabled on E1M4 and other maps with similar start angles. You can respawn and recover your backpack as usual.",
         "ENHANCED LIQUIDS",

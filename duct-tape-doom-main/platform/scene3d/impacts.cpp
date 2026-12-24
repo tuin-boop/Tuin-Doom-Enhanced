@@ -746,6 +746,9 @@ extern "C" void I_TestImpactOptions() {
     for(const auto &mask:fluidMasks){bool clear=false,covered=false;for(int i=0;i<mask.w*mask.h;++i){clear|=mask.alpha[i]==0;covered|=mask.alpha[i]>0;}if(!clear||!covered)I_Error("Fluid mask lost transparency");}
     resetFluidEffects();
     auto saveFluidParticles=fluidParticles;auto saveFluidMarks=fluidMarks;auto saveFluidBursts=fluidBursts;
+    // This fixture verifies Fluid bursts. The default Quake blast replaces them.
+    const auto savedQuake=settings.quakeRocketImpact;
+    settings.quakeRocketImpact=0;
     int enabled=settings.fluidWeapons,rocketFire=settings.fluidRocketFire;
     fluidParticles.clear();fluidMarks.clear();fluidBursts.clear();settings.fluidWeapons=1;
     for(int style=0;style<2;++style)for(auto type:{MT_ROCKET,MT_PLASMA,MT_BFG}){
@@ -809,7 +812,7 @@ extern "C" void I_TestImpactOptions() {
     tickFluidEffects();tickFluidEffects();
     if(fluidParticles.size()>10)I_Error("Plasma impact emitted lightning instead of sparks");
     settings.fluidWeapons=0;tickFluidEffects();if(!fluidMarks.empty())I_Error("Disabled Fluid effects left decals");
-    settings.fluidWeapons=enabled;settings.fluidRocketFire=rocketFire;
+    settings.fluidWeapons=enabled;settings.fluidRocketFire=rocketFire;settings.quakeRocketImpact=savedQuake;
     fluidParticles=std::move(saveFluidParticles);fluidMarks=std::move(saveFluidMarks);fluidBursts=std::move(saveFluidBursts);
     puts("Fluid rocket/plasma/BFG trails, impacts, scorches, expiry and toggle passed.");
     int optionCount=0;

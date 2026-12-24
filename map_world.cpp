@@ -77,6 +77,27 @@ float MapWorld::removal(Vec p)const{
  // strips on shallow gradients around unchanged grid nodes.
  return std::min(base-after-excavationEpsilon,-after-excavationEpsilon);
 }
+// A wall or flat can lie on an unchanged air sample after its entire
+// backing was excavated. Probe just inside the former solid on either side.
+// Never cut for untouched air (including decorative overhangs).
+float MapWorld::skinRemoval(Vec p,Vec offset)const{
+ float result=removal(p);
+ if(result>0)return result;
+ // Only an air-side boundary can be a leftover cap. Keep intact solid
+ // samples even when a separate cavity runs close underneath.
+ auto surface=cache.find(key(p));
+ if(surface!=cache.end()&&surface->second.edited&&surface->second.volume.field(p)>0)return result;
+ for(Vec q:{p-offset,p+offset}){
+  auto it=cache.find(key(q));
+  if(it==cache.end()||!it->second.edited)continue;
+  const auto& volume=it->second.volume;
+  if(volume.field(q,true)>excavationEpsilon){
+   float air=-volume.field(q)-excavationEpsilon;
+   if(air>0)return air;
+  }
+ }
+ return result;
+}
 uint64_t MapWorld::supportStamp(Vec p,float radius)const{
  radius+=MapSource::step*2;
  auto lo=key(p-Vec{radius,radius,0}),hi=key(p+Vec{radius,radius,0});

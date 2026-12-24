@@ -17,8 +17,13 @@ static uint64_t solidSkinKey(int material,const Vertex& a,const Vertex& b,const 
 }
 static void prepareSolidSkinPatch(const lab::MapWorld *world,Vertex a,Vertex b,Vertex c,SolidSkinCache& patch){
  Vertex source[3]={a,b,c};bool mayRemove=true;
- uint64_t stamp=world->skinStamp({std::min({a.x,b.x,c.x}),std::min({a.y,b.y,c.y}),std::min({a.z,b.z,c.z})},
-                               {std::max({a.x,b.x,c.x}),std::max({a.y,b.y,c.y}),std::max({a.z,b.z,c.z})},&mayRemove);
+ // Include the backing samples in the fingerprint for both live and staged cuts.
+ const auto origin=solidSkinPosition(a);
+ const auto normal=lab::normalized(lab::cross(solidSkinPosition(b)-origin,solidSkinPosition(c)-origin));
+ const auto offset=normal*lab::MapSource::step;
+ const lab::Vec pad{std::abs(offset.x),std::abs(offset.y),std::abs(offset.z)};
+ uint64_t stamp=world->skinStamp({std::min({a.x,b.x,c.x})-pad.x,std::min({a.y,b.y,c.y})-pad.y,std::min({a.z,b.z,c.z})-pad.z},
+                               {std::max({a.x,b.x,c.x})+pad.x,std::max({a.y,b.y,c.y})+pad.y,std::max({a.z,b.z,c.z})+pad.z},&mayRemove);
  if(patch.revision==stamp&&patch.source.size()==3&&!memcmp(patch.source.data(),source,sizeof(source))){
   if(patch.staged)++solidSkinStageHits;
   if(patch.staged&&M_CheckParm((char*)"-verifystagedskins")){
@@ -30,11 +35,12 @@ static void prepareSolidSkinPatch(const lab::MapWorld *world,Vertex a,Vertex b,V
  }
  patch.staged=false;patch.revision=stamp;patch.source.assign(source,source+3);patch.output.clear();
  if(!mayRemove){patch.output=patch.source;return;}
+ auto removal=[&](lab::Vec p){return world->skinRemoval(p,offset);};
  bool fullyKept=true;
  for(const auto& polygon:lab::partitionSkin(a,b,c,solidSkinPosition,solidSkinInterpolate)){
-  std::vector<Vertex> kept;Vertex previous=polygon.back();float pd=world->removal(solidSkinPosition(previous));
+  std::vector<Vertex> kept;Vertex previous=polygon.back();float pd=removal(solidSkinPosition(previous));
   for(Vertex current:polygon){
-   float cd=world->removal(solidSkinPosition(current));fullyKept=fullyKept&&cd<=0;
+   float cd=removal(solidSkinPosition(current));fullyKept=fullyKept&&cd<=0;
    if((pd<=0)!=(cd<=0))kept.push_back(solidSkinInterpolate(previous,current,pd/(pd-cd)));
    if(cd<=0)kept.push_back(current);previous=current;pd=cd;
   }

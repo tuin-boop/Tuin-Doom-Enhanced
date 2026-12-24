@@ -29,6 +29,7 @@ public:
  bool fits(Vec feet,float radius,float height);
  bool edited(Vec p)const;
  float removal(Vec p)const;
+ float skinRemoval(Vec p,Vec offset)const;
  bool affected(Vec feet,float radius,float height)const;
  bool save(std::ostream&)const;
  bool load(std::istream&);
