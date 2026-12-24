@@ -6,7 +6,9 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "DECEMBER 24, 2026   BUILD 2026.12.24.3",
+        "DECEMBER 24, 2026   BUILD 2026.12.24.4",
+        "NETMODE RESPAWN FIX",
+        "Fixed a crash after dying with F5 Netmode enabled on E1M4 and other maps with similar start angles. You can respawn and recover your backpack as usual.",
         "ENHANCED LIQUIDS",
         "Enhanced liquids are on by default for new profiles, Standard and Explosive 2.0. Classic keeps the original look. Change this in F4 > Advanced options > Liquids.",
         "Water, blood, sludge, nukage and lava have moving waves and pixel-sharp textures. Lava keeps a softer edge around the hot channels. Splash animations are included.",

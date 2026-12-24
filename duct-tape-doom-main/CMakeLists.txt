@@ -503,6 +503,16 @@ if(DOOM_BUILD_SDL)
                 -solidmaps -graphics test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
             set_tests_properties(gpu-netmode-respawn PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/netmode-data"
                 ENVIRONMENT "DOOM_TEST_NETMODE_RESPAWN=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS netmode respawn:")
+            # West and south starts exercise the upper half of the angle table.
+            foreach(map IN ITEMS 4 7)
+                set(respawn_dir "${CMAKE_CURRENT_BINARY_DIR}/netmode-data/e1m${map}")
+                file(MAKE_DIRECTORY "${respawn_dir}")
+                add_test(NAME gpu-netmode-respawn-e1m${map} COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
+                    -solidmaps -graphics ../test.cfg -nosound -window -rendercheck unused.png -rendertic 10000000)
+                set_tests_properties(gpu-netmode-respawn-e1m${map} PROPERTIES WORKING_DIRECTORY "${respawn_dir}"
+                    ENVIRONMENT "DOOM_TEST_NETMODE_RESPAWN=1;DOOM_TEST_MAP=${map}" TIMEOUT 90
+                    PASS_REGULAR_EXPRESSION "PASS netmode respawn:")
+            endforeach()
             add_test(NAME gpu-key-bindings COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-key-bindings PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

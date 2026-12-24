@@ -1709,6 +1709,8 @@ void I_TestFrame(void)
             if(frames==8)I_Render3DScreenshotTo("netmode-backpack.png");if(frames>9)I_Quit();return;
         }
         if(g_localrespawn||netgame||deathmatch)I_Error("Netmode must start as local/off");
+        if(getenv("DOOM_TEST_MAP")&&gamemap!=atoi(getenv("DOOM_TEST_MAP")))I_Error("Wrong netmode test map");
+        printf("Netmode test E%dM%d, start angle %d\n",gameepisode,gamemap,playerstarts[0].angle);
         player_t *p=&players[0];fixed_t sx=(fixed_t)playerstarts[0].x*FRACUNIT,sy=(fixed_t)playerstarts[0].y*FRACUNIT;
         unsigned serial=r_levelserial;int time=leveltime,room=numsectors-1;
         sectors[room].lightlevel^=1;int light=sectors[room].lightlevel;
@@ -1732,6 +1734,16 @@ void I_TestFrame(void)
             if(p->mo->x!=sx||p->mo->y!=sy||!p->cards[it_bluecard]||!p->cards[it_redskull])I_Error("Netmode lost the map start or collected keys");
             if(p->itemcount!=items||p->secretcount!=secrets||p->killcount!=kills+(blocked?1:0))I_Error("Netmode reset level progress");
             if(blocker&&blocker->health>0)I_Error("Monster camping the spawn was not cleared");
+            if(!blocked){
+                unsigned dir=((playerstarts[0].angle/45)&7)*(FINEANGLES/8);
+                int fog=0;
+                for(thinker_t *t=thinkercap.next;t!=&thinkercap;t=t->next){
+                    if(t->function.acp1!=(actionf_p1)P_MobjThinker)continue;
+                    mobj_t *m=(mobj_t*)t;
+                    if(m->type==MT_TFOG&&m->x==sx+20*finecosine[dir]&&m->y==sy+20*finesine[dir])fog=1;
+                }
+                if(!fog)I_Error("Missing respawn fog in front of player start");
+            }
             pack->z=p->mo->z;P_TouchSpecialThing(pack,p->mo);
             if(!p->weaponowned[wp_missile]||!p->weaponowned[wp_plasma]||p->ammo[am_misl]!=17||p->ammo[am_cell]!=123||!p->backpack||P_IsDeathPack(pack))I_Error("Dropped equipment did not restore exactly");
         }

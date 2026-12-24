@@ -1027,7 +1027,9 @@ G_CheckSpot
 
     // spawn a teleport fog
     ss = R_PointInSubsector (x,y);
-    an = ( ANG45 * (mthing->angle/45) ) >> ANGLETOFINESHIFT;
+    // Wrap in unsigned BAM before shifting. At 180 degrees a signed
+    // shift would sign-extend the angle into an invalid fine table index.
+    an = ((angle_t)ANG45 * (mthing->angle / 45)) >> ANGLETOFINESHIFT;
 
     mo = P_SpawnMobj (x+20*finecosine[an], y+20*finesine[an]
 		      , ss->sector->floorheight

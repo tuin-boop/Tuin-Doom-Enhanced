@@ -523,7 +523,7 @@ P_NightmareRespawn (mobj_t* mobj)
     // inherit attributes from deceased one
     mo = P_SpawnMobj (x,y,z, mobj->type);
     mo->spawnpoint = mobj->spawnpoint;	
-    mo->angle = ANG45 * (mthing->angle/45);
+    mo->angle = (angle_t)ANG45 * (mthing->angle / 45);
 
     if (mthing->options & MTF_AMBUSH)
 	mo->flags |= MF_AMBUSH;
@@ -763,7 +763,7 @@ void P_RespawnSpecials (void)
 
     mo = P_SpawnMobj (x,y,z, i);
     mo->spawnpoint = *mthing;	
-    mo->angle = ANG45 * (mthing->angle/45);
+    mo->angle = (angle_t)ANG45 * (mthing->angle / 45);
 
     // pull it from the que
     iquetail = (iquetail+1)&(ITEMQUESIZE-1);
@@ -807,7 +807,7 @@ void P_SpawnPlayer (mapthing_t* mthing)
     if (mthing->type > 1)		
 	mobj->flags |= (mthing->type-1)<<MF_TRANSSHIFT;
 		
-    mobj->angle	= ANG45 * (mthing->angle/45);
+    mobj->angle	= (angle_t)ANG45 * (mthing->angle / 45);
     mobj->player = p;
     mobj->health = p->health;
 
@@ -936,7 +936,7 @@ void P_SpawnMapThing (mapthing_t* mthing)
     if (mobj->flags & MF_COUNTITEM)
 	totalitems++;
 		
-    mobj->angle = ANG45 * (mthing->angle/45);
+    mobj->angle = (angle_t)ANG45 * (mthing->angle / 45);
     if (mthing->options & MTF_AMBUSH)
 	mobj->flags |= MF_AMBUSH;
 }
