@@ -13,6 +13,10 @@ namespace doom3d {
 #include "impact_particle.h"
 namespace {
 constexpr int wasteKey=-72000000,wasteLimit=256;
+// Match RetroBloodPlus floor marks. Keep the pigment after the shine is gone.
+constexpr float freshFor=15.f,dryAt=60.f;
+float wetness(float age){return std::clamp((dryAt-age)/(dryAt-freshFor),0.f,1.f);}
+float pigment(float wet){return .52f+.48f*wet;}
 struct Waste {int sector,line,side,section,variant;float x,y,z,size,angle,stretch,born;};
 std::vector<Waste> waste;
 std::vector<ImpactParticle> spray;
@@ -100,14 +104,14 @@ void bead(const Uniforms &camera,float x,float y,float z,float size,float tall,f
  };
  quad(particleVertices,v(-1,1),v(1,1),v(1,-1),v(-1,-1));
 }
-void stream(XYZ a,XYZ b,Point side,float along,float length,float age,float light,float alpha){
+void stream(XYZ a,XYZ b,Point side,float along,float length,float age,float light,float wet){
  auto v=[&](XYZ p,float sign,float distance){
-  Vertex q={p[0]+sign*side.x,p[1]+sign*side.y,p[2],sign,distance*.2f,alpha,8192u,.11f*light,.81f*light,.045f*light};
-  q.sunU=age;return q;
+  Vertex q={p[0]+sign*side.x,p[1]+sign*side.y,p[2],sign,distance*.2f,1.f,8192u,.11f*light,.81f*light,.045f*light};
+  q.sunU=age;q.sunV=wet;return q;
  };
  quad(particleVertices,v(a,-1,along),v(a,1,along),v(b,1,along+length),v(b,-1,along+length));
 }
-void slopeRun(const Waste &d,float floor,float age,float alpha,const Uniforms &camera){
+void slopeRun(const Waste &d,float floor,float age,float wet,const Uniforms &camera){
  auto &path=paths[{d.sector,d.x,d.y,d.born}];
  if(path.points.empty()||path.ticket!=SV_PublishedDestruction()||path.revision!=P_GlobalDigRevision()||path.floor!=floor){
   auto sample=[&](float x,float y){return surface(d.sector,x,y,floor);};
@@ -115,35 +119,38 @@ void slopeRun(const Waste &d,float floor,float age,float alpha,const Uniforms &c
   if(!std::isfinite(z))return;
   path={SV_PublishedDestruction(),P_GlobalDigRevision(),floor,downhill({d.x,d.y,z},sample)};
  }
- float light=.25f+.75f*lighting(&sectors[d.sector]),travel=age*9,along=0;
+ // Integrate the declining flow speed so the stream settles without snapping back.
+ float drying=std::clamp(age-freshFor,0.f,dryAt-freshFor);
+ float flowTime=std::min(age,dryAt)-.5f*drying*drying/(dryAt-freshFor);
+ float light=(.25f+.75f*lighting(&sectors[d.sector]))*pigment(wet),travel=flowTime*9,along=0;
  XYZ tip=path.points.front();
  for(size_t i=1;i<path.points.size()&&along<travel;++i){
   XYZ a=path.points[i-1],b=path.points[i];
   float dx=b[0]-a[0],dy=b[1]-a[1],length=std::hypot(2.f,b[2]-a[2]),step=std::min(travel-along,length);
   for(int j=0;j<3;++j)b[j]=a[j]+(b[j]-a[j])*step/length;
   tip=b;a[2]+=.32f;b[2]+=.32f;
-  stream(a,b,{-dy*.94f,dx*.94f},along,step,age,light,alpha);along+=step;
+  stream(a,b,{-dy*.94f,dx*.94f},along,step,flowTime,light,wet);along+=step;
  }
- pixelBlock(particleVertices,camera,tip[0],tip[1],tip[2]+.45f,1.9f,1,{.14f*light,.9f*light,.06f*light},false,nullptr,false,nullptr,alpha);
+ if(wet>0)pixelBlock(particleVertices,camera,tip[0],tip[1],tip[2]+.45f,1.9f,1,{.14f*light,.9f*light,.06f*light},false,nullptr,false,nullptr,wet);
 }
-void drawFloor(const Waste &d,const Uniforms &camera,float wet,float wash){
+void drawFloor(const Waste &d,const Uniforms &camera,float wet){
  const sector_t &sector=sectors[d.sector];if(sector.floorpic==skyflatnum)return;
  // Do not bridge removed terrain with a floating flat card.
  float h=d.size*.5f;
  for(auto p:std::array<Point,5>{{{d.x,d.y},{d.x-h,d.y-h},{d.x+h,d.y-h},{d.x+h,d.y+h},{d.x-h,d.y+h}}})
-  if(P_GlobalDigFlatDepth(d.sector,0,p.x,p.y)>.25f||SV_Edited(p.x,p.y,floorZ(&sector)-.25f)){slopeRun(d,floorZ(&sector),gameSeconds()-d.born,1-wash,camera);return;}
+  if(P_GlobalDigFlatDepth(d.sector,0,p.x,p.y)>.25f||SV_Edited(p.x,p.y,floorZ(&sector)-.25f)){slopeRun(d,floorZ(&sector),gameSeconds()-d.born,wet,camera);return;}
  const Image &image=wasteImage(d.variant);float c=std::cos(d.angle),s=std::sin(d.angle),z=floorZ(&sector)+decalLift(d.x,d.y,camera),light=lighting(&sector);
  auto point=[&](float x,float y){return Point{d.x+c*x-s*y,d.y+s*x+c*y};};
  std::array<Point,4> box={point(-h,-h),point(h,-h),point(h,h),point(-h,h)};
  auto &out=batches[wasteKey+d.variant];unsigned mode=MODE_BLOOD|MODE_TOXIC_WASTE|sectorMode(&sector);
- if(reflectionActive&&std::abs(floorZ(&sector)-reflectionPlane)<.5f)mode|=MODE_MIRROR_FLOOR;
+ if(wet>0&&reflectionActive&&std::abs(floorZ(&sector)-reflectionPlane)<.5f)mode|=MODE_MIRROR_FLOOR;
  for(int leaf:sectorFloors[d.sector]){const auto &bounds=floorBounds[leaf];if(bounds[2]<d.x-d.size||bounds[0]>d.x+d.size||bounds[3]<d.y-d.size||bounds[1]>d.y+d.size)continue;
   auto polygon=floors[leaf];for(int edge=0;edge<4&&!polygon.empty();++edge){Point a=box[edge],b=box[(edge+1)%4];polygon=clip(polygon,a,{b.x-a.x,b.y-a.y},false);}
-  auto vertex=[&](Point p){float dx=p.x-d.x,dy=p.y-d.y;return Vertex{p.x,p.y,z,((dx*c+dy*s)/d.size+.5f)*image.width,(.5f-(-dx*s+dy*c)/d.size)*image.height,light,mode,wet,1,wash};};
+  auto vertex=[&](Point p){float dx=p.x-d.x,dy=p.y-d.y;return Vertex{p.x,p.y,z,((dx*c+dy*s)/d.size+.5f)*image.width,(.5f-(-dx*s+dy*c)/d.size)*image.height,light,mode,wet,pigment(wet),0};};
   for(size_t n=1;n+1<polygon.size();++n)out.insert(out.end(),{vertex(polygon[0]),vertex(polygon[n]),vertex(polygon[n+1])});
  }
 }
-void drawWall(const Waste &d,const Uniforms &camera,float wet,float wash){
+void drawWall(const Waste &d,const Uniforms &camera,float wet){
  if(d.line<0||d.line>=numlines)return;WallSpan span;if(!wallSpan(lines[d.line],d.side,d.section,span))return;
  float dx=span.b.x-span.a.x,dy=span.b.y-span.a.y,length=std::hypot(dx,dy);if(length<1||dx*(camera.eye[1]-span.a.y)-dy*(camera.eye[0]-span.a.x)>0)return;
  float z=span.anchor+d.z,h=d.size*.5f,high=h*d.stretch,lo=std::max(0.f,d.x-h),hi=std::min(length,d.x+h),bottom=std::max(span.bottom,z-high),top=std::min(span.top,z+h);
@@ -151,7 +158,7 @@ void drawWall(const Waste &d,const Uniforms &camera,float wet,float wash){
  float cx=span.a.x+tx*d.x,cy=span.a.y+ty*d.x;if(SV_Edited(cx,cy,z))return;
  const sector_t *sector=sides[lines[d.line].sidenum[d.side]].sector;float light=lighting(sector),lift=decalLift(cx,cy,camera)+.05f;
  const Image &image=wasteImage(d.variant);unsigned mode=MODE_BLOOD|MODE_TOXIC_WASTE|sectorMode(sector);
- auto v=[&](float u,float zz){Vertex q={span.a.x+tx*u+ty*lift,span.a.y+ty*u-tx*lift,zz,(u-d.x+h)/d.size*image.width,(z+h-zz)/(h+high)*image.height,light,mode,wet,1,wash};bakeWallCoordinates(lines[d.line],d.side,u,q);return q;};
+ auto v=[&](float u,float zz){Vertex q={span.a.x+tx*u+ty*lift,span.a.y+ty*u-tx*lift,zz,(u-d.x+h)/d.size*image.width,(z+h-zz)/(h+high)*image.height,light,mode,wet,pigment(wet),0};bakeWallCoordinates(lines[d.line],d.side,u,q);return q;};
  quad(batches[wasteKey+d.variant],v(lo,top),v(hi,top),v(hi,bottom),v(lo,bottom));
  float age=gameSeconds()-d.born;
  // Use the same lighting, palette and wetness as the parent mark. Keep
@@ -294,17 +301,17 @@ void buildToxicWaste(const Uniforms &camera){
    if(fade>0)bead(camera,x,y,z,(.17f+.16f*k.size)*(.6f+.4f*fade),1+.009f*std::abs(vz-300*t),.94f,std::min(1.f,fade*3));
   }
  }
- waste.erase(std::remove_if(waste.begin(),waste.end(),[&](const Waste &d){return now<d.born||now-d.born>180;}),waste.end());
+ waste.erase(std::remove_if(waste.begin(),waste.end(),[&](const Waste &d){return now<d.born;}),waste.end());
  for(const auto &d:waste){float x=d.line<0?d.x:units(lines[d.line].v1->x),y=d.line<0?d.y:units(lines[d.line].v1->y);
-  if(std::hypot(x-camera.eye[0],y-camera.eye[1])>1600)continue;float wet=.35f+.65f*std::max(0.f,1-(now-d.born)/90);
-  float wash=std::clamp((now-d.born-150)/30,0.f,.999f);
-  if(d.line<0)drawFloor(d,camera,wet,wash);else drawWall(d,camera,wet,wash);
+  if(std::hypot(x-camera.eye[0],y-camera.eye[1])>1600)continue;
+  float wet=wetness(now-d.born);
+  if(d.line<0)drawFloor(d,camera,wet);else drawWall(d,camera,wet);
  }
 }
 void toxicReflection(const Uniforms &camera){
  if(!settings.barrelToxicWaste||wasteLevel!=r_levelserial||reflectionActive)return;
  float nearest=370,now=gameSeconds();
- for(const auto &d:waste)if(d.line<0&&now>=d.born&&now-d.born<180){
+ for(const auto &d:waste)if(d.line<0&&now>=d.born&&wetness(now-d.born)>0){
   float dx=d.x-camera.eye[0],dy=d.y-camera.eye[1],z=floorZ(&sectors[d.sector]);
   if(z>=camera.eye[2]||dx*camera.forward[0]+dy*camera.forward[1]<-d.size)continue;
   float distance=std::hypot(dx,dy);
@@ -314,6 +321,7 @@ void toxicReflection(const Uniforms &camera){
 void rewindToxicWaste(){doomrewind::vector(kicks);doomrewind::vector(spray);REWIND_STATE(wasteLevel);REWIND_STATE(wasteRandom);doomrewind::vector(waste);}
 #ifdef DOOM_TEST_DRIVER
 extern "C" void I_TestToxicWasteView(int mode){
+ if(mode==3){for(auto &d:waste)d.born=gameSeconds()-181;return;}
  settings.look=1;pitch=-.42f;flashlightOn=mode!=0;flashlightHeadlamp=true;
  if(mode==2)for(const auto &d:waste)if(d.line>=0){WallSpan span;if(!wallSpan(lines[d.line],d.side,d.section,span))continue;
   float length=std::hypot(span.b.x-span.a.x,span.b.y-span.a.y);if(length<1)continue;
@@ -342,12 +350,27 @@ extern "C" int I_TestToxicWaste(float x,float y,float z){
  if(!reflectionActive)I_Error("Puddles failed to request a scene reflection");
  buildToxicWaste(view);size_t drawn=0;for(int key=0;key<16;++key){auto found=batches.find(wasteKey+key);if(found!=batches.end())for(const auto &v:found->second){if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z)||(v.mode&MODE_TOXIC_WASTE)==0)I_Error("Invalid toxic residue geometry");++drawn;}}
  settings.blood=oldBlood;if(!drawn)I_Error("Residue did not draw independently of blood");
- auto expected=waste;for(auto &d:waste)d.born=gameSeconds()-181;buildToxicWaste(view);if(!waste.empty())I_Error("Toxic residue did not expire");waste=expected;
+ if(wetness(15)!=1||wetness(37.5f)!=.5f||wetness(60)!=0)I_Error("Incorrect waste drying curve");
+ auto expected=waste;
+ I_TestToxicWasteView(3);
+ reflectionActive=false;toxicReflection(view);
+ if(reflectionActive)I_Error("Dry waste requested a reflection");
+ // Another wet surface may still have the shared mirror active.
+ reflectionActive=true;
+ for(int key=0;key<=16;++key)batches.erase(wasteKey+key);
+ buildToxicWaste(view);
+ size_t dry=0;
+ for(const auto &batch:batches)if(batch.first>=wasteKey&&batch.first<=wasteKey+16)for(const auto &v:batch.second){
+  if(v.red!=0||v.green>=1||v.green<=0||v.blue!=0||(v.mode&MODE_MIRROR_FLOOR))I_Error("Dry stain retained shine or faded away");
+  ++dry;
+ }
+ if(!dry||waste.size()!=expected.size())I_Error("Dry residue disappeared");
+ waste=expected;
  P_RewindClear();int oldRewind=p_rewind;p_rewind=1;P_RewindCapture();P_Ticker();toxicBarrelSplash(x+4,y,z);P_RewindCapture();P_RewindKey(1);
  if(!P_RewindTicker()||waste.size()!=expected.size()||memcmp(waste.data(),expected.data(),waste.size()*sizeof(Waste)))I_Error("Rewind lost toxic residue");
  P_RewindKey(0);P_RewindTicker();P_RewindClear();p_rewind=oldRewind;
  if(prndindex!=random)I_Error("Toxic waste changed game RNG");
- printf("PASS toxic barrel waste: actual barrel hook, random floor/wall deposits, bounded cap, independent toggle/blood, finite wet geometry, expiry, rewind and unchanged game RNG (%d floor, %d wall)\n",floors,walls);return 1;
+ printf("PASS toxic barrel waste: actual barrel hook, random floor/wall deposits, bounded cap, independent toggle/blood, finite wet geometry, persistent matte stains, rewind and unchanged game RNG (%d floor, %d wall)\n",floors,walls);return 1;
 }
 #endif
 }

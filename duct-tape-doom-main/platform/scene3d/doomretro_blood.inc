@@ -5,7 +5,7 @@
    wall queries and sector-clipped BLD2 decals. See DOOM-RETRO-BLOOD.md.
    Included inside doom3d after bloodFloorSplat. */
 struct RetroDrop {float x,y,z,oldx,oldy,oldz,vx,vy,vz;int state,tics,tint;bool flip;};
-struct RetroSlide {float x,y;int remaining=512;};
+struct RetroSlide {float x,y;int remaining=512;float z=0,trailDistance=0;int trailTics=0,nextSpurt=0,spurts=0;};
 static std::vector<RetroDrop> retroDrops;
 struct RetroSplash {float x,y,z,born,strength;int tint;};
 static std::vector<RetroSplash> retroSplashes;
@@ -47,20 +47,90 @@ void retroBloodHit(const mobj_t *target,float x,float y,float z,float dx,float d
     // P_SpawnBlood's count, graded momentum, reverse direction and spread.
     int blood=(std::max(0,damage)>>2)+1,count=std::min(blood,128);
     angle_t angle=R_PointToAngle2(0,0,fixed_t(dx*FRACUNIT),fixed_t(dy*FRACUNIT))+ANG180;
+    // Pick a common side for the burst so it reads as a fan from this shot.
+    // Keep the leading Retro drop on multi-drop hits and redirect a few followers.
+    int roll=retroRandom(0,9);
+    int fan=roll<4?std::min(5,(count+1)/2):0;
+    float side=roll<2?-1.f:1.f;
+    float lift=fan?randomRange(.6f,3.8f):0.f;
     float bottom=units(target->z),top=bottom+float(retroSpriteDimension(*target,0,false));
     for(int i=0;i<count;++i){
         int momentum=count==1?blood:blood-i*(blood-1)/(count-1);
+        float vx=units(FixedMul(momentum*FRACUNIT/4,finecosine[angle>>ANGLETOFINESHIFT]));
+        float vy=units(FixedMul(momentum*FRACUNIT/4,finesine[angle>>ANGLETOFINESHIFT]));
+        float vz=float(2+momentum/6);
+        if(i>=count-fan){
+            float lateral=side*randomRange(1.9f,3.6f)*std::clamp(1.f+damage*.012f,1.f,1.55f);
+            float along=randomRange(-1.3f,1.1f);
+            vx=along*dx-lateral*dy;
+            vy=along*dy+lateral*dx;
+            vz=lift+randomRange(-.8f,.8f);
+        }
         retroAdd(x+retroRandom(-2,2),y+retroRandom(-2,2),std::clamp(z+retroSubRandom()/64.f,bottom,top),
-                 units(FixedMul(momentum*FRACUNIT/4,finecosine[angle>>ANGLETOFINESHIFT])),units(FixedMul(momentum*FRACUNIT/4,finesine[angle>>ANGLETOFINESHIFT])),float(2+momentum/6),damage);
+                 vx,vy,vz,damage);
         angle+=retroSubRandom()*0x002C62C6u;
     }
 }
 void retroBloodGib(const mobj_t &target){
     if(settings.bloodStyle!=1||!settings.bloodSpray||!bloodOn()||(target.flags&MF_NOBLOOD))return;
     retroCheck();BloodSourceScope tint(&target);
-    retroSplash(units(target.x),units(target.y),units(target.z)+4,2,bloodSourceTint);
-    for(int i=0;i<30;++i)retroAdd(units(target.x),units(target.y),units(target.z)+units(target.height)*2/3,
-        float(retroRandom(2,8)),float(retroRandom(-8,8)),float(retroRandom(-8,8)),20);
+    float x=units(target.x),y=units(target.y),z=units(target.z);
+    auto &slide=retroSlides[&target];
+    slide.x=x;slide.y=y;slide.z=z;slide.trailDistance=0;slide.trailTics=TICRATE;
+    slide.nextSpurt=retroRandom(2,3);slide.spurts=3;
+    // Doom quarters collision height on death. Use the visible frame instead.
+    float tall=std::clamp(float(retroSpriteDimension(target,target.frame&FF_FRAMEMASK,false)),6.f,64.f);
+    float center=tall*randomRange(.38f,.62f);
+    retroSplash(x,y,z+center,2,bloodSourceTint);
+    // Keep an impact burst, with some fragments carried along by the blast.
+    for(int i=0;i<30;++i){
+        float angle=randomRange(0,2*doomPi),speed=randomRange(2,8);
+        float carry=i%3==0?.65f:.15f;
+        retroAdd(x,y,z+center+tall*randomRange(-.16f,.16f),
+            std::cos(angle)*speed+carry*units(target.momx),
+            std::sin(angle)*speed+carry*units(target.momy),
+            randomRange(-8,8)+carry*units(target.momz),20);
+    }
+}
+static void retroGibTrail(const mobj_t &m,RetroSlide &slide){
+    if(!slide.trailTics)return;
+    --slide.trailTics;
+    float x=units(m.x),y=units(m.y),z=units(m.z);
+    float dx=x-slide.x,dy=y-slide.y,dz=z-slide.z;
+    slide.x=x;slide.y=y;slide.z=z;
+    float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+    // Sample actual travel, including airborne motion. Never bridge teleports.
+    if(distance>64){slide.trailTics=0;return;}
+    // Short pulses follow the breakup animation even if the body stops sliding.
+    if(slide.spurts&&--slide.nextSpurt==0){
+        BloodSourceScope tint(&m);
+        float tall=std::clamp(float(retroSpriteDimension(m,m.frame&FF_FRAMEMASK,false)),6.f,64.f);
+        float height=tall*randomRange(.42f,.75f);
+        float angle=randomRange(0,2*doomPi),lift=randomRange(2.6f,5.2f);
+        int drops=retroRandom(2,4);
+        for(int i=0;i<drops;++i){
+            float a=angle+randomRange(-.7f,.7f),speed=randomRange(.7f,2.4f);
+            float carry=randomRange(.65f,.95f);
+            retroAdd(x,y,z+height+tall*randomRange(-.09f,.09f),
+                     carry*dx+speed*std::cos(a),carry*dy+speed*std::sin(a),
+                     carry*dz+lift+randomRange(-.5f,.5f),16);
+            auto &drop=retroDrops.back();
+            drop.oldx-=dx;drop.oldy-=dy;drop.oldz-=dz;
+        }
+        --slide.spurts;slide.nextSpurt=retroRandom(3,5);
+    }
+    if(distance<.01f)return;
+    slide.trailDistance+=distance;
+    if(slide.trailDistance<5)return;
+    int count=std::min(3,int(slide.trailDistance/5));
+    slide.trailDistance=std::fmod(slide.trailDistance,5.f);
+    BloodSourceScope tint(&m);
+    float height=std::clamp(units(m.height)*.5f,2.f,8.f);
+    for(int i=0;i<count;++i){
+        float carry=randomRange(.15f,.45f);
+        retroAdd(x,y,z+height,dx*carry+randomRange(-1.4f,1.4f),
+                 dy*carry+randomRange(-1.4f,1.4f),dz*carry+randomRange(.6f,2.4f),12);
+    }
 }
 void retroBloodKill(const mobj_t &target){
     if(settings.bloodStyle!=1||!bloodOn()||(target.flags&MF_NOBLOOD)||target.type==MT_SKULL||target.type==MT_BARREL)return;
@@ -80,7 +150,7 @@ void retroCorpseGibbed(mobj_t *target,mobj_t *barrel,int damage){
         float n=std::max(.01f,std::hypot(dx,dy));sprayKill(*target,dx/n,dy/n,4,-1,true,damage);}
 }
 void tickRetroBlood(){
-    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();retroSplashes.clear();return;}
+    retroCheck();if(settings.bloodStyle!=1||!bloodOn()||!settings.bloodSpray){retroDrops.clear();retroSplashes.clear();retroSlides.clear();return;}
     float now=gameSeconds();
     retroSplashes.erase(std::remove_if(retroSplashes.begin(),retroSplashes.end(),[&](const auto &s){return now<s.born||now-s.born>.55f;}),retroSplashes.end());
     for(auto &d:retroDrops){
@@ -115,10 +185,11 @@ void tickRetroBlood(){
         if(!(m->flags&MF_CORPSE)||(m->flags&MF_NOBLOOD)||m->type==MT_BARREL||m->type==MT_SKULL)continue;
         seen.insert(m);auto found=retroSlides.find(m);
         if(found==retroSlides.end()){retroSlides[m]={units(m->x),units(m->y),512};continue;}
-        auto &slide=found->second;int amount=std::min(8,int((std::abs(units(m->momx))+std::abs(units(m->momy)))*4));
+        auto &slide=found->second;
+        retroGibTrail(*m,slide);
+        int amount=std::min(8,int((std::abs(units(m->momx))+std::abs(units(m->momy)))*4));
         if(m->z<=m->floorz&&amount&&slide.remaining){BloodSourceScope tint(m);int radius=std::max(1,retroSpriteDimension(*m,m->frame&FF_FRAMEMASK,true)>>1);
             for(int n=0;n<amount&&slide.remaining>0;++n){if(retroFloor(units(m->x)+retroRandom(-radius,radius),units(m->y)+retroRandom(-radius,radius),units(m->floorz)))--slide.remaining;}}
-        slide.x=units(m->x);slide.y=units(m->y);
     }
     for(auto i=retroSlides.begin();i!=retroSlides.end();)if(!seen.count(i->first))i=retroSlides.erase(i);else ++i;
 }

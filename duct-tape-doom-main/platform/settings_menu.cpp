@@ -1448,7 +1448,7 @@ extern "C" int I_TestSettingsControls(void) {
     Settings saved=panel.draft;
     if(!panel.home||panel.draft.retroPixels!=settings.retroPixels||Settings{}.retroPixels)return 0;
     panel.draft.boostChaingun=1;panel.draft.windowGlass=1;
-    choosePreset(1);if(panel.draft.emissive||panel.draft.bounce||panel.draft.windowGlass||panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
+    choosePreset(1);if(panel.draft.quakeRocketImpact||panel.draft.emissive||panel.draft.bounce||panel.draft.windowGlass||panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
     panel.draft.boostChaingun=1;if(matchesPreset(panel.draft,1))return 0;
     panel.draft.boostChaingun=0;
     panel.draft.switchDoorShield=0;panel.draft.windowGlass=1;
@@ -1456,10 +1456,12 @@ extern "C" int I_TestSettingsControls(void) {
     panel.draft.switchDoorShield=0;if(matchesPreset(panel.draft,2))return 0;
     panel.draft.switchDoorShield=1;
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
-    if(Settings{}.bloodStyle!=1)return 0;
+    if(Settings{}.bloodStyle!=1||!Settings{}.quakeRocketImpact)return 0;
+    readOption(panel.draft,"quake_rocket_impact",0);
+    if(panel.draft.quakeRocketImpact)return 0;
     panel.draft.bloodStyle=0;
     panel.draft.emissive=panel.draft.bounce=0;panel.draft.windowGlass=1;auto standard=standardAppearance();choosePreset(0);if(!panel.draft.emissive||!panel.draft.bounce||panel.draft.windowGlass||!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
-    if(panel.preset!=0||panel.draft.appearancePreset!=0||panel.draft.bloodStyle!=1)return 0;
+    if(panel.preset!=0||panel.draft.appearancePreset!=0||!panel.draft.quakeRocketImpact||panel.draft.bloodStyle!=1)return 0;
     auto nativeBlood=panel.draft;readOption(nativeBlood,"blood_style",0);
     if(nativeBlood.bloodStyle!=0||matchesPreset(nativeBlood,0))return 0;
     Settings custom;readOption(custom,"appearance_preset",-1);if(custom.appearancePreset!=-1)return 0;

@@ -25,7 +25,7 @@ void main() {
         float width=.55+.12*sin(vUV.y*3.8-vSun.x*7.0);
         float edge=1.0-smoothstep(width*.4,width,abs(x));
         float beads=.65+.35*sin(vUV.y*4.2-vSun.x*8.0);
-        float shine=exp(-pow((x+.17)/.10,2.0))*.2;
+        float shine=exp(-pow(abs(x+.17)/.10,2.0))*.2*vSun.y;
         outColor=vec4(vTint*(.7+.3*beads)+shine*max(vTint,vec3(.12)),vLight*edge);
     }else if((vMode&16384u)!=0u){
         float radius=length(vUV);

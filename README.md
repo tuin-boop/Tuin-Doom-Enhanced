@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [December 24 effects update](docs/changes/RELEASE-2026-12-24.2.md) adds dark green stains as barrel waste dries, sideways blood spray and moving gib trails. Standard now uses QuakeVR rocket explosions.
+
 The [December 24 release](docs/changes/RELEASE-2026-12-24-RETROBLOODPLUS.md) makes **RetroBloodPlus** the default for new profiles and Standard, adds toxic barrel splashes and bouncing sparks, improves flashlight fog and dust, and lets controller players advance the tally with A.
 
 The [December 23 lighting update](docs/changes/RELEASE-2026-12-23-LIGHTS-CREDITS-LIBREQUAKE.md) restores **Standard/Explosive 2.0 light bleed**, adds **F7 credits and licences**, replaces the backpack with **LibreQuake artwork**, and adds the supplied **TE application icon**. Restart, reselect your preset in F4 and apply it to restore lighting in an existing profile.
@@ -46,7 +48,7 @@ The [December 20 release](docs/changes/RELEASE-2026-12-20-FLASHLIGHT-SMOKE.md) a
 
 **Tap F** to equip or put away the handheld flashlight; **hold F** toggles the headlamp. **X** toggles bullet time when enabled. The weapon lowers only in handheld mode. A weapon number key puts the handheld light away and selects that weapon; the headlamp stays on. Tune the slow, gentle sway in **F4 > Lighting > Flashlight and shadows**.
 
-Enable **QuakeVR rocket explosions** in **F4 > Environment > Blasts and rubble** for textured fireballs, sparks, glowing debris and smoke. The new effect replaces the original explosion sprite or voxel; flying rockets keep their normal appearance. **Indoor smoke buildup** defaults on: rockets and barrels fill rooms, while repeated small-arms fire builds a lighter haze that lingers for 25-30 seconds. Smoke fades softly against walls and ceilings. Footsteps now default off.
+**QuakeVR rocket explosions** are enabled for new profiles, Standard and Explosive 2.0. Classic keeps the original blast. Change this under **F4 > Advanced options > Environment > Blasts and rubble**. The new effect replaces the original explosion sprite or voxel; flying rockets keep their normal appearance. **Indoor smoke buildup** defaults on: rockets and barrels fill rooms, while repeated small-arms fire builds a lighter haze that lingers for 25-30 seconds. Smoke fades softly against walls and ceilings. Footsteps now default off.
 
 Teleporter preview rims are now green and pixelated, with drifting green particles; the destination picture stays unchanged. All new options are included in the F1 guide.
 

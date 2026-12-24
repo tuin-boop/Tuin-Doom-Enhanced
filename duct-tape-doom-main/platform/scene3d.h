@@ -147,7 +147,7 @@ struct Settings {
     int eyeAdaptation=1; // Brief stepped over/underexposure when the light changes.
     int splashes=1; // Ripple rings where things land or walk in liquids, spouts where shots hit them; bubbles and sinking in thick ones.
     int environmentEffects=1,pressureWaves=1,settlingDust=1,debrisLiquids=1,liquidRunoff=0,electricalDamage=1,rocketChunks=1;
-    int quakeRocketImpact=0;
+    int quakeRocketImpact=1;
     int hangingFragments=1,chainCollapses=1,collapseSize=12,effectBudget=128;
     int outdoorWind=1;
     float outdoorWindDensity=1;

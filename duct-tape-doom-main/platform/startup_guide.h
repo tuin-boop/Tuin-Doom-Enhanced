@@ -149,7 +149,7 @@ static const GuidePage guidePages[]={
         "Door strength now depends on material and panel size. Chunks bounce against the damaged world and settle (64 pieces maximum, 12 seconds).",
         "Explosion craters and moving-door damage build in the background, then appear with their collision after two ticks. Holes retain the wall colour. Breaches stay separate. Emergency Reset turns this off."}}
     ,{"QUAKEVR ROCKET EXPLOSIONS",{
-        "F4 > Environment > Blasts and rubble: QuakeVR rocket explosions. Optional and off by default.",
+        "QuakeVR rocket explosions are on in Standard and Explosive 2.0. Classic keeps the original blast. Change this in F4 > Advanced options > Environment > Blasts and rubble.",
         "Player rockets burst into textured fireballs, sparks, rock fragments and rising smoke. Molten chunks trail fire and smoke.",
         "Original QuakeVR art and debris mesh, adapted to Tuin. Cosmetic only; damage stays the same. Bounded effects support rewind."}}
     ,{"DOOM RETRO HUDS",{

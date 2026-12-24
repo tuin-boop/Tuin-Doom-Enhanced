@@ -1,7 +1,7 @@
 # QuakeVR rocket explosions
 
-Enable **F4 > Environment > Blasts and rubble > QuakeVR rocket explosions**.
-It starts off and is also in the F1 guide's All options catalogue.
+Change **F4 > Advanced options > Environment > Blasts and rubble > QuakeVR rocket explosions**.
+New profiles, Standard and Explosive 2.0 enable this effect. Classic turns it off. Existing profiles keep their saved setting until you change it or apply a preset.
 
 Player rocket impacts use the original QuakeVR explosion, smoke, spark,
 rock and fire textures, plus its 80-triangle molten debris model and six

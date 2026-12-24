@@ -1406,7 +1406,7 @@ static void test_retro_blood(void){
         mobj_t *rocket=P_SpawnMobj(p->mo->x+24*FRACUNIT,p->mo->y,p->mo->floorz+8*FRACUNIT,MT_ROCKET);
         rocket->target=p->mo;
         marine=P_SpawnMobj(p->mo->x,p->mo->y,ONFLOORZ,MT_MISC62);
-        corpse=P_SpawnMobj(p->mo->x,p->mo->y+24*FRACUNIT,ONFLOORZ,MT_MISC63);
+        corpse=P_SpawnMobj(p->mo->x,p->mo->y+56*FRACUNIT,ONFLOORZ,MT_MISC63);
         p_barrelcorpsegibs=1;
         P_RadiusAttack(rocket,p->mo,128);
         if(marine->state!=&states[S_PLAY_DIE7]||corpse->state!=&states[S_POSS_DIE5])I_Error("Legacy barrel-only run gained rocket gibs");
@@ -1415,6 +1415,9 @@ static void test_retro_blood(void){
         I_TestRetroBloodOption(1,1);kills=p->killcount;
         P_ExplodeMissile(rocket);
         if(marine->state!=&states[S_PLAY_XDIE9]||corpse->state!=&states[S_POSS_XDIE9]||p->killcount!=kills)I_Error("Real rocket explosion missed corpses or awarded kills");
+        extern void I_TestRocketGibTrail(mobj_t *);
+        for(int step=0;step<3;++step)P_XYMovement(corpse);
+        I_TestRocketGibTrail(corpse);
         P_RemoveMobj(marine);P_RemoveMobj(corpse);P_RemoveMobj(rocket);
         netgame=true;if(P_ExplosionCorpseGibsEnabled())I_Error("Corpse gibs enabled in netgame");netgame=false;
         demoplayback=true;if(P_ExplosionCorpseGibsEnabled())I_Error("Corpse gibs changed classic demos");demoplayback=false;
@@ -2190,7 +2193,9 @@ void I_TestFrame(void)
         if(phase==7&&leveltime>=start+3*TICRATE){I_Render3DScreenshotTo("toxic-floor-flashlight.png");phase=2;return;}
         if(phase==2&&leveltime>=start+4*TICRATE-4){I_TestToxicWasteView(2);phase=4;return;}
         if(phase==4&&leveltime>=start+4*TICRATE){I_Render3DScreenshotTo("toxic-wall-flashlight.png");phase=3;return;}
-        if(phase==3&&leveltime>=start+5*TICRATE)I_Quit();return;
+        if(phase==3&&leveltime>=start+4*TICRATE+5){I_TestToxicWasteView(3);phase=8;return;}
+        if(phase==8&&leveltime>=start+4*TICRATE+10){I_Render3DScreenshotTo("toxic-wall-dry.png");phase=9;return;}
+        if(phase==9&&leveltime>=start+5*TICRATE)I_Quit();return;
     }
     if(getenv("DOOM_TEST_CREDITS")){
         static int frames;

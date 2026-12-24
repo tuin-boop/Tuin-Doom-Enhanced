@@ -7,6 +7,12 @@ static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
         "DECEMBER 24, 2026",
+        "DRYING TOXIC WASTE",
+        "Barrel splashes stay wet for 15 seconds. Over the next 45 seconds they lose their shine and leave dark green stains on walls and floors.",
+        "RETROBLOODPLUS SPRAY",
+        "Hits sometimes spray blood sideways. Gibs spurt at different heights and leave a short trail as they slide.",
+        "ROCKET EXPLOSIONS",
+        "New profiles, Standard and Explosive 2.0 use QuakeVR explosions. Classic keeps the original blast. Damage stays the same.",
         "F7 now lists the team and sources behind the new effects. Open it from the title screen.",
         "FLASHLIGHT AND HEADLAMP",
         "Both beams reveal fine drifting dust and a soft haze that fades against nearby surfaces. Dust is half its preview size. Adjust Atmospheric fog and Dust motes separately in F4.",

@@ -692,6 +692,18 @@ extern "C" void I_TestRetroBloodView(){
     }
     const char *look=getenv("DOOM_TEST_RETRO_SPLAT_LOOK");pitch=look?float(atof(look)):-.35f;
 }
+extern "C" void I_TestRocketGibTrail(mobj_t *body){
+    auto found=retroSlides.find(body);
+    if(found==retroSlides.end()||!found->second.trailTics)I_Error("Rocket gib did not start a trail");
+    float x=units(body->x),y=units(body->y);
+    if(std::hypot(x-found->second.x,y-found->second.y)<5)I_Error("Rocket test gib did not travel");
+    retroDrops.clear();
+    tickRetroBlood();
+    for(const auto &d:retroDrops)if(d.x==x&&d.y==y&&d.z>units(body->z)){
+        puts("PASS rocket gib sheds fresh blood at its displaced position");return;
+    }
+    I_Error("Rocket gib left its spray at the blast origin");
+}
 extern "C" int I_TestRetroSplashCount(){return int(retroSplashes.size());}
 extern "C" void I_TestRetroBloodParticles(mobj_t *target){
     auto require=[](bool pass,const char *why){if(!pass)I_Error((char*)why);};
@@ -727,11 +739,46 @@ extern "C" void I_TestRetroBloodParticles(mobj_t *target){
     require(std::abs(retroDrops[0].vx+1.5f)<.01f&&retroDrops[0].vz==3&&retroDrops[0].state==S_BLOOD1,"Retro graded momentum, direction or state");
     retroDrops.clear();retroBloodHit(target,units(target->x),units(target->y),units(target->z)+20,1,0,8);
     require(retroDrops.size()==3&&retroDrops[0].state==S_BLOOD3&&retroDrops[0].tics==8,"Retro small-hit animation");
+    auto savedRng=impactRandom;impactRandom.seed(1993);
+    for(int axis=0;axis<2;++axis){
+        int left=0,right=0,normal=0;
+        for(int hit=0;hit<256;++hit){
+            retroDrops.clear();
+            retroBloodHit(target,units(target->x),units(target->y),units(target->z)+20,1-axis,axis,8);
+            require(retroDrops.size()==3,"Side spray changed hit count");
+            auto lateral=[&](const RetroDrop &d){return axis?-d.vx:d.vy;};
+            float speed=lateral(retroDrops.back());
+            if(std::abs(speed)<1){++normal;continue;}
+            require(lateral(retroDrops[1])*speed>0,"Side spray split across both sides");
+            if(speed>0)++left;else ++right;
+        }
+        fprintf(stderr,"Retro spray axis %d: %d left, %d right, %d regular\n",axis,left,right,normal);
+        require(left>=25&&right>=25&&normal>=115&&normal<=192,"Missing shot-relative spray variation");
+    }
+    impactRandom=savedRng;retroSplashes.clear();
     retroDrops.clear();retroBloodHit(target,units(target->x),units(target->y),units(target->z)+20,1,0,1000);
     require(retroDrops.size()==128,"Retro MAXHITBLOOD");
     retroDrops.clear();retroBloodGib(*target);
     require(retroDrops.size()==30,"Retro thirty-drop gib burst");
-    for(const auto &drop:retroDrops)require(drop.vx>=2&&drop.vx<=8&&drop.vy>=-8&&drop.vy<=8&&drop.vz>=-8&&drop.vz<=8,"Retro gib momentum ranges");
+    auto &trail=retroSlides.at(target);
+    retroGibTrail(*target,trail);
+    require(retroDrops.size()==30,"Gib spurt started too early");
+    trail.nextSpurt=1;
+    trail.x+=12;trail.z-=4;
+    retroGibTrail(*target,trail);
+    require(retroDrops.size()>=34&&retroDrops.size()<=36&&trail.spurts==2,"Moving gib missed breakup spurt");
+    require(retroDrops[30].z>units(target->z)&&retroDrops[30].vz>4&&retroDrops[30].vx<0
+        &&retroDrops[30].oldx==units(target->x)+12,"Gib spurt lost height or motion");
+    require(retroDrops.back().x==units(target->x)&&retroDrops.back().vx<0
+        &&retroDrops.back().z>units(target->z),"Gib trail missed moving body");
+    size_t moving=retroDrops.size();
+    for(int i=0;i<12;++i)retroGibTrail(*target,trail);
+    require(!trail.spurts&&retroDrops.size()>=moving+4&&retroDrops.size()<=moving+8,"Missing follow-up gib spurts");
+    size_t settled=retroDrops.size();
+    retroGibTrail(*target,trail);
+    require(retroDrops.size()==settled,"Settled gib kept spraying");
+    trail.x+=128;retroGibTrail(*target,trail);
+    require(!trail.trailTics&&retroDrops.size()==settled,"Gib trail crossed teleport");
     retroDrops.clear();bloodFloors.clear();
     retroAdd(units(target->x),units(target->y),units(target->floorz)-1,0,0,-1,20);
     retroSplashes.clear();tickRetroBlood();require(!retroSplashes.empty(),"Missing Retro landing spray");require(retroDrops.empty()&&bloodFloors.size()==3,"Retro floor impact must leave three splats");

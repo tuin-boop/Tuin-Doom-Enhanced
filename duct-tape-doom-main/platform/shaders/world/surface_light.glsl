@@ -30,13 +30,13 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     vec3 bumped=glassy?screenNormal:detail?detailNormal(vUV,normal,dp1,dp2,duv1,duv2,tiles,busy):normal;
     if((vMode&MODE_LIQUID)!=0u)
         bumped=normalize(mix(bumped,normal,0.8*smoothstep(192.0,1024.0,length(vWorld-c.eye.xyz))));
-    if(toxic){
+    if(toxic&&vTint.r>0.0){
         vec3 tangent=normalize(abs(normal.z)>.5?vec3(1,0,0):cross(vec3(0,0,1),normal));
         vec3 bitangent=cross(normal,tangent);
         float phase=c.fog.w*.65;
         vec2 wetUV=vec2(dot(vWorld,tangent),dot(vWorld,bitangent));
         vec2 ripple=vec2(sin(wetUV.x*.24+phase)+sin(wetUV.y*.39-phase*.7),cos(wetUV.y*.21-phase)+sin(wetUV.x*.43+phase*.6));
-        bumped=normalize(normal+(tangent*ripple.x+bitangent*ripple.y)*.055);
+        bumped=normalize(normal+(tangent*ripple.x+bitangent*ripple.y)*.055*vTint.r);
     }
     float gloss=0.0,shininess=glassy?64.0:24.0;
     if(glassy) gloss=0.9;
@@ -62,12 +62,13 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     }
     vec3 view=normalize(c.eye.xyz-vWorld);
     vec3 lampSpecular=vec3(0);
+    if(toxic)gloss*=vTint.r;
     // Wet blood glints only under dynamic lights, in a brighter palette
     // color of its own red rather than white: a small, sharp highlight
     // in two hard steps, so a flat splat never lights up as a whole.
     bool wet=blood&&vTint.r>0.0;
     vec3 wetColor=wet?texelFetch(paletteLUT,ivec3(round(saturate(color.rgb*1.8+0.04)*31.0)),0).rgb:vec3(0);
-    if(toxic){
+    if(toxic&&vTint.r>0.0){
         wetColor=mix(wetColor,vec3(.85,1,.62),.65);
         vec2 st=clamp(floor(vUV),vec2(1),vec2(62));
         ivec2 p=ivec2(st);
