@@ -12,7 +12,16 @@ Press **F7 on the title/menu screen** for the embedded credits and licence viewe
 
 **Tuin / tuin-boop, with OpenAI Codex implementation assistance** — Destruction 2.0 and its engine integration: wall/floor excavation, material interiors and resistance, cumulative door damage, physical debris, support/collapse behavior, crater clipping and performance work that spreads builds/clipping over frames and reuses unchanged sections. This credit also covers the Tuin-specific door shields and the integration of surface-wrapping cosmetic impacts.
 
-Tuin feature design/integration also includes rewind and bullet time, the Kamehameha test attack, native animation adaptations, F4 options/presets, HUD feedback and transitions, handheld/headlamp controls, menu-head behavior, netmode inventory recovery, Ultra-Violence II, compatibility fixes, the credits viewer, and procedural toxic barrel residue with its wet shader. The original Duct-Tape renderer/environment/audio foundations remain credited to Robert Heidenreich. QuakeVR's adapted impact profiles, decals, particle artwork and flashlight sources retain their separate original attribution below; native adaptations do not claim authorship of upstream code or artwork.
+Tuin feature design/integration also includes rewind and bullet time, the Kamehameha test attack, native animation adaptations, F4 options/presets, HUD feedback and transitions, handheld/headlamp controls, menu-head behavior, netmode inventory recovery, Ultra-Violence II, compatibility fixes, and the credits viewer. The original Duct-Tape renderer/environment/audio foundations remain credited to Robert Heidenreich. QuakeVR's adapted impact profiles, decals, particle artwork and flashlight sources retain their separate original attribution below; native adaptations do not claim authorship of upstream code or artwork.
+
+## December 24 effects and controls
+
+**Tuin / tuin-boop** designed and tested these changes with implementation assistance from **OpenAI Codex**.
+
+- **RetroBloodPlus** builds on Brad Harding and the Doom Retro contributors' blood routines, splat artwork and colour translations. Tuin Engine adds wet reflections, landing splashes, wall drips and spray from shots through bodies and nearby barrel blasts.
+- **Barrel explosions** use Tuin Engine's procedural waste patterns, reflective puddles, downhill flow, secondary splashes and cooling sparks with wall ricochets.
+- **Flashlight and headlamp** use the QuakeVR flashlight assets credited below. Tuin Engine adds depth-aware beam fog and fine drifting dust to the atmospheric rendering developed by Robert Heidenreich and the Duct-Tape DOOM contributors.
+- **Controller support** includes the A / South button for advancing the end-of-level tally independently of gameplay bindings.
 
 ## Native adaptations and art
 

@@ -2,6 +2,12 @@
 
 Download **Tuin-Engine.exe** for Windows and supply your own compatible IWAD. The launcher and engine are bundled together.
 
+## December 24 follow-up (2026.12.24.1)
+
+**F6** now covers both flashlight modes, the smaller dust particles, spark ricochets and the blood and residue defaults. **F7** on the title screen now explains the contributions behind these effects and controller support. This follow-up updates the notes and credits only.
+
+**Tuin / tuin-boop** led feature design and testing with implementation assistance from **OpenAI Codex**. RetroBloodPlus builds on **Brad Harding and the Doom Retro contributors**. The lighting work builds on **Robert Heidenreich and the Duct-Tape DOOM contributors**, with flashlight assets from **Vittorio Romeo and the QuakeVR contributors**.
+
 ## RetroBloodPlus
 
 New profiles and the **Standard** preset now use RetroBloodPlus. Existing profiles keep their saved choice. To switch just the blood effect, open **F4 > Advanced options > Combat > Blood style** and choose **RetroBloodPlus** or **Tuin Engine**.
