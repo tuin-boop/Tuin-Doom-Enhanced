@@ -31,7 +31,7 @@ Tuin feature design/integration also includes rewind and bullet time, the Kameha
 - **Brad Harding and Doom Retro contributors** — blood/corpse-gib routines and artwork, HUD layouts and widescreen status-bar artwork; supplied GPL-3.0-or-later notices retained.
 - **mickromash and FluidWeapons contributors** — Fluid weapon animations, effects and source mod. Original credits include id Software, Perkristian, JoeyTD, Agent_Ash, DrPyspy, Patis, Smooth Doom, Beautiful Doom, Hideous Destructor and the other contributors listed in the full archive credits. The SFX add-on's separate original credits are also included.
 - **FluidMonsters and UZDoom contributors** — supplied FluidWalk and monster state tables; original GPL-3.0 notice retained. UZDoom contributors also credited for adapted particle/decal resources.
-- **Vittorio Romeo and QuakeVR contributors** — flashlight model/skin, explosion particle art/debris and adapted impact-profile/effect code; original supplied GPL-2.0 notice retained.
+- **Vittorio Romeo and QuakeVR contributors** — flashlight model and skin, inspiration for the soft flashlight cones, drifting fog and dust, explosion particle art and debris, and adapted impact effects. Original supplied GPL-2.0 notice retained.
 - **LibreQuake project contributors** — embedded backpack model, skin and palette; original COPYING and complete CREDITS retained.
 - **Immorpher** — HSV Dither 1.3. Upstream credits include SolarLune, Sam Hocevar, hughsk, the linked noise/ILG sources, Molecicco, IDDQD1337 and proydoha. Original README and shader retained; no new licence grant is inferred where one was not supplied.
 - **Jimmy and the Doom Delta team** — Tiny/TINYBABY font and source presentation; supplied provenance retained.

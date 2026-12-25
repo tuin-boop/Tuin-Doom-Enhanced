@@ -75,6 +75,7 @@ void setView(SDL_GPURenderPass *pass,float x,float y,float w,float h,const SDL_R
 void bindWorld(SDL_GPURenderPass *pass,SDL_GPUTexture *reflection);
 void bindEmissionEdges(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,const Uniforms &camera);
 // Just the lights' blocker buffer, for passes that only light highlights (glass.frag).
+void bindMistSectors(SDL_GPURenderPass *pass);
 void bindLightBlockers(SDL_GPURenderPass *pass);
 void bindSurface(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,int key,Uint32 blendSlot,bool world=true);
 void bindImage(SDL_GPURenderPass *pass,const GpuTextureRef &texture,SDL_GPUSampler *filter);

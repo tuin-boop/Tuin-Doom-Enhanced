@@ -144,6 +144,38 @@ void handheldFlashlightPrepare(const Uniforms &camera){
  }
  std::sort(faces.begin(),faces.end(),[](const Face &a,const Face &b){return a.distance>b.distance;});
  for(const auto &face:faces)handheldFlashlightVertices.insert(handheldFlashlightVertices.end(),face.v.begin(),face.v.end());
+ // QuakeVR flashlight profile, in Doom units. Scene depth clips the
+ // sides of both shells in the shaft pass, including moving geometry.
+ if((settings.quakeVrRoomFog||settings.quakeVrLiquidFog)&&camera.effects[2]==0){
+  float reach=360;WallHit stop;
+  if(firstSolidWall(lens[0],lens[1],lens[2],axis[0],axis[1],axis[2],reach,stop))
+   reach=std::max(1.f,stop.t-1);
+  auto ease=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);};
+  for(float angle:{10.f,22.f}){
+   float slope=std::tan(angle*doomPi/180.f);
+   Vertex rings[10][16];
+   for(int j=0;j<16;++j){
+    float a=j*doomPi/8;
+    V radial=add(mul(right,std::cos(a)),mul(up,std::sin(a)));
+    V normal=unit(sub(radial,mul(axis,slope)));
+    for(int i=0;i<10;++i){
+     float fraction=i*i/81.f,d=reach*fraction;
+     V point=add(lens,add(mul(axis,d),mul(radial,(.415f*modelScale/.404f+d)*slope)));
+     V delta=sub(point,eye);
+     float facing=dot(normal,unit(delta));
+     float intensity=.175f*(angle==10?1.f:.5f)*facing*facing*ease((std::sqrt(dot(delta,delta))-3.6f)/10.8f);
+     intensity*=ease((1-fraction)/.35f)/(1+d/18.f);
+     rings[i][j]={point[0],point[1],point[2],0,0,intensity,MODE_SUNBEAM,1.f,settings.classicFlashlight?.86f:.96f,settings.classicFlashlight?.62f:.86f};
+     rings[i][j].sunU=1;
+    }
+   }
+   for(int i=0;i<9;++i)for(int j=0;j<16;++j){
+    int k=(j+1)%16;
+    quad(handheldFlashlightBeam,rings[i][j],rings[i][k],rings[i+1][k],rings[i+1][j]);
+   }
+  }
+  return;
+ }
  // The additive mist pass reconstructs viewing rays from clip coordinates.
  // Send the lens offset, beam direction and central wall distance once per frame.
  if(settings.fog&&camera.effects[2]==0){
@@ -195,7 +227,33 @@ extern "C" int I_TestHandheldFlashlight(){
  Uniforms eye{};eye.eye[0]=units(player->x);eye.eye[1]=units(player->y);eye.eye[2]=units(player->z)+41;
  eye.projection[0]=1;eye.projection[1]=1.6f;
  eye.forward[0]=1;eye.right[1]=-1;eye.up[2]=1;
+ // Isolate indoor motes from sunlight, baked lights and the torch.
+ auto savedParticles=std::move(particleVertices);
+ int oldSun=settings.sun,oldDust=settings.dust;
+ bool oldBake=bakedLightsActive;
+ std::vector<int> levels;
+ for(int i=0;i<numsectors;++i)levels.push_back(sectors[i].lightlevel);
+ flashlightOn=false;settings.sun=0;bakedLightsActive=false;eye.fx2[0]=6;
+ auto dustCount=[&](int level,int enabled){
+  for(int i=0;i<numsectors;++i)sectors[i].lightlevel=level;
+  settings.dust=enabled;particleVertices.clear();buildDust(eye);
+  return particleVertices.size()/6;
+ };
+ auto dark=dustCount(32,1),disabled=dustCount(255,0),lit=dustCount(255,1);
+ for(int i=0;i<numsectors;++i)sectors[i].lightlevel=levels[i];
+ settings.sun=oldSun;settings.dust=oldDust;bakedLightsActive=oldBake;
+ particleVertices=std::move(savedParticles);
+ if(dark||disabled||!lit)return fail("room dust visibility");
+ fprintf(stderr,"Dust motes: %zu lit, %zu dark, %zu disabled\n",lit,dark,disabled);
  flashlightOn=false;I_Render3DToggleFlashlight();settings.flashlightSway=100;handheldFlashlightPrepare(eye);
+ int oldFog=settings.fog,oldRoom=settings.quakeVrRoomFog,oldLiquid=settings.quakeVrLiquidFog;
+ for(int mask=1;mask<=3;++mask)for(int fog=0;fog<=1;++fog){
+  settings.quakeVrRoomFog=mask&1;settings.quakeVrLiquidFog=(mask>>1)&1;
+  settings.fog=fog;handheldFlashlightPrepare(eye);
+  if(handheldFlashlightBeam.size()!=2*9*16*6||handheldFlashlightBeam.front().mode!=MODE_SUNBEAM)
+   return fail("Either QuakeVR fog switch must draw exactly one pair of flashlight cones");
+ }
+ settings.quakeVrRoomFog=oldRoom;settings.quakeVrLiquidFog=oldLiquid;settings.fog=oldFog;handheldFlashlightPrepare(eye);
  if(mesh.size()!=2800||!handheldFlashlightTexture||handheldFlashlightVertices.empty()||handheldFlashlightBeam.empty())return fail("model, texture or visible beam missing");
  float lamp[3],direction[3];if(!handheldFlashlightLight(lamp,direction))return fail("missing lens light");
  auto projectX=[&](V p){V d=sub(p,vec(eye.eye));return dot(d,vec(eye.right))/std::max(.1f,dot(d,vec(eye.forward)));};

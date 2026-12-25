@@ -325,7 +325,10 @@ void collectFlatLights() {
     for(int i=0;i<numsectors;++i) for(int ceiling=0;ceiling<2;++ceiling) {
         const sector_t &sector=sectors[i];int flat=ceiling?sector.ceilingpic:sector.floorpic;
         if(flat==skyflatnum)continue;
-        int lump=firstflat+flattranslation[flat];const Image &image=lumpImage(lump,true);
+        // Keep the emission centroid, energy and light selection stable across
+        // liquid animation frames. The surface texture still animates normally.
+        int lump=firstflat+(liquidLook(flat)!=LIQUID_LOOK_NONE?flat:flattranslation[flat]);
+        const Image &image=lumpImage(lump,true);
         if(image.emissionWeight==0)continue;
         float z=sectorHeight(&sector,ceiling)+(ceiling?-8:8);
         for(const auto &sample:flatSamples(i,lump,image))
@@ -358,7 +361,7 @@ void collectSurfaceLights() {
         // The bake holds these lights; the nearest static lights stay as
         // fog-only lights so the glow around torches and pools remains.
         surfaceSelection.clear();
-        if(!settings.fog)return;
+        if(!settings.fog||settings.quakeVrRoomFog)return;
         if(settings.emissive)for(const auto &light:mergedSurfaceLights(surfaceLights))
             staticFog.push_back({light.x,light.y,light.z,light.radius,light.strength,light.color});
         std::vector<std::pair<float,size_t>> scored;

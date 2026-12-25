@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [December 25 update](docs/changes/RELEASE-2026-12-25.md) adds separate QuakeVR liquid and room fog controls, a soft handheld flashlight beam with either option, and drifting dust in lit areas. Standard and Explosive 2.0 now enable Mouse look and Controller auto aim when selected.
+
 The [Destruction 2.0 update](docs/changes/RELEASE-2026-12-24.5.md) clears floating wall and ledge fragments after blasts and reduces rendering work for off-screen damage.
 
 The [Netmode hotfix](docs/changes/RELEASE-2026-12-24.4.md) fixes a respawn crash on E1M4 and other maps with similar player starts.

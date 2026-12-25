@@ -14,14 +14,80 @@ static float sunScatter(float x,float y,float z) {
     float toward=(x*sunDirection[0]+y*sunDirection[1]+z*sunDirection[2])/distance;
     return (1-g*g)/std::pow(1+g*g-2*g*toward,1.5f);
 }
+static void lightHaze(const Uniforms &camera) {
+    auto halo=[&](const StaticFog &f){
+        float radius=std::clamp(f.radius*.18f,12.f,64.f);
+        float dx=f.x-camera.eye[0],dy=f.y-camera.eye[1],dz=f.z-camera.eye[2];
+        auto project=[&](const float *axis){return dx*axis[0]+dy*axis[1]+dz*axis[2];};
+        float depth=project(camera.forward);
+        if(f.strength<=0||depth<=0||depth>1600||
+           (std::abs(project(camera.right))-radius)*camera.projection[0]>depth||
+           (std::abs(project(camera.up))-radius)*camera.projection[1]>depth)return false;
+        auto corner=[&](float u,float v){
+            auto offset=[&](int k){return radius*(camera.right[k]*u+camera.up[k]*v);};
+            Vertex a{f.x+offset(0),f.y+offset(1),f.z+offset(2),u,v,.16f*std::min(1.5f,f.strength),
+                     MODE_SUNBEAM,f.color[0],f.color[1],f.color[2]};
+            a.sunU=2;return a;
+        };
+        quad(shaftVertices,corner(-1,1),corner(1,1),corner(1,-1),corner(-1,-1));
+        return true;
+    };
+    for(unsigned i=0;i<flashes.count;++i){
+        const Flash &f=flashes.lights[i];
+        if(f.direction[3]<=0&&!fogOnly[i])
+            halo({f.position[0],f.position[1],f.position[2],f.position[3],f.strength,{f.color[0],f.color[1],f.color[2]}});
+    }
+    // Stable baked sources avoid swapping glows as the nearest dynamic slots change.
+    if(bakeOnlyActive)for(int i=0;i<firstWindowSource&&i<(int)bakeSources.size();++i){
+        const auto &f=bakeSources[i];
+        float intensity=f.strength*groupFlicker(sourceGroups[i]);
+        halo({f.x,f.y,f.z,f.radius,intensity,{f.color[0],f.color[1],f.color[2]}});
+    }
+}
+// Use the flat's actual palette for custom slime, sludge and blood.
+static std::array<float,3> vaporTint(const sector_t &sector,const SectorMist &mist){
+    int look=liquidLook(sector.floorpic);
+    if(look==LIQUID_LOOK_HOT)return {1.f,.32f,.08f};
+    if(look==LIQUID_LOOK_BLOOD)return {.83f,.055f,.045f};
+    auto tint=mist.color;
+    float peak=std::max({.05f,tint[0],tint[1],tint[2]});
+    for(float &channel:tint)channel=.9f*channel/peak;
+    return tint;
+}
+void appendVapor(std::vector<std::array<float,4>> &info){
+    bool active=false;
+    for(auto &v:mistVertices)if(v.mode==(MODE_SCREEN|MODE_SUNBEAM)){
+        v.lightMask[0]=unsigned(info.size());v.lightMask[1]=unsigned(numsectors);active=true;
+    }
+    if(!active||!settings.quakeVrLiquidFog)return;
+    for(int i=0;i<numsectors;++i){
+        auto &m=sectorMist[i];
+        if(!m.thick||sectors[i].floorpic==skyflatnum){info.push_back({});continue;}
+        auto tint=vaporTint(sectors[i],m);
+        info.push_back({tint[0],tint[1],tint[2],std::min(78.f,ceilZ(&sectors[i])-floorZ(&sectors[i]))});
+    }
+}
 // Sunbeam ribbons: each baked shaft as a quad turned about its axis to face
 // the eye, drawn additively after the world without writing depth; mist.frag
 // softens its edges, ends and contact with geometry. Shafts over a floor that
 // has since moved are skipped.
 void buildShafts(const Uniforms &camera) {
     shaftVertices.clear();
-    if(!handheldFlashlightBeam.empty()&&handheldFlashlightBeam.front().mode==MODE_SCREEN)
+    if(!handheldFlashlightBeam.empty()&&(handheldFlashlightBeam.front().mode==MODE_SCREEN||handheldFlashlightBeam.front().mode==MODE_SUNBEAM))
         shaftVertices=handheldFlashlightBeam;
+    if((settings.quakeVrLiquidFog||settings.quakeVrRoomFog)&&camera.effects[2]==0){
+        if(settings.quakeVrRoomFog)lightHaze(camera);
+        // A single screen triangle. Its sector buffer offset is fixed up
+        // after wear records have been appended, before vertex upload.
+        if(seamTexture&&(settings.quakeVrRoomFog||std::any_of(sectorMist.begin(),sectorMist.end(),[](const auto &m){return m.thick;}))){
+            for(Point p:{Point{-1,-1},Point{3,-1},Point{-1,3}}){
+                Vertex v{p.x,p.y,0,0,0,0,MODE_SCREEN|MODE_SUNBEAM};
+                // Independent room and liquid integration flags for the screen pass.
+                v.sunU=float(settings.quakeVrRoomFog);v.sunV=float(settings.quakeVrLiquidFog);
+                mistVertices.push_back(v);
+            }
+        }
+    }
     if(!settings.sunShafts||!settings.sun||sunLevel<=0||camera.effects[2]!=0)return;
     const float *d=sunDirection,*eye=camera.eye;
     for(const SunShaft &s:sunShafts) {
@@ -40,6 +106,7 @@ void buildShafts(const Uniforms &camera) {
         auto vertex=[&](float u,float v) {
             float t=v*s.length,x=s.x+d[0]*t+side[0]*u,y=s.y+d[1]*t+side[1]*u,z=s.z+d[2]*t+side[2]*u;
             Vertex out={x,y,z,u,v,alpha*sunScatter(x-eye[0],y-eye[1],z-eye[2]),MODE_SUNBEAM};
+            if(settings.quakeVrRoomFog){out.sunU=4;out.light*=.12f;}
             out.red=sunTint[0];out.green=sunTint[1];out.blue=sunTint[2];
             return out;
         };
@@ -54,6 +121,8 @@ void buildMist(const Uniforms &camera) {
     for(int i=0;i<numsubsectors;++i) {
         const auto &poly=floors[i];if(poly.size()<3)continue;
         const sector_t &sector=*subsectors[i].sector;const auto &mist=sectorMist[&sector-sectors];
+        // Avoid stacking the old mist over the new layers. Keep water clear.
+        if(settings.quakeVrLiquidFog&&mist.liquid)continue;
         if(!(mist.pit||mist.liquid||mist.toxic)||sector.floorpic==skyflatnum)continue;
         const auto &bounds=floorBounds[i];
         if(camera.eye[0]<bounds[0]-2000||camera.eye[0]>bounds[2]+2000||
@@ -127,27 +196,23 @@ void buildHeat(const Uniforms &camera) {
         quad(heatVertices,vertex(c[0].x,c[0].y,z1,0),vertex(c[1].x,c[1].y,z1,0),vertex(c[2].x,c[2].y,z1,0),vertex(c[3].x,c[3].y,z1,0));
     }
 }
-// Dust motes: one speck in about half of the 48-unit cells around the eye,
-// world-anchored with a slow interpolated drift, shown only where the
-// flashlight beam or a sunbeam (in beamAir) catches it: a point is sunlit when the
-// floor point its sun ray leaves from is (the floor sun map, baked at
-// sunElevation). Each is one Doom pixel across at its distance.
-int softParticleImage();
+// QuakeVR-inspired dust. The two grids drift in world space so the flashlight
+// sweeps across the grains. Size is measured in render pixels.
 void buildDust(const Uniforms &camera) {
     if(!settings.dust||camera.effects[2]!=0||seamCells.empty())return;
     const Flash *beam=flashlightOn&&flashes.count&&flashes.lights[0].direction[3]>0?&flashes.lights[0]:nullptr;
     bool sun=settings.sun&&sunLevel>0&&!contactCells.empty();
-    if(!beam&&!sun)return;
+    float focal=std::max(1.f,camera.fx2[0]*100.f*camera.projection[1]);
     // A denser, independent field of fine grains only inside the flashlight.
     auto field=[&](bool fine){
-        float cell=fine?24.f:48.f;
+        float cell=fine?19.f:32.f;
         float t=(leveltime+renderFraction)/(float)TICRATE;
         int gx0=(int)std::floor(camera.eye[0]/cell),gy0=(int)std::floor(camera.eye[1]/cell),gz0=(int)std::floor(camera.eye[2]/cell);
-        int vertical=fine?6:2;
-        for(int gz=gz0-vertical;gz<=gz0+vertical;++gz)for(int gy=gy0-6;gy<=gy0+6;++gy)for(int gx=gx0-6;gx<=gx0+6;++gx) {
+        int vertical=fine?8:4;
+        for(int gz=gz0-vertical;gz<=gz0+vertical;++gz)for(int gy=gy0-8;gy<=gy0+8;++gy)for(int gx=gx0-8;gx<=gx0+8;++gx) {
             uint32_t seed=(uint32_t)gz*83492791u;
             if(fine)seed^=0x75bca3d1u;
-            if(!fine&&hashUnit(gx,gy,seed)<0.5f)continue;
+            if(!fine&&hashUnit(gx,gy,seed)<.24f)continue;
             float phase=hashUnit(gx,gy,seed^7u)*2*doomPi;
             float p[3]={(gx+hashUnit(gx,gy,seed^1u))*cell+6*std::sin(t*0.31f+phase),(gy+hashUnit(gx,gy,seed^2u))*cell+6*std::cos(t*0.27f+phase),
                         (gz+hashUnit(gx,gy,seed^3u))*cell+4*std::sin(t*0.19f+phase*1.7f)};
@@ -157,8 +222,11 @@ void buildDust(const Uniforms &camera) {
                 p[2]+=2.2f*std::cos(t*.73f+phase);
             }
             float dx=p[0]-camera.eye[0],dy=p[1]-camera.eye[1],dz=p[2]-camera.eye[2],distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-            if(distance<12||distance>(fine?136:320))continue;
-            if(fine&&(dx*camera.forward[0]+dy*camera.forward[1]+dz*camera.forward[2])<distance*.45f)continue;
+            float reach=fine?136.f:244.f;
+            if(distance<10||distance>reach)continue;
+            float depth=dx*camera.forward[0]+dy*camera.forward[1]+dz*camera.forward[2];
+            if(depth<=0||std::abs(dx*camera.right[0]+dy*camera.right[1]+dz*camera.right[2])*camera.projection[0]>depth+1||
+               std::abs(dx*camera.up[0]+dy*camera.up[1]+dz*camera.up[2])*camera.projection[1]>depth+1)continue;
             int cx=(int)std::floor((p[0]-mapOrigin[0])/mapCell),cy=(int)std::floor((p[1]-mapOrigin[1])/mapCell);
             if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)continue;
             int own=seamCells[(size_t)cy*mapWidth+cx].own;
@@ -169,10 +237,30 @@ void buildDust(const Uniforms &camera) {
             float floor=floorZ(&sector);
             if(p[2]<floor+2||p[2]>ceilZ(&sector)-2)continue;
             float bright=0,color[3]={};
-            float caught=0;
+            if(!fine){
+                // Reuse the room light grid instead of tracing rays per particle.
+                float room=lighting(&sector);
+                float lamp[3]={};
+                if(bakedLightsActive&&!flatLightCells.empty()){
+                    size_t cellIndex=(size_t)cy*mapWidth+cx;
+                    auto lo=flatCell(floorLight,cellIndex),hi=flatCell(ceilingLight,cellIndex);
+                    float height=(p[2]-floor)/(ceilZ(&sector)-floor);
+                    for(int c=0;c<3;++c)lamp[c]=(lo[c]+height*(hi[c]-lo[c]))*(2.f/255.f);
+                }
+                float peak=std::max({lamp[0],lamp[1],lamp[2]});
+                float amount=.36f*std::clamp((room+peak-.48f)*2.f,0.f,1.f);
+                for(int c=0;c<3;++c)color[c]=amount*(room+lamp[c])/std::max(.01f,room+peak);
+                bright=amount;
+                if(settings.quakeVrLiquidFog&&p[2]-floor<32&&sectorMist[own].thick){
+                    auto tint=vaporTint(sector,sectorMist[own]);
+                    float glow=.34f*(1-(p[2]-floor)/32);
+                    for(int c=0;c<3;++c)color[c]+=tint[c]*glow;
+                    bright+=glow;
+                }
+            }
             if(beam&&beam->strength>0) {
                 float amount=flashAt(p[0],p[1],p[2],*beam)/beam->strength;
-                caught=amount;bright+=amount;for(int c=0;c<3;++c)color[c]+=beam->color[c]*amount;
+                bright+=amount;for(int c=0;c<3;++c)color[c]+=beam->color[c]*amount;
             }
             if(!fine&&sun&&(size_t)own<beamAir.size()&&beamAir[own]) {
                 float lift=(p[2]-floor)/std::tan(sunElevation);
@@ -181,26 +269,17 @@ void buildDust(const Uniforms &camera) {
                 float visible=contactCells[4*((size_t)fy*mapWidth+fx)+2]/255.0f*0.6f;
                 bright+=visible;for(int c=0;c<3;++c)color[c]+=sunTint[c]*visible;
             }
-            if(bright<(caught>0?.005f:.05f))continue;
-            float glint=std::min(1.0f,0.55f+0.5f*bright),h=std::max(0.25f,distance/(100*camera.projection[1]))*0.5f,alpha=std::min(0.75f,bright*0.9f);
-            if(caught>0){
-                float fade=std::clamp((distance-12)/20,0.f,1.f)*std::clamp(((fine?136:320)-distance)/36,0.f,1.f);
-                if(!fine)fade*=std::clamp((88.f-std::abs(dz))/24.f,0.f,1.f);
-                float turn=.78f+.22f*std::sin(phase+t*(1.1f+grain));
-                float radius=.5f*h*(.48f+grain*.8f)*(fine?.78f:1.f);
-                float opacity=fade*turn*std::min(.82f,bright*1.1f);
-                auto mote=[&](float u,float v){
-                    float sx=u*radius*2.35f,sz=v*radius*2.35f;
-                    return Vertex{p[0]+camera.right[0]*sx+camera.up[0]*sz,p[1]+camera.right[1]*sx+camera.up[1]*sz,
-                        p[2]+camera.right[2]*sx+camera.up[2]*sz,(u+1)*64,(1-v)*64,opacity,MODE_SPRITE,
-                        color[0]/bright,color[1]/bright,color[2]/bright};
-                };
-                quad(effectAddBatches[softParticleImage()],mote(-1,1),mote(1,1),mote(1,-1),mote(-1,-1));
-                continue;
-            }
+            if(bright<.01f)continue;
+            float fade=std::clamp((distance-10)/18,0.f,1.f)*std::clamp((reach-distance)/(.3f*reach),0.f,1.f);
+            if(!fine)fade*=std::clamp((120.f-std::abs(dz))/32.f,0.f,1.f);
+            float flicker=.72f+.28f*std::sin(phase+t*(.5f+grain));
+            float pixels=(.095f+.21f*grain)*focal/depth;
+            float alpha=fade*flicker*std::min(.68f,bright)*std::min(1.f,pixels*pixels);
+            if(alpha<.012f)continue;
+            float h=.5f*std::clamp(std::round(pixels),1.f,2.f)*depth/focal;
             auto vertex=[&](float sx,float sz) {
                 Vertex v={p[0]+camera.right[0]*sx+camera.up[0]*sz,p[1]+camera.right[1]*sx+camera.up[1]*sz,p[2]+camera.right[2]*sx+camera.up[2]*sz,0,0,alpha,0};
-                v.red=std::min(1.0f,color[0]/bright*glint);v.green=std::min(1.0f,color[1]/bright*glint);v.blue=std::min(1.0f,color[2]/bright*glint);
+                v.red=std::min(1.0f,color[0]/bright);v.green=std::min(1.0f,color[1]/bright);v.blue=std::min(1.0f,color[2]/bright);
                 return v;
             };
             quad(particleVertices,vertex(-h,h),vertex(h,h),vertex(h,-h),vertex(-h,-h));

@@ -404,7 +404,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("sky_layers","Detailed skies",&s.skyLayers,"Upstream sky clouds, mountains, cities and hell scenery, built from the map's sky artwork."),
                 check("outdoor_wall_finish","Finish outdoor walls (experimental)",&s.outdoorWallFinish,"Highly experimental. May cause incorrect walls, clipping and rendering glitches. Off by default; enabling requires confirmation. Visual only."),
                 check("sun_disc","Sun in the sky",&s.sunDisc,"A faint sun disc and soft glow where the baked sunlight comes from, over the sky texture's brightest part."),
-                check("dust_motes","Dust motes",&s.dust,"Specks that glint in indoor sunbeams and the flashlight beam."),
+                check("dust_motes","Dust motes",&s.dust,"Tiny drifting specks that catch room light, sunlight and the flashlight beam."),
                 check("embers","Embers",&s.embers,"A few sparks rise from torches and fires and cool as they climb; where the game's wind blows, it carries them off."),
                 check("heat_haze","Heat haze",&s.heatHaze,"Rows of pixels shimmer above lava, hot damaging floors and flames.")}},
             {"Authored episodes",{
@@ -425,6 +425,11 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "Rain has run down the outside walls below windows for years: dark ragged streaks from the sill, rusty on "
                     "metal. Inside they start once rain blows in through a broken pane. Needs window glass.",hasGlass)}},
 
+            {"QuakeVR fog",{
+                check("quakevr_fog","Liquid fog",&s.quakeVrLiquidFog,
+                    "Colored vapor and dust over slime, nukage, blood and lava. Water stays clear. Either QuakeVR fog option enables the soft handheld flashlight beam."),
+                check("quakevr_room_fog","Room fog",&s.quakeVrRoomFog,
+                    "Faint drifting haze throughout rooms, with soft flashlight cones, lamp glows and sunbeams.")}},
             {"Liquids",{
                 check("enhanced_liquids","Enhanced liquids",&s.enhancedLiquids,
                     "Animated depth, ripples and flowing falls for water, blood, slime, nukage and lava. Reflections can still be switched separately."),

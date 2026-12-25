@@ -441,7 +441,7 @@ static void drawScene(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *&pass,cons
         bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);
     }
     SDL_BindGPUGraphicsPipeline(pass,particlePipeline);drawVertices(pass,particleVertices);
-    if(!handheldFlashlightBeam.empty()&&handheldFlashlightBeam.front().mode!=MODE_SCREEN)drawVertices(pass,handheldFlashlightBeam);
+    if(!handheldFlashlightBeam.empty()&&handheldFlashlightBeam.front().mode!=MODE_SCREEN&&handheldFlashlightBeam.front().mode!=MODE_SUNBEAM)drawVertices(pass,handheldFlashlightBeam);
     SDL_BindGPUGraphicsPipeline(pass,decalPipeline);
     for(const auto &batch:effectBatches) {bindImage(pass,images.at(-1-batch.first).texture,linearClamp);drawVertices(pass,batch.second);}
     SDL_BindGPUGraphicsPipeline(pass,effectAddPipeline);
@@ -499,11 +499,14 @@ static void drawMistPass(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,co
     SDL_BindGPUGraphicsPipeline(pass,mistPipeline);
     SDL_PushGPUVertexUniformData(render,0,&camera,sizeof(camera));
     SDL_PushGPUFragmentUniformData(render,0,&camera,sizeof(camera));
-    SDL_GPUTextureSamplerBinding mist[]={{gpu(cloudTexture),linearRepeat},{msaa?sceneDepth:depthTexture,nearestClamp}};
-    SDL_BindGPUFragmentSamplers(pass,0,mist,2);
+    SDL_GPUTextureSamplerBinding mist[]={{gpu(cloudTexture),linearRepeat},{msaa?sceneDepth:depthTexture,nearestClamp},
+        {seamTexture?gpu(seamTexture):dummySeam,nearestClamp},
+        {flatLightTexture?gpu(flatLightTexture):dummyBake,linearClamp}};
+    bindMistSectors(pass);
+    SDL_BindGPUFragmentSamplers(pass,0,mist,4);
     drawVertices(pass,mistVertices);
     if(!shaftVertices.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass,shaftPipeline);SDL_BindGPUFragmentSamplers(pass,0,mist,2);
+        SDL_BindGPUGraphicsPipeline(pass,shaftPipeline);bindMistSectors(pass);SDL_BindGPUFragmentSamplers(pass,0,mist,4);
         drawVertices(pass,shaftVertices);
     }
 }

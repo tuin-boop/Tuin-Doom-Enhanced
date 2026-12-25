@@ -6,7 +6,15 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "DECEMBER 24, 2026   BUILD 2026.12.24.5",
+        "DECEMBER 25, 2026   BUILD 2026.12.25",
+        "QUAKEVR FOG",
+        "Open F4 > Advanced options > Atmosphere > QuakeVR fog. Both options start off on new profiles.",
+        "Liquid fog adds drifting colored vapor over slime, nukage, blood and lava. Water stays clear. Your previous QuakeVR fog setting now controls Liquid fog.",
+        "Room fog adds drifting haze around lights and throughout rooms. Either option gives the handheld flashlight a soft beam. Atmospheric fog stays separate.",
+        "Fine dust catches the light in bright areas and in the flashlight beam. Animated liquid surfaces keep steadier lighting.",
+        "CONTROLS",
+        "Selecting Standard or Explosive 2.0 turns on Mouse look and Controller auto aim. Classic leaves both settings alone.",
+        "PREVIOUS UPDATE   2026.12.24.5",
         "DESTRUCTION 2.0",
         "Rocket blasts now clear floating texture fragments from damaged walls, ledges and ceilings, including in existing saves.",
         "The renderer skips off-screen crater interiors and debris where possible. Blast damage and collision stay in place.",

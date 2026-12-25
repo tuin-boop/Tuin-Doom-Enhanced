@@ -492,7 +492,7 @@ static void doorSpill(const Uniforms &camera) {
 }
 
 void selectFogLights(const Uniforms &camera) {
-    fogLights={};if(!settings.fog)return;
+    fogLights={};if(!settings.fog||settings.quakeVrRoomFog)return; // Local glow moves to the depth-aware shaft pass.
     std::vector<std::pair<float,unsigned>> candidates;
     for(unsigned i=0;i<flashes.count;++i) {
         const auto &light=flashes.lights[i];

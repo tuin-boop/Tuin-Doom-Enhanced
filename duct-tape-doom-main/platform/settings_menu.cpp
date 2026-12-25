@@ -623,7 +623,7 @@ void presetFields(Settings &to,const Settings &from){
 #define COPY_PRESET(k) to.k=from.k
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
     COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
-    COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
+    COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
     COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);COPY_PRESET(barrelToxicWaste);
 #undef COPY_PRESET
@@ -653,8 +653,9 @@ bool matchesPreset(const Settings &a,int mode){
     if(mode==1&&a.boostChaingun!=b.boostChaingun)return false;
     if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
+    if(mode==0||mode==2){SAME(look);SAME(controllerAimAssist);}
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(ps2Style);SAME(msaa);
-    SAME(emissive);SAME(detail);SAME(fog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
+    SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
     SAME(hsvDither);SAME(barrelToxicWaste);
@@ -664,6 +665,10 @@ bool matchesPreset(const Settings &a,int mode){
 void choosePreset(int next){
     if(next==2&&(arcade_active||netgame||demoplayback||demorecording)){S_StartSound(NULL,Game_MenuSound(GAME_MENU_DENY));return;}
     auto appearance=presetAppearance(next);presetFields(panel.draft,appearance);
+    if(next==0||next==2){
+        panel.draft.look=appearance.look;
+        panel.draft.controllerAimAssist=appearance.controllerAimAssist;
+    }
     if(next==0)panel.draft.bloodStyle=appearance.bloodStyle;
     if(next==1)panel.draft.boostChaingun=appearance.boostChaingun;
     if(next==2)panel.draft.switchDoorShield=appearance.switchDoorShield;
@@ -1448,21 +1453,33 @@ extern "C" int I_TestSettingsControls(void) {
     Settings saved=panel.draft;
     if(!panel.home||panel.draft.retroPixels!=settings.retroPixels||Settings{}.retroPixels)return 0;
     panel.draft.boostChaingun=1;panel.draft.windowGlass=1;
+    panel.draft.look=panel.draft.controllerAimAssist=0;
     choosePreset(1);if(panel.draft.quakeRocketImpact||panel.draft.emissive||panel.draft.bounce||panel.draft.windowGlass||panel.draft.voxelModels||panel.draft.retroPixels!=200||panel.draft.breakableWalls||panel.draft.hudStyle!=5||panel.draft.boostChaingun)return 0;
     panel.draft.boostChaingun=1;if(matchesPreset(panel.draft,1))return 0;
+    if(panel.draft.look||panel.draft.controllerAimAssist)return 0;
     panel.draft.boostChaingun=0;
     panel.draft.switchDoorShield=0;panel.draft.windowGlass=1;
     choosePreset(2);if(!panel.draft.emissive||!panel.draft.bounce||panel.draft.windowGlass||!panel.draft.voxelModels||!panel.draft.destruction2||!panel.draft.breakableWalls||panel.draft.impactDents||!panel.draft.quakeRocketImpact||!panel.draft.switchDoorShield)return 0;
+    if(!panel.draft.look||!panel.draft.controllerAimAssist||!matchesPreset(panel.draft,2))return 0;
+    panel.draft.look=0;if(matchesPreset(panel.draft,2))return 0;
+    panel.draft.look=1;
     panel.draft.switchDoorShield=0;if(matchesPreset(panel.draft,2))return 0;
     panel.draft.switchDoorShield=1;
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
+    for(int mode=0;mode<3;++mode){
+        auto preset=presetAppearance(mode);
+        if(preset.quakeVrLiquidFog||preset.quakeVrRoomFog)return 0;
+    }
     if(!standardAppearance().enhancedLiquids||presetAppearance(1).enhancedLiquids||!presetAppearance(2).enhancedLiquids)return 0;
     if(Settings{}.bloodStyle!=1||!Settings{}.quakeRocketImpact)return 0;
     readOption(panel.draft,"quake_rocket_impact",0);
     if(panel.draft.quakeRocketImpact)return 0;
     panel.draft.bloodStyle=0;
+    panel.draft.look=panel.draft.controllerAimAssist=0;
     panel.draft.emissive=panel.draft.bounce=0;panel.draft.windowGlass=1;auto standard=standardAppearance();choosePreset(0);if(!panel.draft.emissive||!panel.draft.bounce||panel.draft.windowGlass||!panel.draft.voxelModels||panel.draft.retroPixels!=standard.retroPixels||panel.draft.destruction2!=standard.destruction2||panel.draft.hudStyle!=standard.hudStyle||panel.draft.impactDents!=standard.impactDents||panel.draft.voxelModels!=standard.voxelModels||panel.draft.ps2Style!=standard.ps2Style||panel.draft.palette!=standard.palette)return 0;
     if(panel.preset!=0||panel.draft.appearancePreset!=0||!panel.draft.quakeRocketImpact||panel.draft.bloodStyle!=1)return 0;
+    if(!panel.draft.look||!panel.draft.controllerAimAssist||!matchesPreset(panel.draft,0))return 0;
+    auto manualAim=panel.draft;manualAim.controllerAimAssist=0;if(matchesPreset(manualAim,0))return 0;
     auto nativeBlood=panel.draft;readOption(nativeBlood,"blood_style",0);
     if(nativeBlood.bloodStyle!=0||matchesPreset(nativeBlood,0))return 0;
     Settings custom;readOption(custom,"appearance_preset",-1);if(custom.appearancePreset!=-1)return 0;

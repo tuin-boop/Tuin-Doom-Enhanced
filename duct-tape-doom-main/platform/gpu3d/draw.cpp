@@ -198,6 +198,7 @@ void bindEmissionEdges(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,con
     SDL_BindGPUFragmentStorageBuffers(pass,0,&sectorArena.buffer,1);
     SDL_PushGPUFragmentUniformData(command,1,&camera,sizeof(camera));
 }
+void bindMistSectors(SDL_GPURenderPass *pass) {SDL_BindGPUFragmentStorageBuffers(pass,0,&sectorArena.buffer,1);}
 void bindLightBlockers(SDL_GPURenderPass *pass) {SDL_BindGPUFragmentStorageBuffers(pass,0,&blockerArena.buffer,1);}
 // Binds a batch texture with its next animation frame and crossfade amount;
 // world passes also take its screen glass frame and bump relief.

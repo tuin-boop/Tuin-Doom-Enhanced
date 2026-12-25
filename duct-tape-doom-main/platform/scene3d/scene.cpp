@@ -908,6 +908,7 @@ std::vector<std::array<float,4>> sectorInfo() {
         info[i]={roomPulse(&sectors[i],lighting(&sectors[i])),floorZ(&sectors[i]),ceilZ(&sectors[i]),
             sectors[i].ceilingpic==skyflatnum?packOutdoor(&sectors[i]):0.0f};
     if(worldPending)appendWear(info);
+    if(worldPending&&(settings.quakeVrLiquidFog||settings.quakeVrRoomFog))appendVapor(info);
     return info;
 }
 // -rendercheck <png> saves the first 3D frame after tic 10 (or -rendertic N)

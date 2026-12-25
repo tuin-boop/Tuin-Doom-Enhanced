@@ -409,6 +409,7 @@ void addEnemyShadow(const mobj_t &thing,const Image &image,int lump,bool flip,
 void flashlightSilhouette(const mobj_t &thing,const Image &image,int lump,bool flip,float x,float y,float z,const Uniforms &camera,const Flash &beam,const RagdollCard *card=nullptr);
 
 // atmosphere.cpp
+void appendVapor(std::vector<std::array<float,4>> &info);
 void buildShafts(const Uniforms &camera);
 void buildMist(const Uniforms &camera);
 void buildHeat(const Uniforms &camera);
