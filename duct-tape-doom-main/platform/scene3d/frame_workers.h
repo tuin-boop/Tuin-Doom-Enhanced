@@ -26,10 +26,11 @@ class FrameWorkers {
         catch(...) {std::lock_guard<std::mutex> lock(mutex);if(!error)error=std::current_exception();}
     }
 public:
-    explicit FrameWorkers(unsigned limit=8) {
+    explicit FrameWorkers(unsigned limit=8,void (*initialize)()=nullptr) {
         unsigned total=std::clamp(std::thread::hardware_concurrency(),1u,std::max(1u,limit));
         workers.reserve(total-1);
-        for(unsigned i=1;i<total;++i)try { workers.emplace_back([this] {
+        for(unsigned i=1;i<total;++i)try { workers.emplace_back([this,initialize] {
+            if(initialize)initialize();
             unsigned seen=0;
             std::unique_lock<std::mutex> lock(mutex);
             for(;;) {

@@ -42,14 +42,13 @@ void quad(std::vector<Vertex> &out,Vertex a,Vertex b,Vertex c,Vertex d) {
 #include "solid_mesh.inc"
 // Only reject whole bounds outside a side plane. Secondary views may see
 // behind the player, so keep their complete geometry and simulation.
-struct DamageView {
+struct GeometryView {
     struct Plane {lab::Vec n;float offset;};
     Plane planes[4];
     bool enabled;
-    explicit DamageView(const Uniforms &c):enabled(p_destruction2 &&
+    GeometryView(const Uniforms &c,bool requested):enabled(requested &&
         c.projection[0]>0 && c.projection[1]>0 && !reflectionActive &&
-        !settings.windowGlass && !teleporterPreview.active &&
-        !M_CheckParm((char*)"-nodamagecull")) {
+        !settings.windowGlass && !teleporterPreview.active) {
         if(!enabled)return;
         for(int i=0;i<4;++i){
             const auto &axis=i<2?c.right:c.up;
@@ -111,10 +110,37 @@ extern "C" void I_TestScrollingDamage(int final){
     printf("PASS animated-wall protection: old holes removed, collision restored, no new bullet/blast cuts, static/animated/scroll-only detection, scrolling preserved\n");
 }
 #endif
-static void addWall(const line_t &line,int side,Point a,Point b,float bottom,float top,int tex,float anchor,float light,bool facing,int span) {
+// Cache only plain mesh data, before lamp tint and per-frame light masks.
+// Fixed slots keep memory bounded even on very large maps.
+struct SurfaceMesh {
+    unsigned id=0,mode=0;
+    float bottom=0,top=0,u=0,anchor=0,light=0;
+    std::vector<Vertex> vertices;
+    bool append(std::vector<Vertex> &out,unsigned key,unsigned flags,float shade,float low,
+                float high=0,float offset=0,float origin=0){
+        if(id==key&&mode==flags&&light==shade&&bottom==low&&top==high&&u==offset&&anchor==origin){
+            out.insert(out.end(),vertices.begin(),vertices.end());
+            return true;
+        }
+        id=key;mode=flags;light=shade;bottom=low;top=high;u=offset;anchor=origin;
+        return false;
+    }
+};
+static SurfaceMesh wallMesh[4096],flatMesh[4096];
+static bool cacheWorld;
+void invalidateWorldMeshes(){
+    for(auto &m:wallMesh)m.id=0;
+    for(auto &m:flatMesh)m.id=0;
+}
+static void addWall(const line_t &line,int side,Point a,Point b,float bottom,float top,int tex,float anchor,float light,bool facing,int span,const GeometryView &view) {
     wallLights(line,side,a,b,bottom,top,tex,anchor,span);
-    if(!facing)return;
-    if(top<=bottom)return;
+    if(!facing||top<=bottom)return;
+    // Keep wallLights above the rejection so unseen emitters still light the room.
+    if(!view.visible({std::min(a.x,b.x),std::min(a.y,b.y),bottom},
+                     {std::max(a.x,b.x),std::max(a.y,b.y),top})){
+        float damage[4];
+        if(!P_GlobalDigEnabled()||!P_GlobalDigBounds(int(&line-lines),side,damage))return;
+    }
     const sector_t *back=side?line.frontsector:line.backsector;
     if(span==1&&back&&secretDissolveDoor(int(back-sectors)))return;
     if(span==1&&back&&movingDoorDamage(int(back-sectors))){
@@ -128,23 +154,27 @@ static void addWall(const line_t &line,int side,Point a,Point b,float bottom,flo
         if(!back||(span!=1&&span!=2))return;
         int flat=span==1?back->ceilingpic:back->floorpic;
         if(flat==skyflatnum)return;
-        tex=-1-(firstflat+flattranslation[flat]);lumpImage(-1-tex,true);
-    }else {tex=texturetranslation[tex];wallImage(tex);}
+        tex=-1-(firstflat+flattranslation[flat]);
+    }else tex=texturetranslation[tex];
     const Image &material=tex<0?lumpImage(-1-tex,true):wallImage(tex);
     float u=units(sides[line.sidenum[side]].textureoffset),len=std::hypot(b.x-a.x,b.y-a.y);
     if(addExcavatedWall(line,side,span,a,b,bottom,top,tex,anchor,light))return;
     auto &out=batches[tex];unsigned mode=sectorMode(sides[line.sidenum[side]].sector);
     if(material.leaded&&settings.emissive)mode|=MODE_STAINED_GLASS;
     size_t first=out.size();
-    Vertex corners[4]={{a.x,a.y,top,u,anchor-top,light,mode},{b.x,b.y,top,u+len,anchor-top,light,mode},
-                       {b.x,b.y,bottom,u+len,anchor-bottom,light,mode},{a.x,a.y,bottom,u,anchor-bottom,light,mode}};
     // Wall coordinates restart on every line, so each section seeds its own tiles.
     unsigned seed=(unsigned)(&line-lines)*8u+(unsigned)side*4u+(unsigned)span+1u;
     if(!addBrokenWall(out,line,side,span,material,a,b,bottom,top,u,anchor,light,mode,seed)) {
-        for(int n=0;n<4;++n) {bakeWallCoordinates(line,side,n==1||n==2?len:0,corners[n],true);corners[n].statics=seed;}
-        quad(out,corners[0],corners[1],corners[2],corners[3]);
+        auto &mesh=wallMesh[(seed^(seed>>12))&4095];
+        if(!cacheWorld||!mesh.append(out,seed,mode,light,bottom,top,u,anchor)){
+            Vertex corners[4]={{a.x,a.y,top,u,anchor-top,light,mode},{b.x,b.y,top,u+len,anchor-top,light,mode},
+                           {b.x,b.y,bottom,u+len,anchor-bottom,light,mode},{a.x,a.y,bottom,u,anchor-bottom,light,mode}};
+            for(int n=0;n<4;++n) {bakeWallCoordinates(line,side,n==1||n==2?len:0,corners[n],true);corners[n].statics=seed;}
+            quad(out,corners[0],corners[1],corners[2],corners[3]);
+            if(cacheWorld)mesh.vertices.assign(out.end()-6,out.end());
+        }
     }
-    lampGlow(out,first,sides[line.sidenum[side]].sector,wallImage(tex));
+    lampGlow(out,first,sides[line.sidenum[side]].sector,material);
 }
 #include "sliding_doors.inc"
 // The mirrored pass draws the world a second time, so it runs only while a
@@ -182,8 +212,9 @@ struct ViewCover {
     }
     bool full() const {return spans.size()==1&&spans[0].first<=-doomPi&&spans[0].second>=doomPi;}
 };
+RoomVisibility roomVisibility;
 // Which of the candidate leaves the eye can see (visible[leaf] set).
-static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candidate,std::vector<char> &visible,bool mapLines=false) {
+static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candidate,std::vector<char> &visible,bool mapLines=false,bool rooms=false) {
     float ex=camera.eye[0],ey=camera.eye[1];
     float yaw=std::atan2(camera.right[0],-camera.right[1]);
     auto relative=[&](float x,float y){return std::remainder(std::atan2(y-ey,x-ex)-yaw,2*(float)doomPi);};
@@ -194,7 +225,9 @@ static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candid
     float flat=std::hypot(camera.forward[0],camera.forward[1]),reach=flat-tanV*std::abs(camera.forward[2]);
     float half=reach>0.05f?std::min((float)doomPi,std::atan2(tanH,reach)+0.05f):(float)doomPi;
     static ViewCover view;view.spans.clear();
-    if(half<doomPi){view.spans={{-(float)doomPi,-half},{half,(float)doomPi}};}
+    // Horizontal reflections share the same XY eye. Traverse a full circle
+    // for room rejection so pitch, roll and reflected rays stay covered.
+    if(!rooms&&half<doomPi){view.spans={{-(float)doomPi,-half},{half,(float)doomPi}};}
     // A convex shape's angles from the eye, a little wider so a wall's end
     // never quite hides a floor running up to it; false when the eye is inside.
     auto extent=[&](const Point *points,size_t count,float &lo,float &width) {
@@ -215,6 +248,11 @@ static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candid
         if(node&NF_SUBSECTOR) {
             unsigned leaf=node&~NF_SUBSECTOR;
             if(leaf>=(unsigned)numsubsectors) return;
+            if(rooms){
+                roomVisibility.leaf[leaf]=1;
+                roomVisibility.room[subsectors[leaf].sector-sectors]=1;
+                roomVisibility.visible.push_back(int(leaf));
+            }
             const auto &poly=floors[leaf];
             if(!candidate.empty()&&candidate[leaf]&&poly.size()>=3&&seen(poly.data(),poly.size())) visible[leaf]=1;
             const subsector_t &sub=subsectors[leaf];
@@ -223,6 +261,18 @@ static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candid
                 const sector_t *front=seg.frontsector,*back=seg.backsector;
                 bool solid=!back||(front->ceilingpic!=skyflatnum&&back->ceilingpic!=skyflatnum&&
                     (ceilZ(back)<=floorZ(front)||floorZ(back)>=ceilZ(front)));
+                if(rooms){
+                    // Reject only beyond opaque spans. Keep sky gaps, moving
+                    // panels and near-plane intersections open.
+                    if(!solid||front->ceilingpic==skyflatnum||front->floorpic==skyflatnum||
+                       (back&&(back->floorpic==skyflatnum||SD_Enabled()||secretDissolveDoor(int(back-sectors)))))continue;
+                    int tex=!back?seg.sidedef->midtexture:
+                        ceilZ(back)<=floorZ(front)?seg.sidedef->toptexture:seg.sidedef->bottomtexture;
+                    if(tex<=0||!wallImage(texturetranslation[tex]).opaque)continue;
+                    float dx=units(seg.v2->x)-units(seg.v1->x),dy=units(seg.v2->y)-units(seg.v1->y);
+                    float cross=dx*(ey-units(seg.v1->y))-dy*(ex-units(seg.v1->x));
+                    if(cross*cross<=16.f*(dx*dx+dy*dy))continue;
+                }
                 float a1=relative(units(seg.v1->x),units(seg.v1->y)),a2=relative(units(seg.v2->x),units(seg.v2->y));
                 float span=std::remainder(a1-a2,2*(float)doomPi);
                 if(span>0){
@@ -485,12 +535,20 @@ static const std::vector<float> &skyTops(float fraction) {
     return skyTop;
 }
 // Floors and ceilings, batched per flat; sky flats go into skyVertices.
-static void flatGeometry(const std::vector<float> &skyTop) {
+static void flatGeometry(const std::vector<float> &skyTop,const GeometryView &view) {
     for(int i=0;i<numsubsectors;++i) {
+        if(!roomVisibility.leaf.empty()&&!roomVisibility.leaf[i])continue;
         const auto &poly=floors[i]; if(poly.size()<3) continue;
         const sector_t *sector=subsectors[i].sector;
         if(digMeshEnabled()&&sector->tag==19001)continue;
         int support=P_GlobalDigBreachSupportRoom(int(sector-sectors));
+        // Excavations and dissolved doors can extend beyond the original bounds.
+        if(view.enabled&&support<0&&!secretDissolveDoor(int(sector-sectors))){
+            const auto &b=floorBounds[i];
+            float floor=floorZ(sector),top=sector->ceilingpic==skyflatnum?skyTop[sector-sectors]:ceilZ(sector);
+            if(!view.visible({b[0],b[1],std::min(floor,top)},{b[2],b[3],std::max(floor,top)})&&
+               !(P_GlobalDigEnabled()&&(P_GlobalDigSolidFlat(int(sector-sectors),0)||P_GlobalDigSolidFlat(int(sector-sectors),1))))continue;
+        }
         for(int ceiling=0;ceiling<2;++ceiling) {
             // A destroyed closed slab needs a roof at the exposed room's
             // ceiling, not its original coincident floor/ceiling plane.
@@ -500,7 +558,8 @@ static void flatGeometry(const std::vector<float> &skyTop) {
                 for(size_t n=1;n+1<poly.size();++n) for(Point p:{poly[0],poly[n],poly[n+1]}) skyVertices.push_back({p.x,p.y,z});
                 continue;
             }
-            int lump=firstflat+flattranslation[flat]; lumpImage(lump,true);
+            int lump=firstflat+flattranslation[flat];
+            const Image &material=lumpImage(lump,true);
             float z=ceiling?ceilZ(sector):floorZ(sector),light=lighting(support>=0?&sectors[support]:sector);
             if(ceiling&&secretDissolveDoor(int(sector-sectors)))z=SD_Description(int(sector-sectors))->top;
             if(ceiling&&support>=0){float floor=floorZ(sector);P_GlobalDigBreachRoomBounds(int(sector-sectors),&floor,&z);}
@@ -510,10 +569,17 @@ static void flatGeometry(const std::vector<float> &skyTop) {
 
             if(addExcavatedFlat(i,ceiling,-1-lump,z,light,mirror|sectorMode(sector)))continue;
             auto &out=batches[-1-lump];size_t first=out.size();
-            if(!addBrokenFlat(out,i,int(sector-sectors),ceiling,lumpImage(lump,true),z,light,mirror|sectorMode(sector)))
-                for(size_t n=1;n+1<poly.size();++n) for(Point p:{poly[0],poly[n],poly[n+1]})
-                    out.push_back({p.x,p.y,z,p.x,-p.y,light,mirror|sectorMode(sector)});
-            lampGlow(out,first,sector,lumpImage(lump,true));
+            if(!addBrokenFlat(out,i,int(sector-sectors),ceiling,material,z,light,mirror|sectorMode(sector))){
+                const unsigned key=unsigned(i)*2+ceiling+1;
+                auto &mesh=flatMesh[key&4095];
+                bool retain=cacheWorld&&poly.size()<=12;
+                if(!retain||!mesh.append(out,key,mirror|sectorMode(sector),light,z)){
+                    for(size_t n=1;n+1<poly.size();++n) for(Point p:{poly[0],poly[n],poly[n+1]})
+                        out.push_back({p.x,p.y,z,p.x,-p.y,light,mirror|sectorMode(sector)});
+                    if(retain)mesh.vertices.assign(out.begin()+first,out.end());
+                }
+            }
+            lampGlow(out,first,sector,material);
         }
     }
 }
@@ -521,7 +587,7 @@ static void flatGeometry(const std::vector<float> &skyTop) {
 // and sky walls along the edges of sky ceilings.
 // allSides: also wall sides facing away from the eye, for frames that
 // capture glass probes from elsewhere.
-static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop,bool allSides) {
+static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop,bool allSides,const GeometryView &view) {
     auto skyWall=[](Point a,Point b,float bottom,float top) {
         if(top<=bottom)return;
         for(const Vertex &v:{Vertex{a.x,a.y,bottom},Vertex{b.x,b.y,bottom},Vertex{b.x,b.y,top},
@@ -537,6 +603,7 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
             Point a={units((side?line.v2:line.v1)->x),units((side?line.v2:line.v1)->y)};
             Point b={units((side?line.v1:line.v2)->x),units((side?line.v1:line.v2)->y)};
             bool facing=allSides||(b.x-a.x)*(camera.eye[1]-a.y)-(b.y-a.y)*(camera.eye[0]-a.x)<=0;
+            if(roomVisibility.hidden(int(front-sectors)))facing=false;
             if(!facing&&P_GlobalDigEnabled()){float damage[4];facing=P_GlobalDigBounds(i,side,damage)!=0;}
             float floor=floorZ(front),ceil=ceilZ(front),row=units(s.rowoffset),light=lighting(front);
             if(secretDissolveDoor(int(front-sectors)))ceil=SD_Description(int(front-sectors))->top;
@@ -546,18 +613,18 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
                 P_GlobalDigBreachRoomBounds(int(front-sectors),&floor,&ceil);
                 float anchor=ceil;
                 if(s.midtexture && (line.flags&ML_DONTPEGBOTTOM)) anchor=floor+units(textureheight[s.midtexture]);
-                addWall(line,side,a,b,floor,ceil,s.midtexture,anchor+row,light,facing,0);
+                addWall(line,side,a,b,floor,ceil,s.midtexture,anchor+row,light,facing,0,view);
             } else {
                 float bf=floorZ(back),bc=ceilZ(back);
                 if(secretDissolveDoor(int(back-sectors)))bc=SD_Description(int(back-sectors))->top;
                 bool sharedSky=front->ceilingpic==skyflatnum&&back->ceilingpic==skyflatnum;
                 if(bc<ceil&&!sharedSky) {
                     float anchor=(line.flags&ML_DONTPEGTOP)?ceil:((SD_Enabled()&&SD_Description(int(back-sectors)))?bf:bc)+(s.toptexture?units(textureheight[s.toptexture]):0);
-                    addWall(line,side,a,b,std::max(bc,floor),ceil,s.toptexture,anchor+row,light,facing,1);
+                    addWall(line,side,a,b,std::max(bc,floor),ceil,s.toptexture,anchor+row,light,facing,1,view);
                 }
                 if(bf>floor) {
                     float anchor=(line.flags&ML_DONTPEGBOTTOM)?ceil:bf;
-                    addWall(line,side,a,b,floor,std::min(bf,ceil),s.bottomtexture,anchor+row,light,facing,2);
+                    addWall(line,side,a,b,floor,std::min(bf,ceil),s.bottomtexture,anchor+row,light,facing,2,view);
                 }
                 if(s.midtexture) {
                     int tex=texturetranslation[s.midtexture]; Image &image=wallImage(tex);
@@ -565,7 +632,7 @@ static void wallGeometry(const Uniforms &camera,const std::vector<float> &skyTop
                     float anchor=(line.flags&ML_DONTPEGBOTTOM)?low+image.height:high;
                     anchor+=row;
                     float top=std::min(high,anchor),bottom=std::max(low,anchor-image.height);
-                    addWall(line,side,a,b,bottom,top,s.midtexture,anchor,light,facing,3);
+                    addWall(line,side,a,b,bottom,top,s.midtexture,anchor,light,facing,3,view);
                 }
             }
             if(front->ceilingpic==skyflatnum){
@@ -900,13 +967,31 @@ void geometry(const Uniforms &camera,float fraction) {
     teleporterPreviewPrepare(camera);
     skyVertices.clear();
     const auto &skyTop=skyTops(fraction);
-    const DamageView damageView(camera);
+    const GeometryView damageView(camera,p_destruction2 && !M_CheckParm((char*)"-nodamagecull"));
     timing(2);
+    roomVisibility.leaf.clear();roomVisibility.room.clear();roomVisibility.visible.clear();
+    cacheWorld=!M_CheckParm((char*)"-noworldcache")&&!loadingOnThisThread()&&!bakesPending();
     if(!buildSolidScene(fraction)){
-        flatGeometry(skyTop);timing(3);
+        // Keep the full map during resource warmup and secondary passes.
+        bool allSides=planGlassCaptures(camera)||teleporterPreview.update;
+        const GeometryView worldView(camera,!allSides&&!loadingOnThisThread()&&!bakesPending()&&
+                                   !M_CheckParm((char*)"-nogeometrycull"));
+        if(!allSides&&!settings.windowGlass&&!teleporterPreview.active&&!loadingOnThisThread()&&
+           !bakesPending()&&!p_breakablewalls&&!P_GlobalDigEnabled()&&numnodes>0&&
+           !M_CheckParm((char*)"-noroomcull")){
+            roomVisibility.leaf.assign(numsubsectors,0);
+            roomVisibility.room.assign(numsectors,0);
+            std::vector<char> unused;
+            visibleLeaves(camera,unused,unused,false,true);
+        }
+        flatGeometry(skyTop,worldView);timing(3);
         prepareMovingDoorSkins();
         auto wallDiag=SDL_GetTicksNS();
-        wallGeometry(camera,skyTop,planGlassCaptures(camera)||teleporterPreview.update);
+        wallGeometry(camera,skyTop,allSides,worldView);
+        // Keep one resident prefix per material, never one GPU draw per wall.
+        // Bit 63 separates these from the destruction renderer's section ids.
+        if(cacheWorld)for(auto &batch:batches)if(batch.second.size()>=48&&!vertexSections.count(&batch.second))
+            vertexSections[&batch.second].push_back({(1ULL<<63)|uint32_t(batch.first),0,batch.second.size(),0});
         slidingDoorGeometry(camera);
         outdoorFinishGeometry(camera,skyTop);
         auto digDiag=SDL_GetTicksNS();
@@ -932,13 +1017,31 @@ void geometry(const Uniforms &camera,float fraction) {
         mirror={{camera.eye[0]-2*side*n[0],camera.eye[1]-2*side*n[1]},{2*along*n[0]-camera.right[0],2*along*n[1]-camera.right[1]}};
     }
     bool mirrored=glassMirrorActive&&camera.effects[2]==0;
+    const bool cullActors=!roomVisibility.room.empty()&&!mirrored&&!M_CheckParm((char*)"-noactorcull");
     static std::vector<ThingLighting> lightingJobs;lightingJobs.clear();
     for(int i=0;i<numsectors;++i) for(mobj_t *thing=sectors[i].thinglist;thing;thing=thing->snext) {
         bool inFront=mirrored&&glassMirrorPlane[0]*units(thing->x)+glassMirrorPlane[1]*units(thing->y)>glassMirrorPlane[3];
         if((thing==players[displayplayer].mo&&!inFront&&!director_view_active)||thing->sprite<0||thing->sprite>=numsprites||
             (thing->frame&FF_FRAMEMASK)>=sprites[thing->sprite].numframes)continue;
         ThingLighting item{};item.thing=thing;item.sector=i;item.mirrored=inFront;
-        interpolatedPosition(*thing,fraction,item.x,item.y,item.z);lightingJobs.push_back(item);
+        interpolatedPosition(*thing,fraction,item.x,item.y,item.z);
+        // Ground shadows are clipped to the owner's sector. Keep long flashlight
+        // casters and directed deaths whose visible body can leave that sector.
+        if(cullActors&&roomVisibility.hidden(i)&&!thing->player&&
+           ((thing->info->flags&MF_COUNTKILL)||(thing->flags&MF_CORPSE)||Game_ThingRole(thing->type)==GAME_THING_UNCOUNTED_MONSTER)&&
+           !(beam&&(thing->flags&(MF_SOLID|MF_SHOOTABLE)))&&
+           !(settings.deathDirector&&thing->health<=0)&&P_BossActorScale(thing)==1){
+            auto &frame=sprites[thing->sprite].spriteframes[thing->frame&FF_FRAMEMASK];
+            float radius=units(thing->radius);
+            for(int r=0;r<(frame.rotate?8:1);++r){
+                int lump=frame.lump[r];
+                float left=units(spriteoffset[lump]);
+                radius=std::max({radius,std::abs(left),std::abs(units(spritewidth[lump])-left)});
+            }
+            radius=std::max(radius,actorVoxelRadius(thing->sprite,thing->frame))+32.f;
+            if(roomVisibility.misses(item.x,item.y,radius,radius))continue;
+        }
+        lightingJobs.push_back(item);
     }
     auto calculate=[&](int n){lightThing(lightingJobs[n]);};
     if(lightingJobs.size()>=32)frameParallelFor((int)lightingJobs.size(),calculate);

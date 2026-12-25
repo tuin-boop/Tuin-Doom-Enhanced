@@ -73,6 +73,11 @@ bool localVolume(const Uniforms &camera,int sector,float x,float y,float z,float
                  float reach,float width,float height,float strength,const std::array<float,3> &color,bool strip){
     if(reach<4||width<3||strength<.02f)return false;
     bool lamp=height<0;
+    // A hidden source can still project through a doorway. Test the entire
+    // footprint, including the far end of a wall beam.
+    float dx=lamp?0:nx*reach*.5f,dy=lamp?0:ny*reach*.5f;
+    if(roomVisibility.misses(x+dx,y+dy,4+(lamp?width:std::abs(dx)+std::abs(ny)*width),
+                             4+(lamp?-height:std::abs(dy)+std::abs(nx)*width)))return false;
     float left=1,right=-1,bottom=1,top=-1;
     bool behind=false;
     for(int i=0;i<8;i++){

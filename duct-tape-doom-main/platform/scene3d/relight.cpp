@@ -17,12 +17,18 @@ struct Relight {
     std::unique_ptr<FrameWorkers> pool;
     std::atomic<bool> done{false};
     bool running=false,lights=false,only=false,grid=false,sun=false;
+    // A sliding height changes ray tests, but usually touches the same
+    // set of lamps, wall strips and grid cells for the entire animation.
+    std::vector<std::array<float,5>> regions,previous;
+    int thingsKey=-1;
+    size_t gridSize=0;
     BakeMap map; // bakeMap as it was when the re-bake started.
     float sunDirection[3]={};
     // Per map cell, wall strip and grid cell: 1 re-light, 2 re-sun.
     std::vector<uint8_t> cells,strips,gridCells;
     int lightBounds[4],sunBounds[4]; // Marked cells: x0, y0, x1, y1 inclusive.
     std::vector<int16_t> sunCells; // Floor sun over sunBounds; -1 unchanged.
+    std::vector<int> stripList;
     std::vector<size_t> gridList;
     std::vector<StaticCell> gridResults;
     // Merged lights that lost shot-out tiles in this re-bake, as they shone
@@ -42,17 +48,14 @@ static float bakeHeight(int sector,bool ceiling) {
     return std::round(now/8)*8;
 }
 static void markRelight(float x0,float y0,float x1,float y1,uint8_t bit) {
+    relight.regions.push_back({x0,y0,x1,y1,float(bit)});
+}
+static void markRegion(float x0,float y0,float x1,float y1,uint8_t bit) {
     int cx0=std::clamp((int)std::floor((x0-mapOrigin[0])/mapCell),0,mapWidth-1),cx1=std::clamp((int)std::floor((x1-mapOrigin[0])/mapCell),0,mapWidth-1);
     int cy0=std::clamp((int)std::floor((y0-mapOrigin[1])/mapCell),0,mapHeight-1),cy1=std::clamp((int)std::floor((y1-mapOrigin[1])/mapCell),0,mapHeight-1);
     for(int y=cy0;y<=cy1;++y)for(int x=cx0;x<=cx1;++x)relight.cells[(size_t)y*mapWidth+x]|=bit;
     int *b=bit==1?relight.lightBounds:relight.sunBounds;
     b[0]=std::min(b[0],cx0);b[1]=std::min(b[1],cy0);b[2]=std::max(b[2],cx1);b[3]=std::max(b[3],cy1);
-    for(int index:bakeOrder) {
-        const BakeStrip &strip=bakeStrips[index];
-        float bx=strip.ax+strip.dx*strip.length,by=strip.ay+strip.dy*strip.length;
-        if(std::max(strip.ax,bx)<x0||std::min(strip.ax,bx)>x1||std::max(strip.ay,by)<y0||std::min(strip.ay,by)>y1)continue;
-        relight.strips[index]|=bit;
-    }
     if(bit==1&&relight.grid) {
         int gx0=std::clamp((int)std::floor((x0-mapOrigin[0])/staticCell),0,staticWidth-1),gx1=std::clamp((int)std::floor((x1-mapOrigin[0])/staticCell),0,staticWidth-1);
         int gy0=std::clamp((int)std::floor((y0-mapOrigin[1])/staticCell),0,staticHeight-1),gy1=std::clamp((int)std::floor((y1-mapOrigin[1])/staticCell),0,staticHeight-1);
@@ -84,6 +87,7 @@ static void measureLoss(Relight &job) {
         job.left[sector]+=luminance(rgb);
     }
 }
+static void backgroundPriority() {SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);}
 static void startRelight() {
     Relight &job=relight;
     job.lights=settings.bakedLights&&lightBakeKey>=0&&lightBakeKey==lightBakeInputs()&&!bakeGrid.empty()&&wallBakeTexture&&flatLightTexture;
@@ -106,9 +110,7 @@ static void startRelight() {
         job.kept.push_back(bakeSources[n]);
     }
     if(!job.lights&&!job.sun)return;
-    job.cells.assign((size_t)mapWidth*mapHeight,0);job.strips.assign(bakeStrips.size(),0);
-    job.gridCells.assign(job.grid?staticGrid.size():0,0);
-    for(int *b:{job.lightBounds,job.sunBounds}) {b[0]=b[1]=INT_MAX;b[2]=b[3]=-1;}
+    job.regions.clear();
     if(job.lights)for(const auto *changed:{&job.gone,&job.kept})for(const BakeLight &light:*changed)
         if(light.strength>0)markRelight(light.x-light.radius,light.y-light.radius,light.x+light.radius,light.y+light.radius,1);
     const float elevation=sunElevation;
@@ -141,36 +143,70 @@ static void startRelight() {
             markRelight(x0+std::min(sx,0.0f),y0+std::min(sy,0.0f),x1+std::max(sx,0.0f),y1+std::max(sy,0.0f),2);
         }
     }
-    if(job.lightBounds[2]<0&&job.sunBounds[2]<0)return;
-    job.map=bakeMap;
+    if(job.regions.empty())return;
+    size_t gridSize=job.grid?staticGrid.size():0;
+    bool rebuild=job.previous!=job.regions||job.gridSize!=gridSize;
+    if(rebuild){
+        job.cells.assign((size_t)mapWidth*mapHeight,0);job.strips.assign(bakeStrips.size(),0);
+        job.gridCells.assign(job.grid?staticGrid.size():0,0);
+        for(int *b:{job.lightBounds,job.sunBounds}) {b[0]=b[1]=INT_MAX;b[2]=b[3]=-1;}
+        for(const auto &r:job.regions)markRegion(r[0],r[1],r[2],r[3],uint8_t(r[4]));
+        job.previous=job.regions;
+        job.gridSize=gridSize;
+        job.gridList.clear();
+        for(size_t i=0;i<job.gridCells.size();++i)if(job.gridCells[i])job.gridList.push_back(i);
+    }
+    // The worker has joined. Reuse its immutable map topology until level
+    // change or a change to the decoration occluders.
+    if(job.thingsKey!=bakeThingsKey||job.map.sectors.size()!=bakeMap.sectors.size()){
+        job.map=bakeMap;job.thingsKey=bakeThingsKey;
+    }else for(size_t i=0;i<bakeMap.sectors.size();++i){
+        job.map.sectors[i].floor=bakeMap.sectors[i].floor;
+        job.map.sectors[i].ceiling=bakeMap.sectors[i].ceiling;
+    }
     for(int c=0;c<3;++c)job.sunDirection[c]=sunDirection[c];
     const int *sb=job.sunBounds;
     job.sunCells.assign(sb[2]>=0?(size_t)(sb[2]-sb[0]+1)*(sb[3]-sb[1]+1):0,-1);
-    job.gridList.clear();
-    for(size_t i=0;i<job.gridCells.size();++i)if(job.gridCells[i])job.gridList.push_back(i);
     job.gridResults.assign(job.gridList.size(),{});
     job.done=false;job.running=true;
     // Frame lighting already has its own workers. Reuse a smaller background
     // pool rather than creating half the logical CPUs' worth of threads for
     // every bake phase, competing with rendering while a door moves.
-    if(!job.pool)job.pool=std::make_unique<FrameWorkers>(std::clamp(std::thread::hardware_concurrency()/4,1u,4u));
-    job.worker=std::thread([&] {
+    if(!job.pool)job.pool=std::make_unique<FrameWorkers>(std::clamp(std::thread::hardware_concurrency()/4,1u,4u),backgroundPriority);
+    job.worker=std::thread([&,rebuild] {
+        backgroundPriority();
         int y0=std::min(job.lightBounds[1],job.sunBounds[1]),y1=std::max(job.lightBounds[3],job.sunBounds[3]);
         const int *sb=job.sunBounds;
+        int x0=std::min(job.lightBounds[0],sb[0]),x1=std::max(job.lightBounds[2],sb[2]);
         job.pool->each(y1-y0+1,[&](int row) {
             int y=y0+row;
-            for(int x=0;x<mapWidth;++x) {
+            for(int x=x0;x<=x1;++x) {
                 size_t i=(size_t)y*mapWidth+x;uint8_t mark=job.cells[i];
                 if(mark&1)lightCell(job.map,i,job.only);
                 if(mark&2)job.sunCells[(size_t)(y-sb[1])*(sb[2]-sb[0]+1)+(x-sb[0])]=(int16_t)sunCell(job.map,i,job.sunDirection);
             }
         });
-        std::vector<int> strips;
-        for(int index:bakeOrder)if(job.strips[index])strips.push_back(index);
-        job.pool->each((int)strips.size(),[&](int n) {
-            const BakeStrip &strip=bakeStrips[strips[n]];
-            if(job.strips[strips[n]]&1)lightStrip(job.map,strip,job.only);
-            if(job.strips[strips[n]]&2)sunStrip(job.map,strip,job.sunDirection);
+        // A door can touch dozens of lights. Scan the wall atlas once,
+        // off the render thread, then reuse the list at later heights.
+        if(rebuild){
+            job.stripList.clear();
+            for(int index:bakeOrder){
+                const auto &s=bakeStrips[index];
+                float bx=s.ax+s.dx*s.length,by=s.ay+s.dy*s.length;
+                float left=std::min(s.ax,bx),right=std::max(s.ax,bx);
+                float bottom=std::min(s.ay,by),top=std::max(s.ay,by);
+                for(const auto &r:job.regions){
+                    if(right<r[0]||left>r[2]||top<r[1]||bottom>r[3])continue;
+                    job.strips[index]|=uint8_t(r[4]);
+                }
+                if(job.strips[index])job.stripList.push_back(index);
+            }
+        }
+        job.pool->each((int)job.stripList.size(),[&](int n) {
+            int index=job.stripList[n];
+            const BakeStrip &strip=bakeStrips[index];
+            if(job.strips[index]&1)lightStrip(job.map,strip,job.only);
+            if(job.strips[index]&2)sunStrip(job.map,strip,job.sunDirection);
         });
         job.pool->each((int)job.gridList.size(),[&](int n) {
             size_t i=job.gridList[n];
@@ -229,5 +265,5 @@ void relightMovingSectors() {
     if(!relight.running&&(!relightPending.empty()||!brokenPending.empty()))startRelight();
 }
 // Waits for any re-bake in flight and drops what it would apply.
-void stopRelight() {finishRelight(false);relightPending.clear();brokenPending.clear();}
+void stopRelight() {finishRelight(false);relightPending.clear();brokenPending.clear();relight.previous.clear();relight.map={};}
 } // namespace doom3d

@@ -85,7 +85,7 @@ static void d2MaterialVertex(Vertex &v,lab::Vec p,lab::Vec normal,int material){
     // Keep the sampled surface tint, as in 1.0. Clearing it to white made
     // concrete/metal interiors turn default grey when 2.0 was enabled.
 }
-static void buildD2Fragments(const DamageView &view){
+static void buildD2Fragments(const GeometryView &view){
     if(!p_destruction2)return;int count=0;const auto *fragments=SV_D2Fragments(&count);
     static constexpr int faces[6][4]={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
     for(int n=0;n<count;++n){const auto &f=fragments[n];float fraction=std::clamp(renderFraction,0.f,1.f);

@@ -2,84 +2,94 @@
 static bool patchNotesOpen=false,patchNotesWasPaused=false;
 static int patchNotesScroll=0;
 static std::vector<std::string> patchNotesRows;
+static std::vector<bool> patchNotesTuin;
 static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 25, 2026   BUILD 2026.12.25.4",
+        "*LARGE MAPS",
+        "The renderer reuses unchanged geometry and skips more hidden walls, monsters and blood marks. Monsters still move and attack out of sight.",
+        "*MOVING DOORS",
+        "Opening a door reuses more of the previous lighting calculations to reduce brief pauses.",
+        "*CROWDED FIGHTS",
+        "Nearby particles share static lighting samples. Dense TuinBlood splatters show the two newest marks per color in each small floor cell. Rewind keeps the full history.",
+        "*TUIN HIGHLIGHTS",
+        "More Tuin contributions now appear in cyan in F4, F6 and F7.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.3",
-        "VOLUMETRIC LIGHTING",
+        "*VOLUMETRIC LIGHTING",
         "Sunlight, doorway light and artificial lights work independently of fog. Standard and Explosive 2.0 enable all three. Find them in F4 under Advanced options, Atmosphere, Air.",
-        "LAMPS AND SCREENS",
+        "*LAMPS AND SCREENS",
         "Wide fixtures spread light across their width. Dense banks cast less glare. Key strips, switches and monitors cast a softer glow close to the wall.",
-        "LIQUID LAB",
+        "*LIQUID LAB",
         "Load LiquidLab.wad with Doom II and start MAP01. Follow the pools to the ceiling lights, 40 working buttons and computer gallery.",
-        "TALLY INPUT",
+        "*TALLY INPUT",
         "Quick left clicks now advance the tally with a controller connected.",
-        "SKY FIXES",
+        "*SKY FIXES",
         "Outdoor walls stay visible beside low sky edges. Sunlight follows one direction. Authored episodes and Legacy atmospheric fog start off.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.2",
         "SIGIL AND SIGIL II",
         "Select Ultimate Doom and add either episode or both. SIGIL II now appears under New Game even when SIGIL is absent. The launcher keeps the correct IWAD selected for both episodes.",
-        "PARTICLES AND CONTACT SHADING",
+        "*PARTICLES AND CONTACT SHADING",
         "Open F4, Advanced options, Atmosphere to adjust Soft particles, Lit particles and Dynamic ambient occlusion separately. All three work with Destruction 2.0 off.",
         "DEFAULTS",
         "New profiles, Standard and Explosive 2.0 enable these effects and Liquid fog. Classic disables them. Water stays clear of liquid fog. Room fog remains off by default.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.1",
-        "CAMPAIGN SAVES",
+        "*CAMPAIGN SAVES",
         "Doom, Doom II, TNT and Plutonia each have six single-player slots. Old shared saves stay on disk but no longer appear in the launcher games. The loader checks map geometry before restoring a save.",
-        "GAME PICKER",
+        "*GAME PICKER",
         "Choose game at startup opens a classic menu when two or more supported games are available. The picker plays title music and menu sounds from your IWADs. Choosing a game melts straight into its title screen.",
         "The launcher scans only on request. Enable Include duplicates to see multiple copies of the same filename.",
         "The loading disk keeps its original pixels without stretching into the screen margins.",
-        "PSX-STYLE FILTER",
+        "*PSX-STYLE FILTER",
         "Open F4 > Advanced options > Display > Retro look to try 240-line rendering, 15-bit color and ordered dithering. Menus and the HUD stay sharp.",
         "PREVIOUS UPDATE   2026.12.25",
-        "QUAKEVR FOG",
+        "*LIQUID AND ROOM FOG",
         "Open F4 > Advanced options > Atmosphere > QuakeVR fog. Both options start off on new profiles.",
         "Liquid fog adds drifting colored vapor over slime, nukage, blood and lava. Water stays clear. Your previous QuakeVR fog setting now controls Liquid fog.",
         "Room fog adds drifting haze around lights and throughout rooms. Either option gives the handheld flashlight a soft beam. Atmospheric fog stays separate.",
         "Fine dust catches the light in bright areas and in the flashlight beam. Animated liquid surfaces keep steadier lighting.",
-        "CONTROLS",
+        "*CONTROLS",
         "Selecting Standard or Explosive 2.0 turns on Mouse look and Controller auto aim. Classic leaves both settings alone.",
         "PREVIOUS UPDATE   2026.12.24.5",
-        "DESTRUCTION 2.0",
+        "*DESTRUCTION 2.0",
         "Rocket blasts now clear floating texture fragments from damaged walls, ledges and ceilings, including in existing saves.",
         "The renderer skips off-screen crater interiors and debris where possible. Blast damage and collision stay in place.",
         "PREVIOUS UPDATE   2026.12.24.4",
-        "NETMODE RESPAWN FIX",
+        "*NETMODE RESPAWN FIX",
         "Fixed a crash after dying with F5 Netmode enabled on E1M4 and other maps with similar start angles. You can respawn and recover your backpack as usual.",
-        "ENHANCED LIQUIDS",
+        "*ENHANCED LIQUIDS",
         "Enhanced liquids are on by default for new profiles, Standard and Explosive 2.0. Classic keeps the original look. Change this in F4 > Advanced options > Liquids.",
         "Water, blood, sludge, nukage and lava have moving waves and pixel-sharp textures. Lava keeps a softer edge around the hot channels. Splash animations are included.",
-        "TUINBLOOD AND VOXEL GIBS",
+        "*TUINBLOOD AND VOXEL INTEGRATION",
         "Blood pools and gibs respond to room light and the flashlight. Shots can splash blood behind a monster. Blue and green stains keep their colour.",
         "Load nashgore_voxels_official.pk3 alongside VoxelDoom for bouncing pieces. No base NashGore pack is needed.",
-        "CHRISTMAS EVE",
+        "*CHRISTMAS EVE",
         "The title screen greets you on December 24. Snow continues through December 26.",
-        "DRYING TOXIC WASTE",
+        "*DRYING TOXIC WASTE",
         "Barrel splashes stay wet for 15 seconds. Over the next 45 seconds they lose their shine and leave dark green stains on walls and floors.",
-        "TUINBLOOD SPRAY",
+        "*TUINBLOOD SPRAY",
         "Hits sometimes spray blood sideways. Gibs spurt at different heights and leave a short trail as they slide.",
         "ROCKET EXPLOSIONS",
         "New profiles, Standard and Explosive 2.0 use QuakeVR explosions. Classic keeps the original blast. Damage stays the same.",
         "F7 now lists the team and sources behind the new effects. Open it from the title screen.",
-        "FLASHLIGHT AND HEADLAMP",
+        "*FLASHLIGHT AND HEADLAMP",
         "Both beams reveal fine drifting dust and a soft haze that fades against nearby surfaces. Dust is half its preview size. Adjust Atmospheric fog and Dust motes separately in F4.",
-        "TUINBLOOD",
+        "*TUINBLOOD",
         "New profiles and Standard use TuinBlood. Existing profiles keep their saved choice. Switch under F4 > Advanced options > Combat > Blood style.",
         "Fresh blood reflects the room. Droplets splash and leave wall drips. Shots through bodies and nearby barrel blasts can spray blood even with corpse gibbing off.",
-        "BARREL EXPLOSIONS",
+        "*BARREL EXPLOSIONS",
         "Fine sparks can bounce off walls once and heavier embers twice. They slow down and cool as they fly.",
         "Fast jets of waste burst out first. Slower drops splash again on walls and floors. Reflective puddles form on the ground and waste runs down crater slopes.",
         "Standard and Explosive 2.0 enable toxic residue. Classic leaves it off. Turn it off under Environment > Blasts and rubble to keep just the sparks.",
-        "CONTROLLER TALLY CONFIRM",
+        "*CONTROLLER TALLY CONFIRM",
         "Press A / South to finish the count. Release and press again to advance, regardless of gameplay remaps.",
         "DECEMBER 23, 2026",
         "STANDARD LIGHT BLEED RESTORED",
         "Standard and Explosive 2.0 enable emissive texture glow and bounced light again. Reselect the preset and apply it to restore coloured light bleed in an existing profile. Classic keeps its original lighting style.",
-        "CREDITS AND LICENCES",
+        "*CREDITS AND LICENCES",
         "F7 on the title/menu opens the offline credits and full licence viewer. Tuin feature development, original engine authors, native adaptations, art, libraries and original archive notices are included. Gameplay F7 remains Screenshot.",
-        "ULTRA-VIOLENCE II",
+        "*ULTRA-VIOLENCE II",
         "New difficulty: Ultra-Violence II. Ultra-Violence monster placement, damage and ammunition with fast monsters enabled. No Nightmare respawns or doubled ammo. Choose it before Nightmare in the New Game menu.",
         "Netmode deaths now leave a recoverable backpack with your weapons, ammo and backpack capacity. The LibreQuake backpack mesh and skin are embedded in the EXE. Keys stay with you; leftover ammo remains when you are full.",
         "Optional HSV Dither, adapted from the supplied Immorpher effect, is in Advanced options > Display. It starts off. Brightness, saturation, banding, thirteen patterns and pixel scale are adjustable; HUD and menus stay sharp.",
@@ -87,15 +97,15 @@ static void preparePatchNotes(){
         "Back to Saturn X Episodes 1 and 2 retain their own sky artwork. Their six sky variants are excluded from procedural buildings and cloud layers; other WAD sky enhancements are unchanged.",
         "F6 on the title/menu screen opens these notes. Use arrows, Page Up/Down or the mouse wheel to scroll. F6 quicksave during gameplay is unchanged.",
         "",
-        "DECEMBER 22: FLYING F5 HEAD AND SPRITE FEET",
+        "*DECEMBER 22: FLYING F5 HEAD AND SPRITE FEET",
         "Fixed monster sprites sinking into dry floors during hit flinches. The flinch now keeps the same floor adjustment as the normal sprite. Fluid walking and collision are unchanged.",
         "The Doomguy head flies around the F5 cheats menu with ten routines: turns, barrel rolls, somersaults, double spins, wiggles, nods, figure-eights, twisting rolls, bounces and backward glances.",
         "The title screen shows F4 for options, F5 for cheats (ingame) and F6 for latest changes.",
         "",
-        "DECEMBER 22: DOOR SHIELDS",
+        "*DECEMBER 22: DOOR SHIELDS",
         "Fixed red shield effects on tagged Doom II key doors. Selecting Explosive 2.0 or enabling Destruction 2.0 also enables switch-operated door shields. Reselect the preset to apply its defaults.",
         "",
-        "DECEMBER 22: OPTIONS AND SMOOTHER DESTRUCTION",
+        "*DECEMBER 22: OPTIONS AND SMOOTHER DESTRUCTION",
         "F4 opens a compact Doom-font menu with Standard, Classic and Explosive 2.0 presets. All three turn window glass off. Advanced options contains the full settings catalogue. Manual changes show Custom.",
         "HUD changes preview live. H cycles minimal, widescreen and original-width classic HUDs. The centered classic bar keeps game scenery visible beside it.",
         "Optional Retro rendering adds 200- or 400-row scene pixels. It starts off. Menus and HUDs stay sharp. Classic restores normal chaingun speed.",
@@ -103,21 +113,24 @@ static void preparePatchNotes(){
         "Only rockets project a nearby ground crater when hitting actors. Monster fireballs still leave their direct wall/floor impacts.",
         "A lag indicator ignores the first five seconds of a level. The experimental kamehameha console cheat provides a charged beam and one spherical explosion; right-click uses its quick version.",
         "",
-        "DECEMBER 21: HUD, MONSTER SIGHT AND HEADLAMP",
+        "*DECEMBER 21: HUD, MONSTER SIGHT AND HEADLAMP",
         "The minimal HUD shakes its face and health percentage when damaged. Full-HUD keys are centered. Monster sight checks use a faster path through unchanged geometry.",
         "Tap F for the handheld flashlight; hold F for the headlamp. X is time slow, disabled by default. Change bindings in the main menu Controls screen."
     };
     for(const char *text:paragraphs){
-        std::string paragraph=text,line;size_t at=0;
-        if(paragraph.empty()){patchNotesRows.emplace_back();continue;}
+        // A leading star marks Tuin feature headings, including every wrapped row.
+        bool tuin=*text=='*';
+        std::string paragraph=text+int(tuin),line;size_t at=0;
+        auto push=[&](const std::string &row){patchNotesRows.push_back(row);patchNotesTuin.push_back(tuin);};
+        if(paragraph.empty()){push("");continue;}
         while(at<paragraph.size()){
             auto end=paragraph.find(' ',at);if(end==std::string::npos)end=paragraph.size();
             auto word=paragraph.substr(at,end-at),next=line.empty()?word:line+" "+word;
-            if(!line.empty()&&textWidth(next)>552){patchNotesRows.push_back(line);line=word;}else line=next;
+            if(!line.empty()&&textWidth(next)>552){push(line);line=word;}else line=next;
             at=end+1;
         }
-        if(!line.empty())patchNotesRows.push_back(line);
-        patchNotesRows.emplace_back();
+        if(!line.empty())push(line);
+        push("");
     }
 }
 static void closePatchNotes(){patchNotesOpen=false;paused=patchNotesWasPaused;}
@@ -141,12 +154,7 @@ static void drawPatchNotes(unsigned *pixels){
     fill(40,84,560,1,0xff6a2424);
     for(int row=0;row<patchNotesVisible;++row){int at=patchNotesScroll+row;if(at>=int(patchNotesRows.size()))break;
         const auto &line=patchNotesRows[at];bool heading=line.rfind("DECEMBER",0)==0||line.rfind("LATEST:",0)==0;
-        bool tuin=line=="VOLUMETRIC LIGHTING"||line=="LAMPS AND SCREENS"||line=="LIQUID LAB"||
-            line=="TALLY INPUT"||line=="SKY FIXES"||line=="GAME PICKER"||line=="CAMPAIGN SAVES"||
-            line=="PSX-STYLE FILTER"||line=="DESTRUCTION 2.0"||line=="NETMODE RESPAWN FIX"||
-            line=="DRYING TOXIC WASTE"||line=="BARREL EXPLOSIONS"||line=="CONTROLLER TALLY CONFIRM"||
-            line=="ULTRA-VIOLENCE II"||line=="CREDITS AND LICENCES"||line=="PARTICLES AND CONTACT SHADING"||
-            line.find("DOOR SHIELDS")!=std::string::npos||line.find("OPTIONS AND SMOOTHER DESTRUCTION")!=std::string::npos;
+        bool tuin=patchNotesTuin[at];
         doomHomeText(line,40,100+row*16,1,tuin?tuinColor:heading?0xffff7560:0xffe6e1d8);
     }
     fill(40,347,560,1,0xff6a2424);

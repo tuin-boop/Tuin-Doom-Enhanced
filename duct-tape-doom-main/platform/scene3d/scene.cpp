@@ -743,6 +743,8 @@ FrameView prepareFrame(int w,int h) {
         camera.haze[3]=settings.fog?game.haze:0;
         buildMist(camera);
         buildShafts(camera);
+        // No camera-specific visibility may survive into standalone effect draws.
+        roomVisibility.leaf.clear();roomVisibility.room.clear();roomVisibility.visible.clear();
         buildRings(camera);
         updateExposure(camera);
         updateFlashlightTint(camera);

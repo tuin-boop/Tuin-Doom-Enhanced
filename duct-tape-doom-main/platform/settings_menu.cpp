@@ -761,7 +761,9 @@ bool tuinOption(const Option &option){
         "secret_dissolve","settling_dust","sliding_doors","soft_particles",
         "startup_guide","switch_door_shield","teleporter_previews","through_walls",
         "timed_berserk","volumetric_door","volumetric_lamps","volumetric_sun",
-        "wall_damage",
+        "wall_damage","blood_style","rocket_chunks","voxel_eyes",
+        "quakevr_fog","quakevr_room_fog","enhanced_liquids","ps2_style",
+        "fluid_indoor_smoke","fluid_hot_smoke","fluid_smoke_duration",
     };
     if(option.key)for(auto key:keys)if(!strcmp(option.key,key))return true;
     return false;
@@ -774,7 +776,7 @@ void drawHome(unsigned *pixels){
     auto &s=panel.draft;
     std::string values[]={panel.preset<0?"CUSTOM":presets[panel.preset],s.retroPixels==0?"OFF":s.retroPixels==200?"CLASSIC":"FINE",s.hudStyle==3?"MINIMAL":s.hudStyle==4?"WIDESCREEN":"CLASSIC",s.fullscreen?"ON":"OFF","< "+std::to_string(int(s.fov))+" >",">","",""};
     for(int row=0;row<8;++row){int y=84+row*28;
-        doomHomeText(names[row],80,y,2,row==panel.homeRow?0xffffeeee:(row<=2?tuinColor:0xffe05544));
+        doomHomeText(names[row],80,y,2,row<=2?(row==panel.homeRow?0xffaffaff:tuinColor):(row==panel.homeRow?0xffffeeee:0xffe05544));
         if(row==panel.homeRow)doomHomeText(">",52,y,2,0xffffc060);
         doomHomeText(values[row],std::max(285,420-textWidth(values[row])*2),y,2,0xffdddddd);
     }
@@ -1138,7 +1140,7 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
         if(selected)fill((leftColumn+1)*cellWidth,rowY(row),(rightColumn-leftColumn)*cellWidth,cellHeight,selectionBar);
         unsigned color=!enabled?dim:selected?bright:text;
         int valueLeft=option.kind==OptionKind::Slider?sliderLeft()-12:rightColumn*cellWidth-textWidth(valueText(option))-16;
-        drawText(clipped(option.title,valueLeft-(leftColumn+2)*cellWidth),leftColumn+2,row,enabled&&!selected&&tuinOption(option)?tuinColor:color);
+        drawText(clipped(option.title,valueLeft-(leftColumn+2)*cellWidth),leftColumn+2,row,tuinOption(option)?(!enabled?0xff528288:selected?0xffaffaff:tuinColor):color);
         if(!isDefault(option))drawChangedMark(row,enabled);
         unsigned valueColor=enabled&&option.kind==OptionKind::Check&&*option.flag?onColor:color;
         drawTextRight(valueText(option),rightColumn,row,valueColor);
@@ -1481,6 +1483,19 @@ extern "C" void I_TestCredits(void){
         std::string source=creditsDocuments[doc].text,joined;
         source.erase(std::remove(source.begin(),source.end(),'\n'),source.end());source.erase(std::remove(source.begin(),source.end(),'\r'),source.end());
         for(const auto &row:creditsRows){if(textWidth(row)>552)I_Error("Credits row overflow");joined+=row;}
+        if(tuinCredit.size()!=creditsRows.size())I_Error("Credits color count mismatch");
+        if(doc==0){
+            for(const char *phrase:{"Tuin feature design/integration","rewind and bullet time","Ultra-Violence II","The original Duct-Tape","ProjectRemap created"}){
+                size_t start=joined.find(phrase),offset=0;
+                if(start==std::string::npos)I_Error("Missing credit: %s",phrase);
+                for(size_t i=0;i<creditsRows.size();++i){
+                    size_t end=offset+creditsRows[i].size();
+                    if(offset<start+strlen(phrase)&&end>start&&tuinCredit[i]!=(start<joined.find("# Native adaptations")))
+                        I_Error("Wrong credit color: %s",phrase);
+                    offset=end;
+                }
+            }
+        }else if(std::find(tuinCredit.begin(),tuinCredit.end(),true)!=tuinCredit.end())I_Error("Tinted external notice");
         if(joined!=source)I_Error("Credits wrapping lost source characters");
         std::string title=creditsDocuments[doc].title;gpl|=title=="ENGINE GPL-3.0 LICENCE";notice|=title=="licenses/NOTICE.txt";
         libre|=title.find("librequake-backpack/CREDITS")!=std::string::npos;fluid|=title.find("FluidWeapons.pk3 / Credits.txt")!=std::string::npos;
@@ -1505,6 +1520,12 @@ extern "C" void I_TestPatchNotes(void){
     I_Render3DSettingsKey(SDL_SCANCODE_END,0);if(patchNotesScroll<=0)I_Error("Patch notes cannot scroll");
     I_Render3DSettingsKey(SDL_SCANCODE_HOME,0);if(patchNotesScroll)I_Error("Patch notes Home failed");
     I_Render3DSettingsClick(100,120,5);if(!patchNotesScroll)I_Error("Patch notes mouse wheel failed");
+    if(patchNotesTuin.size()!=patchNotesRows.size())I_Error("Patch notes color count mismatch");
+    for(size_t i=0;i<patchNotesRows.size();++i){
+        const auto &line=patchNotesRows[i];
+        if((line=="TUINBLOOD"||line=="ENHANCED LIQUIDS"||line=="FLASHLIGHT AND HEADLAMP")&&!patchNotesTuin[i])
+            I_Error("Missing feature heading color");
+    }
     for(const auto &row:patchNotesRows)if(textWidth(row)>552)I_Error("Patch notes overflow");
     I_Render3DSettingsKey(SDL_SCANCODE_ESCAPE,0);
     if(patchNotesOpen||paused!=wasPaused||settings.hudStyle!=hud||settings.fov!=fov)I_Error("Patch notes changed settings or pause state");

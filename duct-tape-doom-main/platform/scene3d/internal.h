@@ -168,6 +168,24 @@ float liquidDetailFloor(int pic);
 extern std::vector<std::vector<Point>> floors;
 extern std::vector<std::vector<int>> sectorFloors;
 extern std::vector<std::array<float,4>> floorBounds;
+// Frame-local visibility for world surfaces, decals and light volumes.
+// Empty masks mean the scene needs an unrestricted view.
+struct RoomVisibility {
+    std::vector<char> leaf,room;
+    std::vector<int> visible;
+    bool hidden(int sector) const {return !room.empty()&&!room[sector];}
+    bool misses(float x,float y,float rx,float ry) const {
+        if(leaf.empty())return false;
+        for(int i:visible){
+            const auto &b=floorBounds[i];
+            if(b[0]<=x+rx&&b[2]>=x-rx&&b[1]<=y+ry&&b[3]>=y-ry)return false;
+        }
+        return true;
+    }
+};
+extern RoomVisibility roomVisibility;
+void invalidateWorldMeshes();
+float actorVoxelRadius(int sprite,int frame);
 extern std::vector<SectorMist> sectorMist;
 extern float fogReferenceHeight;
 extern std::vector<SeamCell> seamCells;

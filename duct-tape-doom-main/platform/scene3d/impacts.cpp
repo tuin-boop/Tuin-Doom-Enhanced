@@ -53,7 +53,14 @@ std::array<float,3> particleTint(float x,float y,float z,const std::array<float,
     if(!alreadyLit){
         auto *sector=R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector;
         float room=roomLightAt(x,y,sector,lighting(sector));
-        auto lamps=bakedLightAt(x,y,z,sector);
+        // Moving specks rarely revisit an exact float position. Share the
+        // static trace within an 8-unit cell, but never across a sector edge.
+        // Dynamic lights and room brightness still use the real position.
+        auto center=[](float v){return std::floor(v*.125f)*8.f+4.f;};
+        float sx=center(x),sy=center(y);
+        if(R_PointInSubsector(fixed_t(sx*FRACUNIT),fixed_t(sy*FRACUNIT))->sector!=sector){sx=x;sy=y;}
+        float sz=std::clamp(center(z),floorZ(sector),std::max(floorZ(sector),ceilZ(sector)));
+        auto lamps=bakedLightAt(sx,sy,sz,sector);
         for(int k=0;k<3;k++)tint[k]=.12f+.88f*std::clamp(room+lamps[k],0.f,1.3f);
     }
     for(unsigned i=0;i<flashes.count&&i<8;i++){

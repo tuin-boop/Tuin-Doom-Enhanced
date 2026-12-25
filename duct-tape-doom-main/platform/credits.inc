@@ -9,32 +9,25 @@ static int creditsCount(){return int(sizeof(creditsDocuments)/sizeof(creditsDocu
 static void prepareCredits(){
     if(!creditsRows.empty())return;
     std::string source=creditsDocuments[creditsDocument].text,line;
-    auto flush=[&](){creditsRows.push_back(line);line.clear();};
-    // Preserve every character and blank line; long URLs can wrap mid-word.
-    for(char c:source){
+    // Decide attribution on the source heading before font-dependent wrapping.
+    tuinCredit.clear();
+    bool own=false;
+    auto push=[&](const std::string &row){creditsRows.push_back(row);tuinCredit.push_back(own);};
+    auto flush=[&](){push(line);line.clear();};
+    for(size_t pos=0;pos<source.size();++pos){
+        if(creditsDocument==0&&(pos==0||source[pos-1]=='\n')&&source.compare(pos,2,"# ")==0)
+            own=source.compare(pos,7,"# Tuin ")==0;
+        char c=source[pos];
         if(c=='\n'){flush();continue;}
         if(c=='\r')continue;
         while(!line.empty()&&textWidth(line+std::string(1,c))>552){
             size_t space=line.rfind(' ');
-            if(space!=std::string::npos&&space>0){creditsRows.push_back(line.substr(0,space+1));line=line.substr(space+1);}
+            if(space!=std::string::npos&&space>0){push(line.substr(0,space+1));line=line.substr(space+1);}
             else flush();
         }
         line+=c;
     }
-    if(!line.empty())flush();
-    if(creditsRows.empty())creditsRows.emplace_back();
-    tuinCredit.assign(creditsRows.size(),false);
-    if(creditsDocument==0){
-        bool own=false;
-        for(size_t i=0;i<creditsRows.size();++i){
-            const auto &row=creditsRows[i];
-            if(row.empty())own=false;
-            if(row.rfind("# Tuin ",0)==0||row.rfind("- Tuin / ",0)==0||row.rfind("Tuin / ",0)==0||
-               row.rfind("- Barrel explosions ",0)==0||row.rfind("- Controller support ",0)==0)own=true;
-            else if(row.rfind("- ",0)==0||row.rfind("# ",0)==0)own=false;
-            tuinCredit[i]=own;
-        }
-    }
+    if(!line.empty()||creditsRows.empty())flush();
 }
 static void closeCredits(){creditsOpen=false;paused=creditsWasPaused;}
 static void creditsKey(int key){

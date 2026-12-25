@@ -14,6 +14,7 @@ BakeMap bakeMap;
 // Sector heights start as the level's; relightMovingSectors keeps them
 // following doors and lifts.
 void layoutBake() {
+    invalidateWorldMeshes();
     invalidateStaticSamples();
     bakeMap={};bakeMap.sectors.resize(numsectors);
     for(int i=0;i<numsectors;++i)

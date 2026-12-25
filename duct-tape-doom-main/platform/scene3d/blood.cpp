@@ -393,7 +393,8 @@ static void flatRetroBlood(int variant,int sectorIndex,float x,float y,const Uni
     float drawHeight=retroSplatDrawHeight(camera,x,y,top,float(image.height));
     float light=lighting(&sector);
     float origin=(x-camera.eye[0])*camera.forward[0]+(y-camera.eye[1])*camera.forward[1]+(top-camera.eye[2])*camera.forward[2];
-    for(int leaf:sectorFloors[sectorIndex]){
+    for(int leaf:sectorFloors[sectorIndex]) {
+        if(!roomVisibility.leaf.empty()&&!roomVisibility.leaf[leaf])continue;
         const auto &b=floorBounds[leaf];if(b[2]<minx||b[0]>maxx||b[3]<miny||b[1]>maxy)continue;
         auto vertex=[&](Point p){
             float u,v;
@@ -435,6 +436,7 @@ static void flatBlood(int variant,int sectorIndex,float cx,float cy,float size,f
     unsigned mode=MODE_BLOOD|sectorMode(&sector);
     auto &out=batches[bloodKeyBase+variant];
     for(int leaf:sectorFloors[sectorIndex]) {
+        if(!roomVisibility.leaf.empty()&&!roomVisibility.leaf[leaf])continue;
         const auto &b=floorBounds[leaf];
         if(b[2]<cx-reach||b[0]>cx+reach||b[3]<cy-reach||b[1]>cy+reach)continue;
         auto vertex=[&](Point p) {
@@ -497,6 +499,7 @@ void buildBlood(const Uniforms &camera) {
     }
     for(auto it=pooledCorpses.begin();it!=pooledCorpses.end();) it=it->second?std::next(it):pooledCorpses.erase(it);
     for(const auto &pool:bloodPools) {
+        if(roomVisibility.hidden(pool.sector))continue;
         float age=now-pool.born;
         // The pool spreads over four seconds in eight steps.
         float grow=0.3f+0.7f*std::min(1.0f,std::floor(age*2)/8);
@@ -506,9 +509,31 @@ void buildBlood(const Uniforms &camera) {
         flatBlood(bloodPool+32*pool.tint,pool.sector,pool.x,pool.y,pool.size*grow*spread,pool.angle,1,false,false,wet,dark,wash,camera);
     }
     if(settings.bloodStyle!=1)bloodFloors.erase(std::remove_if(bloodFloors.begin(),bloodFloors.end(),[&](const BloodFloor &d){return now-d.born>180;}),bloodFloors.end());
+    // Bound overdraw in crowded gib piles. Keep the two newest marks per
+    // tint and 8-unit floor cell, then draw survivors in original order.
+    // The persistent ring and rewind history retain every mark.
+    static std::vector<unsigned char> covered;
+    const bool dense=settings.bloodStyle==1&&bloodFloors.size()>2;
+    if(dense){
+        struct Cell {int x,y,sector,tint,count;};
+        static std::array<Cell,8192> cells;
+        for(auto &cell:cells)cell.count=0;
+        covered.assign(bloodFloors.size(),0);
+        for(size_t n=bloodFloors.size();n-->0;){
+            const auto &d=bloodFloors[(n+bloodFloorHead)%bloodFloors.size()];
+            if(now<d.born)continue;
+            int x=int(std::floor(d.x/8)),y=int(std::floor(d.y/8)),tint=d.variant/32;
+            unsigned hash=x*73856093u ^ y*19349663u ^ d.sector*83492791u ^ tint*2654435761u;
+            auto &cell=cells[hash&(cells.size()-1)];
+            if(!cell.count||cell.x!=x||cell.y!=y||cell.sector!=d.sector||cell.tint!=tint)
+                cell={x,y,d.sector,tint,1};
+            else if(++cell.count>2)covered[n]=1;
+        }
+    }
     for(size_t n=0;n<bloodFloors.size();++n) {
+        if(dense&&covered[n])continue;
         const auto &d=bloodFloors[bloodFloorHead?(n+bloodFloorHead)%bloodFloors.size():n];
-        if(now<d.born)continue;
+        if(now<d.born||roomVisibility.hidden(d.sector))continue;
         if(d.ceiling?camera.eye[2]>ceilZ(&sectors[d.sector]):camera.eye[2]<floorZ(&sectors[d.sector]))continue; // Back of the flat.
         if(settings.bloodStyle==1){flatRetroBlood(d.variant,d.sector,d.x,d.y,camera,std::clamp((60-(now-d.born))/45,0.f,1.f));continue;}
         float wet,dark;bloodAge(now-d.born,0,3,wet,dark);
@@ -519,7 +544,7 @@ void buildBlood(const Uniforms &camera) {
     // Retro wall splashes use the wet material while fresh.
     bloodWalls.erase(std::remove_if(bloodWalls.begin(),bloodWalls.end(),[&](const BloodWall &d){return now-d.born>180;}),bloodWalls.end());
     for(const auto &d:bloodWalls) {
-        if(now<d.born)continue;
+        if(now<d.born||roomVisibility.hidden(int(sides[lines[d.line].sidenum[d.side]].sector-sectors)))continue;
         if(settings.bloodStyle==1&&d.variant<32){
             float age=now-d.born,dark=1,spread;
             auto front=sides[lines[d.line].sidenum[d.side]].sector;

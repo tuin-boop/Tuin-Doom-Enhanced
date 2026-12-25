@@ -2,35 +2,45 @@
 
 Press **F7 on the title/menu screen** for the embedded credits and licence viewer. F7 during normal gameplay still takes a screenshot. Left/Right selects a document; arrows, Page Up/Down, Home/End and the wheel scroll. Escape or F7 closes it. All notices are available offline, without a separate installation folder.
 
-## Project and engine
+## Tuin project team
 
 - **Tuin / tuin-boop** — Tuin Engine project direction, integration, feature design and testing. Development assistance: OpenAI Codex.
+
+## Engine foundations
+
 - **Robert Heidenreich and Duct-Tape DOOM/DERP contributors** — original engine, renderer and its lighting, reflections, environment and audio foundations. Required attribution: **Duct-Tape DOOM — https://github.com/robongrui/duct-tape-doom**. The original GPL-3.0 notice and attribution term are retained.
 - **id Software** — original DOOM engine source, GPL-2.0-or-later, used here under GPL-3.0. Original game data retains its own rights and is supplied externally.
 
 ## Tuin lighting and test maps
 
-Tuin / tuin-boop designed and tested the volumetric lighting and Liquid Lab galleries with implementation assistance from OpenAI Codex. The work includes directional sunlight, light through opening doors, fixture sizing, light balancing for lamp banks, and local glow for key markers, switches and monitors. Liquid Lab uses artwork from the player's Doom II IWAD.
+Tuin / tuin-boop designed and tested the volumetric lighting and Liquid Lab galleries with implementation assistance from OpenAI Codex. The work includes directional sunlight, light through opening doors, fixture sizing, light balancing for lamp banks, and local glow for key markers, switches and monitors.
 
 ## Tuin feature development
 
 **Tuin / tuin-boop, with OpenAI Codex implementation assistance** — Destruction 2.0 and its engine integration: wall/floor excavation, material interiors and resistance, cumulative door damage, physical debris, support/collapse behavior, crater clipping and performance work that spreads builds/clipping over frames and reuses unchanged sections. This credit also covers the Tuin-specific door shields and the integration of surface-wrapping cosmetic impacts.
 
-Tuin feature design/integration also includes rewind and bullet time, the Kamehameha test attack, native animation adaptations, F4 options/presets, HUD feedback and transitions, handheld/headlamp controls, menu-head behavior, netmode inventory recovery, Ultra-Violence II, compatibility fixes, and the credits viewer. The original Duct-Tape renderer/environment/audio foundations remain credited to Robert Heidenreich. QuakeVR's adapted impact profiles, decals, particle artwork and flashlight sources retain their separate original attribution below; native adaptations do not claim authorship of upstream code or artwork.
+Tuin feature design/integration also includes rewind and bullet time, the Kamehameha test attack, native animation adaptations, F4 options/presets, HUD feedback and transitions, handheld/headlamp controls, menu-head behavior, netmode inventory recovery, Ultra-Violence II, compatibility fixes, and the credits viewer.
 
-## December 24 effects and controls
+## Tuin effects and controls
 
 **Tuin / tuin-boop** designed and tested these changes with implementation assistance from **OpenAI Codex**.
 
-- **TuinBlood** by Tuin / tuin-boop adds reflective pools, wall drips, impact splashes, moving gib trails and native physics and room lighting for optional voxel pieces. It uses blood and corpse routines, splat artwork and colour translations from Brad Harding and the Doom Retro contributors.
-- **Optional NashGore voxels** use Daniel "Cheello" Peterson's models for Nash Muhandes's NashGore NEXT, loaded from the player's external pack.
+- **TuinBlood** by Tuin / tuin-boop adds reflective pools, wall drips, impact splashes, moving gib trails and native physics and room lighting for optional voxel pieces.
 - **Barrel explosions** use Tuin Engine's procedural waste patterns, reflective puddles, downhill flow, secondary splashes and cooling sparks with wall ricochets.
-- **Flashlight and headlamp** use the QuakeVR flashlight assets credited below. Tuin Engine adds depth-aware beam fog and fine drifting dust to the atmospheric rendering developed by Robert Heidenreich and the Duct-Tape DOOM contributors.
-- **Controller support** includes the A / South button for advancing the end-of-level tally independently of gameplay bindings.
+- **Flashlight and headlamp** gained depth-aware beam fog and fine drifting dust.
+- **Controller support** includes A / South to advance the tally independently of gameplay bindings. Quick mouse clicks also work with a controller connected.
+- **Enhanced liquids** include the native shader adaptation by Tuin / tuin-boop, rolling waves, lighting, texture filtering and the Liquid Lab test map.
+- **Campaign and display options** include the game picker, campaign save slots and PSX-style filter.
 
 ## Native adaptations and art
 
-- **ProjectRemap** created [Doom Liquid Texture Pack 6.7](https://www.moddb.com/games/doom-ii/addons/doom-liquid-texture-pack). Tuin / tuin-boop adapted the liquid shaders for the native renderer using ProjectRemap's material maps and splash frames. The integration includes rolling waves, lighting, texture filtering and the LiquidLab test map. ProjectRemap credits Enjay for the original splash base.
+The original Duct-Tape renderer/environment/audio foundations remain credited to Robert Heidenreich. QuakeVR's adapted impact profiles, decals, particle artwork and flashlight sources retain their separate original attribution below; native adaptations do not claim authorship of upstream code or artwork.
+
+- **Liquid Lab** uses artwork from the player's Doom II IWAD.
+- **TuinBlood** uses blood and corpse routines, splat artwork and colour translations from Brad Harding and the Doom Retro contributors.
+- **Optional NashGore voxels** use Daniel "Cheello" Peterson's models for Nash Muhandes's NashGore NEXT, loaded from the player's external pack.
+- **Flashlight and headlamp** use QuakeVR assets and build on the atmospheric rendering developed by Robert Heidenreich and the Duct-Tape DOOM contributors.
+- **ProjectRemap** created [Doom Liquid Texture Pack 6.7](https://www.moddb.com/games/doom-ii/addons/doom-liquid-texture-pack). The native renderer uses ProjectRemap's material maps and splash frames. ProjectRemap credits Enjay for the original splash base.
 
 - **Brad Harding and Doom Retro contributors** — blood/corpse-gib routines and artwork, HUD layouts and widescreen status-bar artwork; supplied GPL-3.0-or-later notices retained.
 - **mickromash and FluidWeapons contributors** — Fluid weapon animations, effects and source mod. Original credits include id Software, Perkristian, JoeyTD, Agent_Ash, DrPyspy, Patis, Smooth Doom, Beautiful Doom, Hideous Destructor and the other contributors listed in the full archive credits. The SFX add-on's separate original credits are also included.

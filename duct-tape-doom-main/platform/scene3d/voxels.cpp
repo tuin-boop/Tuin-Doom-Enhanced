@@ -161,6 +161,17 @@ void prepareVoxelModels() {
   for(auto &e:voxelEntries)if(families.count(e.first.substr(0,4))){loadModel(e.second);ensureTexture(e.second);}
  }catch(const std::exception &e){I_Error("VoxelDoom preload: %s",e.what());}
 }
+// Unknown models get one normal draw to establish bounds, never a guessed size.
+float actorVoxelRadius(int sprite,int frame){
+ if(!settings.voxelModels||!voxelDetected()||sprite<0||sprite>=NUMSPRITES)return 0;
+ std::string key=sprnames[sprite];key+=char('A'+(frame&FF_FRAMEMASK));
+ auto it=voxelEntries.find(key);
+ if(it==voxelEntries.end())return 0;
+ if(!it->second.model)return 1e9f;
+ const auto &m=*it->second.model;
+ auto extent=[&](int i){return std::max(std::abs(m.pivot[i]),std::abs(float(m.size[i])-m.pivot[i]));};
+ return std::hypot(extent(0),extent(1));
+}
 bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sprite,int frame,angle_t facing,float x,float y,float z,float light,const std::array<float,3> &baked,unsigned statics,unsigned tint,const Uniforms &camera) {
  if(!settings.voxelModels||!voxelDetected()||sprite<0||sprite>=NUMSPRITES)return false;
  std::string key=sprnames[sprite];key+=char('A'+(frame&FF_FRAMEMASK));auto found=voxelEntries.find(key);if(found==voxelEntries.end())return false;

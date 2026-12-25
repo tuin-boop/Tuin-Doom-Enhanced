@@ -165,7 +165,7 @@ static void prepareSolidCraterTiles(){
 }
 // Replace only edited world tiles. Original map faces outside these boxes
 // retain their texture coordinates, lighting and material.
-static void buildSolidMapMesh(const DamageView &view){
+static void buildSolidMapMesh(const GeometryView &view){
  const auto* world=SV_MapWorld();if(!world)return;
  if(!world->cutCount()){captureSolidSkinStage();return;}
  const bool profileMesh=M_CheckParm((char*)"-profileskins")!=0;

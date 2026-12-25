@@ -92,12 +92,16 @@ void uploadFrame(SDL_GPUCommandBuffer *command,const std::vector<const std::vect
             stream(cursor,section.first-cursor);
             const Vertex* data=vertices.data()+section.first;Uint32 size=(Uint32)(section.count*sizeof(Vertex));
             auto& cached=residentVertices[section.id];cached.seen=uploadSerial;
-            if(!cached.arena.buffer||cached.count!=section.count||cached.revision!=section.revision||cached.maskStamp!=section.maskStamp){
+            // Ordinary world batches can change membership, UVs, heights or
+            // lamp tint independently. Compare the final lit bytes before reuse.
+            bool world=(section.id>>63)!=0;
+            if(!cached.arena.buffer||cached.count!=section.count||cached.revision!=section.revision||cached.maskStamp!=section.maskStamp||
+               (world&&(cached.snapshot.size()!=section.count||memcmp(cached.snapshot.data(),data,size)))){
                 reserve(cached.arena,size,SDL_GPU_BUFFERUSAGE_VERTEX);
                 pending.push_back({data,size,cached.arena.buffer,residentBytes});
                 residentBytes=(residentBytes+size+255)&~Uint32(255);
                 cached.count=section.count;cached.revision=section.revision;cached.maskStamp=section.maskStamp;
-                if(M_CheckParm((char*)"-verifyresidentuploads"))cached.snapshot.assign(data,data+section.count);
+                if(world||M_CheckParm((char*)"-verifyresidentuploads"))cached.snapshot.assign(data,data+section.count);
             }
             if(M_CheckParm((char*)"-verifyresidentuploads")&&(cached.snapshot.size()!=section.count||memcmp(cached.snapshot.data(),data,size)))I_Error((char*)"Resident geometry differs from current CPU geometry");
             draws.push_back({cached.arena.buffer,0,(Uint32)section.count});cursor=section.first+section.count;

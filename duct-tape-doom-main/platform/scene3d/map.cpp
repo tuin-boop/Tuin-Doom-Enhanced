@@ -276,6 +276,7 @@ static void buildSurfaceMaps(float minx,float miny,float maxx,float maxy) {
     fprintf(stderr,"3D surface maps: %dx%d cells of %.0f units.\n",mapWidth,mapHeight,mapCell);
 }
 void buildMap() {
+    invalidateWorldMeshes();
     floors.assign(numsubsectors,{});
     float minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;
     for(int i=0;i<numvertexes;++i) {
