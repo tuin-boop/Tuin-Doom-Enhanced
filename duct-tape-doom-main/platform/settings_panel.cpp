@@ -426,6 +426,13 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "Rain has run down the outside walls below windows for years: dark ragged streaks from the sill, rusty on "
                     "metal. Inside they start once rain blows in through a broken pane. Needs window glass.",hasGlass)}},
 
+            {"Particles and contact shading",{
+                check("soft_particles","Soft particles",&s.softParticles,
+                    "Fade impact particles, blast clouds and liquid splashes as they meet solid surfaces. Existing smoke keeps its soft edges."),
+                check("lit_particles","Lit particles",&s.litParticles,
+                    "Room lights, gunfire and the flashlight tint smoke, impact dust, blood spray and splashes. Sparks and fire stay bright."),
+                check("dynamic_ao","Dynamic ambient occlusion",&s.dynamicAO,
+                    "Shade contacts between nearby visible surfaces, including moving objects. Works independently of baked ambient occlusion. Costs extra GPU time.")}},
             {"QuakeVR fog",{
                 check("quakevr_fog","Liquid fog",&s.quakeVrLiquidFog,
                     "Colored vapor and dust over slime, nukage, blood and lava. Water stays clear. Either QuakeVR fog option enables the soft handheld flashlight beam."),

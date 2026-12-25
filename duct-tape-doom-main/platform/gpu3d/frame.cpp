@@ -521,7 +521,7 @@ static void drawMainView(SDL_GPUCommandBuffer *render,const FrameView &view,cons
     color.resolve_texture=msaa&&!composite?colorTexture:nullptr;
     SDL_GPUDepthStencilTargetInfo depth={};
     depth.texture=depthTexture;depth.clear_depth=1;depth.load_op=SDL_GPU_LOADOP_CLEAR;
-    depth.store_op=(composite||r_photoactive)&&!msaa?SDL_GPU_STOREOP_STORE:SDL_GPU_STOREOP_DONT_CARE;
+    depth.store_op=(composite||r_photoactive||(worldPending&&settings.dynamicAO))&&!msaa?SDL_GPU_STOREOP_STORE:SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op=SDL_GPU_LOADOP_DONT_CARE;depth.stencil_store_op=SDL_GPU_STOREOP_DONT_CARE;
     bool captureWall=wallCraterReferenceNeeded();
     if(captureWall&&!wallDentTexture){
@@ -932,7 +932,7 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
         sceneDepth=createTexture(depthFormat,width,height,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER);
         if(!sceneDepth)I_Error((char*)"Could not allocate wall impact reference depth");
     }
-    if(((drawMist||drawSmoke||r_photoactive)&&msaa)||wallReference)drawMistDepth(render,view,camera);
+    if(((drawMist||drawSmoke||r_photoactive||(worldPending&&settings.dynamicAO))&&msaa)||wallReference)drawMistDepth(render,view,camera);
     drawMainView(render,view,camera,drawMist,drawSmoke,msaa,weapons,hud,cross);
     if(traceSettingsGpu){fprintf(stderr,"F4 GPU trace: main view complete.\n");fflush(stderr);}
     if(camera.materials[1]>0)drawBloom(render,view,camera,weapons);

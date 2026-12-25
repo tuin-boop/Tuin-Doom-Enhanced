@@ -134,10 +134,20 @@ static void drawQuakeBlasts(const Uniforms &camera){
         if(q.kind==1)color={1,.82f,.24f};
         if(q.kind==2)color={.32f,.25f,.2f};
         if(q.kind==4){float light=std::max(.15f,lighting(&sectors[p.sector]));color={light*.22f,light*.22f,light*.24f};}
+        bool compact=settings.softParticles&&(q.kind==2||q.kind==3);
+        // The soft pass follows additive sparks. Let the core show through
+        // the six overlapping sheets of flame.
+        if(compact&&q.kind==3)alpha*=.36f;
+        if(settings.litParticles&&(q.kind==2||q.kind==4)){
+            if(q.kind==4)color={.22f,.22f,.24f};
+            color=particleTint(x,y,z,color);
+        }
         auto vertex=[&](float u,float v,float tu,float tv){float a=c*u-s*v,b=s*u+c*v;
+
             Vertex out{x+camera.right[0]*a+camera.up[0]*b,y+camera.right[1]*a+camera.up[1]*b,z+camera.right[2]*a+camera.up[2]*b,tu,tv,alpha,MODE_SPRITE|MODE_RGBA_EFFECT};
+            if(compact)out.mode|=MODE_SOFT_PARTICLE;
             out.red=color[0];out.green=color[1];out.blue=color[2];return out;};
-        auto &out=q.kind==4?smokeBatches[quakeTextureBase+tex]:q.kind==0||q.kind==1||q.kind==5?effectAddBatches[quakeTextureBase+tex]:effectBatches[quakeTextureBase+tex];
+        auto &out=(q.kind==4||compact)?smokeBatches[quakeTextureBase+tex]:q.kind==0||q.kind==1||q.kind==5?effectAddBatches[quakeTextureBase+tex]:effectBatches[quakeTextureBase+tex];
         quad(out,vertex(-size,size,0,0),vertex(size,size,float(im.width),0),vertex(size,-size,float(im.width),float(im.height)),vertex(-size,-size,0,float(im.height)));
     }
 }
@@ -200,6 +210,14 @@ extern "C" int I_TestQuakeRocketImpact(){
     drawQuakeBlasts(view);size_t vertices=0;
     for(const auto *groups:{&effectBatches,&effectAddBatches,&smokeBatches})for(const auto &b:*groups)if(b.first>=quakeTextureBase&&b.first<quakeTextureBase+11)
         for(const auto &v:b.second){++vertices;if(!std::isfinite(v.x+v.y+v.z+v.light+v.red))I_Error("Invalid Quake explosion geometry");}
+    int oldSoft=settings.softParticles,oldLit=settings.litParticles;
+    settings.softParticles=settings.litParticles=1;
+    drawQuakeBlasts(view);
+    bool faded=false;
+    for(const auto &batch:smokeBatches)for(const auto &v:batch.second)
+        if((v.mode&MODE_SOFT_PARTICLE)&&std::isfinite(v.red+v.green+v.blue))faded=true;
+    if(!faded)I_Error("Missing depth-faded Quake particles");
+    settings.softParticles=oldSoft;settings.litParticles=oldLit;
     if(vertices<12*80*3)I_Error("Molten debris model failed to draw");
     for(int i=0;i<50;++i)quakeRocketImpact(&rocket);
     if(quakeBlastParticles.size()>1536||count(6)>96)I_Error("Unbounded Quake explosion stress effects");

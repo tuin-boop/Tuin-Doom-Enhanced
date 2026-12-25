@@ -300,13 +300,15 @@ enum
     ep_end
 } episodes_e;
 
+static int episodeNumber[]={1,2,3,4,5,6};
 menuitem_t EpisodeMenu[]=
 {
     {1,"M_EPI1", M_Episode,'k'},
     {1,"M_EPI2", M_Episode,'t'},
     {1,"M_EPI3", M_Episode,'i'},
     {1,"M_EPI4", M_Episode,'t'},
-    {1,"M_EPI5", M_Episode,'s'}
+    {1,"M_EPI5", M_Episode,'s'},
+    {1,"M_EPI6", M_Episode,'s'}
 };
 
 menu_t  EpiDef =
@@ -1008,6 +1010,13 @@ void M_ChooseSkill(int choice)
     M_ClearMenus ();
 }
 
+int M_TestEpisodeChoice(int slot){
+    if(slot<0||slot>=EpiDef.numitems)return 0;
+    EpisodeMenu[slot].routine(slot);
+    M_ChooseSkill(sk_medium);
+    return 1;
+}
+
 int M_TestUVFastMenu(int select){
     if(newg_end!=6||violence2!=4||nightmare!=5||NewGameMenu[violence2].routine!=M_ChooseSkill)return 0;
     if(select){M_ChooseSkill(violence2);return 1;}
@@ -1033,7 +1042,7 @@ void M_Episode(int choice)
       choice = 0;
     }
 	 
-    epi = choice;
+    epi = episodeNumber[choice]-1;
     M_SetupNextMenu(&NewDef);
 }
 
@@ -2198,7 +2207,15 @@ void M_Init (void)
 	EpiDef.numitems--;
 	break;
       case retail:
-	if(W_CheckNumForName("E5M1")>=0&&W_CheckNumForName("M_EPI5")>=0)EpiDef.numitems=5;
+	EpiDef.numitems=ep_end;
+        for(int e=5;e<=6;++e){
+            const char *pic=e==5?"M_EPI5":"M_EPI6";
+            if(W_CheckNumForName(e==5?"E5M1":"E6M1")<0||W_CheckNumForName(pic)<0)continue;
+            int slot=EpiDef.numitems++;
+            strcpy(EpisodeMenu[slot].name,pic);
+            episodeNumber[slot]=e;
+        }
+        break;
       default:
 	break;
     }

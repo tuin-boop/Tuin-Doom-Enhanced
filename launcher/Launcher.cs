@@ -98,7 +98,7 @@ internal static class Data {
             else if(pack==2){if(fluid==null)throw new IOException("Place Fluid Weapons above its sound add-on in the list.");sounds.Add(f);}
             else if(pack==3){if(monsters)throw new IOException("Choose only one FluidMonsters pack.");monsters=true;}
             else{string issue=Pk3Issue(f);if(issue!=null)throw new IOException(issue);
-                if(WadHas(f,"E5M1")&&!WadHas(game,"E4M1"))throw new IOException("SIGIL requires the Ultimate Doom IWAD (DOOM.WAD). Select that IWAD, then keep SIGIL in the add-on list.");
+                if(IsSigilEpisode(f)&&!WadHas(game,"E4M1"))throw new IOException("SIGIL requires the Ultimate Doom IWAD (DOOM.WAD). Select that IWAD, then keep SIGIL in the add-on list.");
                 classic.Add(f);}
         }
         string args="-solidmaps -uzmovement -iwad "+Quote(game);
@@ -110,6 +110,7 @@ internal static class Data {
         if(fluid!=null)args+=" -fluidweapons "+Quote(fluid)+" -modsounds "+String.Join(" ",sounds.Select(Quote))+" -fluid-sounds -weaponinterpolation";
         return args;
     }
+    internal static bool IsSigilEpisode(string path) { return WadHas(path,"E5M1")||WadHas(path,"E6M1"); }
     internal static bool WadHas(string path,string wanted) {
         if(!Path.GetExtension(path).Equals(".wad",StringComparison.OrdinalIgnoreCase))return false;
         using(var f=File.OpenRead(path))using(var r=new BinaryReader(f)){
@@ -396,9 +397,9 @@ internal sealed class Launcher : Form {
             if(mods.Items.Count>18)throw new IOException("Choose at most 18 add-ons.");
             var files=mods.Items.Cast<string>().ToArray();
             var knownIwads=library.ToArray();
-            // SIGIL uses Doom episode five and cannot be switched to a commercial IWAD.
+            // SIGIL uses Doom episodes five and six and cannot be switched to a commercial IWAD.
             var campaigns=multiplayer||!pickGame.Checked?null:await Task.Run(()=>
-                files.Any(f=>Data.WadHas(f,"E5M1"))?null:Data.Campaigns(game,knownIwads));
+                files.Any(Data.IsSigilEpisode)?null:Data.Campaigns(game,knownIwads));
             string shotgun=null;
             if(campaigns==null)files=await Task.Run(()=>Data.WithDoom1SuperShotgun(game,files,knownIwads));
             else if(campaigns[0]!=null) {

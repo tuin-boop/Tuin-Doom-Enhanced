@@ -30,6 +30,27 @@ float uiCoverage(vec2 at){
     return a;
 }
 float photoZ(vec2 uv){float d=textureLod(photoDepth,uv,0).r;return c.projection.z*c.projection.w/(c.projection.w-d*(c.projection.w-c.projection.z));}
+// Opposite view-space slopes cancel on a flat receiver. Ignore depth
+// breaks beyond the contact radius so distant scenery casts no halo.
+float contactSlope(vec2 uv,float z,float radius){
+    float dz=z-photoZ(uv);
+    return dz*inversesqrt(radius*radius+dz*dz)*(1.-smoothstep(8.,22.,abs(dz)));
+}
+float contactAO(vec2 uv){
+    float z=photoZ(uv);
+    if(z<1.||z>850.)return 1.;
+    vec2 px=1./vec2(textureSize(photoDepth,0));
+    vec2 project=.5*c.projection.xy/z;
+    float occ=0.;
+    const vec2 axes[4]=vec2[](vec2(1,0),vec2(0,1),vec2(.707,.707),vec2(.707,-.707));
+    for(int i=0;i<4;i++){
+        float r=i<2?2.5:6.;
+        vec2 delta=round(axes[i]*project*r/px)*px;
+        float sum=contactSlope(uv+delta,z,r)+contactSlope(uv-delta,z,r);
+        occ+=clamp(sum-.12,0.,1.);
+    }
+    return 1.-.095*occ*(1.-smoothstep(480.,850.,z));
+}
 void main() {
     vec2 sceneUV=vUV;
     bool retro=hudDock.y>0.;
@@ -44,6 +65,7 @@ void main() {
         if(uiCoverage(vUV)<.01&&uiCoverage(snapped)<.01)sceneUV=snapped;else chunky=false;
     }
     vec4 color=chunky?texelFetch(image,clamp(ivec2(sceneUV*vec2(textureSize(image,0))),ivec2(0),textureSize(image,0)-1),0):textureLod(image,vUV,0.0);
+    if(c.style.z>.5&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
     if(photo.x>0.5&&photo.y>0.0){
         float z=photoZ(vUV),coc=clamp(abs(z-photo.z)/max(z,1.0)*photo.y*5.0,0.0,12.0);
         vec3 sum=color.rgb;float total=1.0;
@@ -92,6 +114,7 @@ void main() {
         vec2 pixel=floor(vec2(gl_FragCoord.x,hsvPattern.w-gl_FragCoord.y)/max(1.,floor(hsvPattern.x)));
         color.rgb=clamp(hsvd_colround(pixel,vec4(clamp(color.rgb,0.,1.),1.)).rgb,0.,1.);
     }
+    if(c.style.z>.5&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
     if(photo.x>0.5){
         float l=dot(color.rgb,vec3(.2126,.7152,.0722));
         if(photo.w==1.0)color.rgb=vec3(l);

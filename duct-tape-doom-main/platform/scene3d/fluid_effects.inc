@@ -529,10 +529,13 @@ static void drawFluidEffects(const Uniforms &camera) {
         int lump=draw.room?quakeTextureBase+1:fluidImage(p.mask);
         float tw=draw.room?float(qvr_smoke_w):float(fluidMasks[p.mask].w),th=draw.room?float(qvr_smoke_h):float(fluidMasks[p.mask].h);
         float f=renderFraction-1,x=p.x+p.vx*f,y=p.y+p.vy*f,z=p.z+p.vz*f,h=std::max(.1f,p.size+p.growth*f)*p.halfSize,alpha=p.alpha*(p.fadeTics<0?1:std::clamp(1-(p.age+f)/(p.fadeTics>0?p.fadeTics:p.life),0.f,1.f));
+        bool diffuse=!p.add&&!p.fullBright&&p.mask!=14;
+        bool compact=diffuse&&!softSmoke&&settings.softParticles;
+        auto tint=diffuse?particleTint(x,y,z,p.color):p.color;
         // Effects are billboards. Without MODE_SPRITE, the stippled-fire bit
         // (4096) aliases MODE_SCENERY_RETURN in world.vert: depth is moved to
         // the sky curtain and the fire tint is zeroed, producing a black square.
-        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|(draw.room?MODE_RGBA_EFFECT:0u)|(!draw.room&&(p.mask==18||p.ownerRelative)?MODE_MUZZLE_FUME:0u)|((p.mask==14||p.fullBright)?4096u:0u)};b.red=p.color[0];b.green=p.color[1];b.blue=p.color[2];return b;};
-        auto &out=softSmoke?smokeBatches[lump]:p.add?effectAddBatches[lump]:effectBatches[lump];quad(out,v(-h,h,0,0),v(h,h,tw,0),v(h,-h,tw,th),v(-h,-h,0,th));
+        auto v=[&](float u,float a,float tu,float tv){float r=p.roll+p.rollSpeed*f,c=std::cos(r),s=std::sin(r),old=u;u=c*u-s*a;a=s*old+c*a;Vertex b={x+camera.right[0]*u+camera.up[0]*a,y+camera.right[1]*u+camera.up[1]*a,z+camera.right[2]*u+camera.up[2]*a,tu,tv,alpha,MODE_SPRITE|(draw.room?MODE_RGBA_EFFECT:0u)|(!draw.room&&(p.mask==18||p.ownerRelative)?MODE_MUZZLE_FUME:0u)|((p.mask==14||p.fullBright)?4096u:0u)};if(compact)b.mode|=MODE_SOFT_PARTICLE;b.red=tint[0];b.green=tint[1];b.blue=tint[2];return b;};
+        auto &out=(softSmoke||compact)?smokeBatches[lump]:p.add?effectAddBatches[lump]:effectBatches[lump];quad(out,v(-h,h,0,0),v(h,h,tw,0),v(h,-h,tw,th),v(-h,-h,0,th));
     }
 }

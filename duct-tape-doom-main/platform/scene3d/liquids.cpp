@@ -1,6 +1,7 @@
 /* Ripple rings, spouts and bubbles where things enter or move in or are
    shot into liquids. */
 #include "internal.h"
+#include "smoke.h"
 #include "../../assets/liquid_splashes.inc"
 extern "C" {
 #include "p_solid.h"
@@ -272,13 +273,14 @@ static void buildSpouts(const Uniforms &camera) {
             auto lamps=bakedLightAt(s.x,s.y,floor+size*.35f,&sector);
             auto rgb=thick?albedo[2]:foam(albedo[2],.70f,1.f);
             for(int k=0;k<3;++k)rgb[k]*=std::clamp(ambient+lamps[k],0.f,1.f);
+            rgb=particleTint(s.x,s.y,floor+size*.35f,rgb,true);
             auto vertex=[&](float u,float v){
                 float side=(u-.5f)*size*.57f;
                 Vertex p={s.x+rx*side,s.y+ry*side,floor+size*(1-v),
-                          float(frame%8*66+1)+64*u,float(frame/8*130+1)+128*v,1,MODE_SPRITE|MODE_RGBA_EFFECT};
+                          float(frame%8*66+1)+64*u,float(frame/8*130+1)+128*v,1,MODE_SPRITE|MODE_RGBA_EFFECT|(settings.softParticles?MODE_SOFT_PARTICLE:0u)};
                 p.red=rgb[0];p.green=rgb[1];p.blue=rgb[2];return p;
             };
-            quad(effectBatches[splashSheet],vertex(0,0),vertex(1,0),vertex(1,1),vertex(0,1));
+            quad((settings.softParticles?smokeBatches:effectBatches)[splashSheet],vertex(0,0),vertex(1,0),vertex(1,1),vertex(0,1));
             continue;
         }
         float x=0,split=height*(0.45f+random()*0.15f);

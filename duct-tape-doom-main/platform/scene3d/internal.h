@@ -360,6 +360,7 @@ void updateLampGroups(const float eye[3]);
 BakeLight decorationSource(const mobj_t &thing);
 extern std::vector<StaticFog> staticFog;
 void collectFlashes(float fraction,const Uniforms &camera);
+std::array<float,3> particleTint(float x,float y,float z,const std::array<float,3>& base,bool alreadyLit=false);
 float flashAt(float x,float y,float z,const Flash &f);
 void findDoors();
 void selectFogLights(const Uniforms &camera);

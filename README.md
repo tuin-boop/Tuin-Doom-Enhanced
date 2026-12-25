@@ -6,9 +6,15 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [SIGIL II and atmosphere update](docs/changes/RELEASE-2026-12-25.2.md) fixes episode selection for SIGIL II and adds three independent graphics options. Select Ultimate Doom and add either SIGIL episode or both.
+
 The [game picker and campaign saves update](docs/changes/RELEASE-2026-12-25.1.md) adds a classic startup menu, separate save slots for each campaign and an optional PSX-style filter. **Older shared saves stay on disk and no longer appear in the launcher's games.**
 
+Under **F4 > Advanced options > Atmosphere > Particles and contact shading**, enable **Soft particles** for softer intersections with walls and floors, **Lit particles** for smoke and spray that react to room lights and the flashlight, or **Dynamic ambient occlusion** for contact shading from visible surfaces. New profiles, Standard and Explosive 2.0 enable all three. Classic switches them off. Each option works independently with Destruction 2.0 disabled. Dynamic ambient occlusion uses screen depth, so details outside the view cannot contribute.
+
 For a first-generation PlayStation look, enable **F4 > Advanced options > Display > Retro look > PSX-style filter** in the accelerated renderer. It uses 240 lines, 15-bit color and a fixed 4×4 dither pattern. The HUD and menus stay sharp. The filter works independently of HSV Dither. If you also enable Retro rendering, its pixel size takes precedence.
+
+New profiles, Standard and Explosive 2.0 enable **Liquid fog** for non-water liquids. Classic disables it. **Room fog** stays off by default. Adjust either under **F4 > Advanced options > Atmosphere > QuakeVR fog**.
 
 The [December 25 update](docs/changes/RELEASE-2026-12-25.md) adds separate QuakeVR liquid and room fog controls, a soft handheld flashlight beam with either option, and drifting dust in lit areas. Standard and Explosive 2.0 now enable Mouse look and Controller auto aim when selected.
 
@@ -266,7 +272,7 @@ Open the console with **~** and type **netmode** (or `netmode on`) to enable loc
 - The redundant bundled-mod text has been removed from the launcher.
 - Startup/title artwork clipping corrected for rerelease assets.
 - In-game map selection and fullscreen toggle (**F11**).
-- SIGIL episode/map routing, sky, secret route, ending and MP3 soundtrack support with a compatible Ultimate Doom IWAD.
+- SIGIL and SIGIL II episode/map routing, sky, secret route, ending and MP3 soundtrack support with a compatible Ultimate Doom IWAD.
 - Corrected positional sound attenuation on map 8; intentionally global sounds retain their behavior.
 - Material-gallery test maps covering stock wall/door/floor/ceiling materials and liquids, plus switch-gallery maps showing both switch states. See [test-maps](test-maps).
 

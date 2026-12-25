@@ -222,10 +222,11 @@ static void buildRetroBlood(const Uniforms &camera){
     for(const auto &s:retroSplashes){
         float t=gameSeconds()-s.born;
         if(t<0||t>.55f)continue;
-        float light=.38f+.62f*lighting(R_PointInSubsector(fixed_t(s.x*FRACUNIT),fixed_t(s.y*FRACUNIT))->sector);
+        float light=settings.litParticles?1.f:.38f+.62f*lighting(R_PointInSubsector(fixed_t(s.x*FRACUNIT),fixed_t(s.y*FRACUNIT))->sector);
         std::array<float,3> color={.87f*light,.012f,.008f};
         if(s.tint==1)color={.035f,.09f,.95f*light};
         if(s.tint==2)color={.035f,.74f*light,.015f};
+        color=particleTint(s.x,s.y,s.z,color);
         for(int i=0;i<(s.strength>1?10:4);++i){
             float phase=i*2.4f+s.x*.37f+s.y*.81f;
             float radius=t*s.strength*(32+14*std::cos(phase*3));

@@ -109,7 +109,7 @@ struct Settings {
     int unevenTiles=1; // Tiles painted into floors each lie a little crooked, with a lit or shadowed lip where they meet.
     int unevenWalls=1; // The same for the tiles, plates and bricks painted into walls and ceilings.
     int softLight=1; // Light seam blending and edge contact shading.
-    int quakeVrLiquidFog=0,quakeVrRoomFog=0;
+    int quakeVrLiquidFog=1,quakeVrRoomFog=0;
     int enhancedLiquids=1;
     int reflections=1; // Mirrored scene on water.
     int retroReflections=1; // Eighth resolution, palette colors, stepped wobble.
@@ -154,6 +154,7 @@ struct Settings {
     int hangingFragments=1,chainCollapses=1,collapseSize=12,effectBudget=128;
     int outdoorWind=1;
     float outdoorWindDensity=1;
+    int softParticles=1,litParticles=1,dynamicAO=1;
     int dust=1; // Drifting specks in room light, sunbeams and the flashlight beam.
     int embers=1; // A few sparks rising from flames, blown along by the game's wind.
     int authored=1; // Authored episodes (Game_Mood): hand-picked looks for the game's own maps (DOOM's E1 night in the rain); off: the derived look everywhere.

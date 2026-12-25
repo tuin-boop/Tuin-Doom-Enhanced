@@ -983,24 +983,29 @@ static void test_wheel(void){
 }
 #endif
 static void test_sigil_route(void){
-    static int route,finale_frames;
+    extern int M_TestEpisodeChoice(int slot);
+    static int started,expected=1,finale_frames;
+    int e=test_episode==6?6:5,secret=e==6?3:6;
     if(gameaction!=ga_nothing)return;
-    if(route==0&&gamestate==GS_LEVEL){
-        const mapinfo_t *info=G_MapInfo(5,1);
-        if(gameepisode!=5||gamemap!=1||!info||strcmp(info->episodepic,"M_EPI5"))I_Error("SIGIL episode metadata missing");
-        G_DeferedInitNew(sk_medium,5,6);route=1;
-    }else if(route==1&&gamestate==GS_LEVEL&&gamemap==6){G_SecretExitLevel();route=2;}
-    else if(route==2&&gamestate==GS_INTERMISSION){
-        if(wminfo.next!=8)I_Error("SIGIL secret exit must lead to E5M9");G_WorldDone();route=3;
-    }else if(route==3&&gamestate==GS_LEVEL&&gamemap==9){G_ExitLevel();route=4;}
-    else if(route==4&&gamestate==GS_INTERMISSION){
-        if(wminfo.next!=6)I_Error("SIGIL secret map must return to E5M7");G_WorldDone();route=5;
-    }else if(route==5&&gamestate==GS_LEVEL&&gamemap==7){G_DeferedInitNew(sk_medium,5,8);route=6;}
-    else if(route==6&&gamestate==GS_LEVEL&&gamemap==8){G_ExitLevel();route=7;}
-    else if(route==7&&gamestate==GS_FINALE&&++finale_frames>10){
-        const mapinfo_t *info=G_MapInfo(5,8);
-        if(!info||strcmp(info->endpic,"CREDIT")||!strstr(info->intertext,"Baphomet"))I_Error("SIGIL ending missing");
-        puts("SIGIL episode, intermission, E5M6 -> E5M9 -> E5M7, and ending passed.");I_Quit();
+    if(!started&&gamestate==GS_LEVEL){
+        int slot=e==6&&W_CheckNumForName("E5M1")>=0?5:4;
+        if(!M_TestEpisodeChoice(slot))I_Error("Missing SIGIL episode menu entry");
+        started=1;
+    }else if(gamestate==GS_LEVEL){
+        const mapinfo_t *info=G_MapInfo(e,expected);
+        if(gameepisode!=e||gamemap!=expected||!info||!info->title[0]||!info->music[0]||!info->sky[0])
+            I_Error("Wrong SIGIL map or metadata at E%dM%d",e,expected);
+        if(expected==1&&strcmp(info->episodepic,e==6?"M_EPI6":"M_EPI5"))I_Error("Wrong episode picture");
+        printf("Loaded E%dM%d %s %s %s\n",e,expected,info->title,info->sky,info->music);
+        if(expected==secret)G_SecretExitLevel();else G_ExitLevel();
+    }else if(gamestate==GS_INTERMISSION){
+        expected=expected==secret?9:expected==9?secret+1:expected+1;
+        if(wminfo.next!=expected-1)I_Error("Wrong SIGIL exit to E%dM%d",e,wminfo.next+1);
+        G_WorldDone();
+    }else if(gamestate==GS_FINALE&&++finale_frames>10){
+        const mapinfo_t *info=G_MapInfo(e,8);
+        if(expected!=8||!info||strcmp(info->endpic,"CREDIT")||!strstr(info->intertext,e==6?"Satan":"Baphomet"))I_Error("SIGIL ending missing");
+        puts("SIGIL episode, intermission, secret route and ending passed.");I_Quit();
     }
 }
 static int player_attacks;

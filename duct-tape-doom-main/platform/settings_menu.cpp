@@ -622,6 +622,7 @@ void closePanel() {
 // F4 opens on everyday settings; the existing complete catalogue is Advanced.
 void presetFields(Settings &to,const Settings &from){
 #define COPY_PRESET(k) to.k=from.k
+    COPY_PRESET(softParticles);COPY_PRESET(litParticles);COPY_PRESET(dynamicAO);
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
     COPY_PRESET(psxStyle);COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
     COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
@@ -637,8 +638,9 @@ Settings standardAppearance(){
 Settings presetAppearance(int next){
     auto s=standardAppearance();
     if(next==1){
+        s.softParticles=s.litParticles=s.dynamicAO=0;
         s.retroPixels=200;s.palette=1;s.retro=s.filter=s.spriteFilter=s.ps2Style=0;s.msaa=0;
-        s.emissive=s.detail=s.fog=s.enhancedLiquids=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
+        s.emissive=s.detail=s.fog=s.quakeVrLiquidFog=s.enhancedLiquids=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
         s.quakeRocketImpact=s.breakableWalls=s.destruction2=s.impactDents=s.barrelToxicWaste=0;
         s.boostChaingun=0;
     }else if(next==2){
@@ -655,6 +657,7 @@ bool matchesPreset(const Settings &a,int mode){
     if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
     if(mode==0||mode==2){SAME(look);SAME(controllerAimAssist);}
+    SAME(softParticles);SAME(litParticles);SAME(dynamicAO);
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(psxStyle);SAME(ps2Style);SAME(msaa);
     SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
@@ -1395,10 +1398,21 @@ extern "C" void I_TestHSVDither(int mode){
         Settings s;
         if(s.hsvDither||s.hsvBrightness!=2||s.hsvSaturation!=2||s.hsvCurve!=2||s.hsvBrightnessLevels!=24||s.hsvColorLevels!=24||s.hsvBrightnessDither!=4||s.hsvColorDither!=3||s.hsvDitherScale!=2)I_Error("HSV defaults differ from supplied effect");
         if(s.psxStyle)I_Error("PSX filter must default off");
+        if(!s.quakeVrLiquidFog||s.quakeVrRoomFog||!s.dynamicAO||!s.litParticles||!s.softParticles)I_Error("Atmosphere effects must default on");
+        readOption(s,"dynamic_ao",0);
+        readOption(s,"lit_particles",0);
+        readOption(s,"soft_particles",0);
+        readOption(s,"soft_particles",1);
+        if(!s.softParticles||s.dynamicAO||s.litParticles)I_Error("Soft particles not independent");
+        readOption(s,"lit_particles",1);
+        readOption(s,"dynamic_ao",1);
         readOption(s,"psx_style",1);
         readOption(s,"hsv_dither",1);readOption(s,"hsv_brightness",1.7);readOption(s,"hsv_color_dither",11);
         FILE *file=tmpfile();if(!file)I_Error("HSV roundtrip file failed");writeOptions(file,s);rewind(file);
         Settings loaded;char key[128];double value;while(fscanf(file,"%127s %lf",key,&value)==2)readOption(loaded,key,value);fclose(file);
+        if(!loaded.dynamicAO||!loaded.litParticles||!loaded.softParticles)I_Error("Atmosphere effects did not persist");
+        readOption(loaded,"dynamic_ao",0);
+        if(loaded.dynamicAO||!loaded.litParticles||!loaded.softParticles)I_Error("Dynamic AO not independent");
         if(!loaded.psxStyle)I_Error("PSX filter did not persist");
         readOption(loaded,"psx_style",0);
         if(loaded.psxStyle)I_Error("PSX filter did not disable");
@@ -1479,7 +1493,14 @@ extern "C" int I_TestSettingsControls(void) {
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
     for(int mode=0;mode<3;++mode){
         auto preset=presetAppearance(mode);
-        if(preset.quakeVrLiquidFog||preset.quakeVrRoomFog)return 0;
+        if(preset.quakeVrLiquidFog!=(mode!=1)||preset.quakeVrRoomFog)return 0;
+    }
+    for(int preset:{1,0,2}){
+        Settings actual;
+        actual.softParticles=actual.litParticles=actual.dynamicAO=actual.quakeVrLiquidFog=preset==1;
+        presetFields(actual,presetAppearance(preset));
+        int expected=preset!=1;
+        if(actual.softParticles!=expected||actual.litParticles!=expected||actual.dynamicAO!=expected||actual.quakeVrLiquidFog!=expected)return 0;
     }
     if(!standardAppearance().enhancedLiquids||presetAppearance(1).enhancedLiquids||!presetAppearance(2).enhancedLiquids)return 0;
     if(Settings{}.bloodStyle!=1||!Settings{}.quakeRocketImpact)return 0;

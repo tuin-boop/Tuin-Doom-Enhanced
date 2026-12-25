@@ -6,6 +6,13 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 25, 2026   BUILD 2026.12.25.2",
+        "SIGIL AND SIGIL II",
+        "Select Ultimate Doom and add either episode or both. SIGIL II now appears under New Game even when SIGIL is absent. The launcher keeps the correct IWAD selected for both episodes.",
+        "PARTICLES AND CONTACT SHADING",
+        "Open F4, Advanced options, Atmosphere to adjust Soft particles, Lit particles and Dynamic ambient occlusion separately. All three work with Destruction 2.0 off.",
+        "DEFAULTS",
+        "New profiles, Standard and Explosive 2.0 enable these effects and Liquid fog. Classic disables them. Water stays clear of liquid fog. Room fog remains off by default.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.1",
         "CAMPAIGN SAVES",
         "Doom, Doom II, TNT and Plutonia each have six single-player slots. Old shared saves stay on disk but no longer appear in the launcher games. The loader checks map geometry before restoring a save.",

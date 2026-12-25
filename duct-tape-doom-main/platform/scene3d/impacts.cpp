@@ -45,6 +45,27 @@ void dropOldLevelImpacts() {
 // Doom pixel, set on the Doom-pixel grid at its depth: a pixel of an old
 // sprite rather than a soft speck. The color is lit, then put in the palette
 // (unless palette is false: liquid crests match the smoothly shaded water).
+// Sample once per billboard rather than per vertex. Keep dense sprays
+// bounded even when a room contains many missiles and muzzle flashes.
+std::array<float,3> particleTint(float x,float y,float z,const std::array<float,3>& base,bool alreadyLit){
+    if(!settings.litParticles)return base;
+    std::array<float,3> tint={1,1,1};
+    if(!alreadyLit){
+        auto *sector=R_PointInSubsector(fixed_t(x*FRACUNIT),fixed_t(y*FRACUNIT))->sector;
+        float room=roomLightAt(x,y,sector,lighting(sector));
+        auto lamps=bakedLightAt(x,y,z,sector);
+        for(int k=0;k<3;k++)tint[k]=.12f+.88f*std::clamp(room+lamps[k],0.f,1.3f);
+    }
+    for(unsigned i=0;i<flashes.count&&i<8;i++){
+        const auto &f=flashes.lights[i];
+        float dx=x-f.position[0],dy=y-f.position[1],dz=z-f.position[2];
+        if(dx*dx+dy*dy+dz*dz>f.position[3]*f.position[3])continue;
+        float amount=flashAt(x,y,z,f);
+        for(int k=0;k<3;k++)tint[k]+=amount*f.color[k];
+    }
+    for(int k=0;k<3;k++)tint[k]=std::clamp(base[k]*std::min(tint[k],2.5f),0.f,1.f);
+    return tint;
+}
 // With taken, a block whose Doom-pixel corner is already in it is skipped.
 // A resting block stands on the point instead of centering on it, so a floor
 // does not swallow half of it. Given its unlit color, the flashlight beam

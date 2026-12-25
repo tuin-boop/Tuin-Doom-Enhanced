@@ -15,10 +15,11 @@ void main(){
     float d=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
     float sceneZ=c.projection.z*c.projection.w/(c.projection.w-d*(c.projection.w-c.projection.z));
     float layerZ=dot(vWorld-c.eye.xyz,c.forward.xyz);
-    float soft=smoothstep(0.0,24.0,sceneZ-layerZ);
+    bool compact=(vMode&MODE_SOFT_PARTICLE)!=0u;
+    float soft=smoothstep(0.0,compact?3.5:24.0,sceneZ-layerZ);
     soft*=(vMode&MODE_MUZZLE_FUME)!=0u?smoothstep(1.0,5.0,layerZ):smoothstep(4.0,32.0,layerZ);
     // Even an authored texture with a nonzero border cannot expose its quad.
     vec2 rim=min(uv,vec2(1)-uv);
-    soft*=smoothstep(0.0,.07,min(rim.x,rim.y));
+    if(!compact)soft*=smoothstep(0.0,.07,min(rim.x,rim.y));
     outColor=vec4((rgba?paint.rgb:vec3(1))*vTint,coverage*vLight*soft);
 }
