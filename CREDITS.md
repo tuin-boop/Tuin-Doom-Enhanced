@@ -21,6 +21,17 @@ Tuin / tuin-boop designed and tested the volumetric lighting and Liquid Lab gall
 
 Tuin feature design/integration also includes rewind and bullet time, the Kamehameha test attack, native animation adaptations, F4 options/presets, HUD feedback and transitions, handheld/headlamp controls, menu-head behavior, netmode inventory recovery, Ultra-Violence II, compatibility fixes, and the credits viewer.
 
+## Tuin media, cameras and scoring
+
+**Tuin / tuin-boop** designed and tested these features with implementation assistance from **OpenAI Codex**.
+
+- **Video player** integrates local MP4 and WebM playback with corner, fullscreen and wall-mounted views, playback controls and colored light from wall screens.
+- **PNG wall pictures** preserve transparency and support previewing, placing, resizing and removing individual pictures.
+- **Arcade high scores and Hall of Fame** include scoring for kills, pickups and secrets, time bonuses, player names, per-level leaderboards and podium effects.
+- **Live photo mode (F8)** adds camera controls for orbit, zoom and subject selection, plus depth of field, color filters and F7 screenshots.
+- **Camera Director (F9)** saves wall camera layouts per level, tracks the player and switches viewpoints during playback. Players can record, replay and delete takes.
+- **Run Replays (F4)** records gameplay and removes discarded actions after a rewind. The optional smooth replay camera eases turns without changing recorded inputs.
+
 ## Tuin effects and controls
 
 **Tuin / tuin-boop** designed and tested these changes with implementation assistance from **OpenAI Codex**.

@@ -1485,7 +1485,9 @@ extern "C" void I_TestCredits(void){
         for(const auto &row:creditsRows){if(textWidth(row)>552)I_Error("Credits row overflow");joined+=row;}
         if(tuinCredit.size()!=creditsRows.size())I_Error("Credits color count mismatch");
         if(doc==0){
-            for(const char *phrase:{"Tuin feature design/integration","rewind and bullet time","Ultra-Violence II","The original Duct-Tape","ProjectRemap created"}){
+            for(const char *phrase:{"Tuin feature design/integration","rewind and bullet time","Ultra-Violence II",
+                "Video player","PNG wall pictures","Arcade high scores and Hall of Fame","Live photo mode (F8)",
+                "Camera Director (F9)","Run Replays (F4)","smooth replay camera","The original Duct-Tape","ProjectRemap created"}){
                 size_t start=joined.find(phrase),offset=0;
                 if(start==std::string::npos)I_Error("Missing credit: %s",phrase);
                 for(size_t i=0;i<creditsRows.size();++i){
