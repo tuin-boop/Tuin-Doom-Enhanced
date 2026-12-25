@@ -32,10 +32,15 @@ float uiCoverage(vec2 at){
 float photoZ(vec2 uv){float d=textureLod(photoDepth,uv,0).r;return c.projection.z*c.projection.w/(c.projection.w-d*(c.projection.w-c.projection.z));}
 void main() {
     vec2 sceneUV=vUV;
-    bool chunky=hudDock.y>0.;
+    bool retro=hudDock.y>0.;
+    bool psx=c.style.y>.5;
+    bool chunky=retro||psx;
+    ivec2 cell=ivec2(0);
     if(chunky){
-        vec2 grid=vec2(hudDock.y*1.6*float(textureSize(image,0).x)/float(textureSize(image,0).y)/(4./3.),hudDock.y);
-        vec2 snapped=(floor(vUV*grid)+.5)/grid;
+        float aspect=float(textureSize(image,0).x)/float(textureSize(image,0).y);
+        vec2 grid=retro?vec2(hudDock.y*1.6*aspect/(4./3.),hudDock.y):vec2(round(240.*aspect),240.);
+        cell=ivec2(floor(vUV*grid));
+        vec2 snapped=(vec2(cell)+.5)/grid;
         if(uiCoverage(vUV)<.01&&uiCoverage(snapped)<.01)sceneUV=snapped;else chunky=false;
     }
     vec4 color=chunky?texelFetch(image,clamp(ivec2(sceneUV*vec2(textureSize(image,0))),ivec2(0),textureSize(image,0)-1),0):textureLod(image,vUV,0.0);
@@ -80,7 +85,7 @@ void main() {
     // are marked with alpha 254/255, below the heat-haze threshold; solid
     // world surfaces retain their palette option and ordinary alpha.
     bool continuousColor=color.a>0.995&&color.a<0.998;
-    if((c.materials.w>0.0&&!continuousColor)||chunky) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
+    if((c.materials.w>0.0&&!continuousColor)||(retro&&chunky)) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
     if(hsvAdjust.x>.5&&uiCoverage(vUV)<.01){
         // GZDoom's scene shader excludes HUD/menu layers. Use drawable pixel
         // coordinates (bottom-up like gl_FragCoord in the supplied shader).
@@ -93,6 +98,12 @@ void main() {
         else if(photo.w==2.0)color.rgb=mix(color.rgb,vec3(l)*vec3(1.2,.96,.72),.65);
         else if(photo.w==3.0)color.rgb=color.rgb*vec3(.80,1.03,1.20);
         else if(photo.w==4.0)color.rgb=clamp((mix(vec3(l),color.rgb,1.35)-.5)*1.15+.5,0.0,1.0);
+    }
+    if(psx&&chunky){
+        // Apply signed offsets once per virtual pixel before dropping the low three bits.
+        const int pattern[16]=int[16](-4,0,-3,1, 2,-2,3,-1, -3,1,-4,0, 3,-1,2,-2);
+        float offset=float(pattern[(cell.y&3)*4+(cell.x&3)]);
+        color.rgb=floor(clamp(round(color.rgb*255.)+offset,0.,255.)/8.)/31.;
     }
     outColor=vec4(mix(color.rgb,vec3(1.0),shutter.x),1.0);
 }

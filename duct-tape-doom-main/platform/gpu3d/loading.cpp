@@ -4,9 +4,25 @@
 #include "internal.h"
 
 namespace gpu3d {
-static SDL_GPUBuffer *quadBuffer; // The panel quad's six vertices.
+static SDL_GPUBuffer *quadBuffer; // The panel and disk vertices.
 static SDL_GPUTransferBuffer *transfer;
 static std::vector<unsigned> image;
+
+// The settings quad extends its outer texels into the margins. Loading
+// instead uses bounded UVs and reserves the bottom 32 rows for STDISK.
+static std::vector<Vertex> loadingQuads(float dw,float dh) {
+    constexpr float w=DOOM_SETTINGS_WIDTH,h=DOOM_SETTINGS_HEIGHT,tile=32;
+    float scale=std::min(dw/w,dh/h);
+    if(scale>=1)scale=std::floor(scale);
+    float x=std::floor((dw-w*scale)/2),y=std::floor((dh-h*scale)/2);
+    std::vector<Vertex> out;
+    screenQuad(out,2*x/dw-1,1-2*y/dh,2*w*scale/dw,2*(h-tile)*scale/dh,
+               0,0,1,1-tile/h);
+    float size=tile*scale;
+    screenQuad(out,1-2*size/dw,2*size/dh-1,2*size/dw,2*size/dh,
+               1-tile/w,1-tile/h,1,1);
+    return out;
+}
 
 void showLoading(const char *title,const char *stage,float fraction) {
     // Window events wait in the queue for the game; pumping them keeps the
@@ -20,8 +36,7 @@ void showLoading(const char *title,const char *stage,float fraction) {
     }
     image.assign((size_t)DOOM_SETTINGS_WIDTH*DOOM_SETTINGS_HEIGHT,0);
     I_Render3DLoadingDraw(image.data(),title,stage,fraction);
-    float origin[2],scale;
-    std::vector<Vertex> quad=panelQuad(drawableWidth,drawableHeight,origin,scale);
+    std::vector<Vertex> quad=loadingQuads((float)drawableWidth,(float)drawableHeight);
     Uint32 imageBytes=(Uint32)(image.size()*4),quadBytes=(Uint32)(quad.size()*sizeof(Vertex));
     if(!quadBuffer) {
         SDL_GPUBufferCreateInfo info={SDL_GPU_BUFFERUSAGE_VERTEX,quadBytes,0};

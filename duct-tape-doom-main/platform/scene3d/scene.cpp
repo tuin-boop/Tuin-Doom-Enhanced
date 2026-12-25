@@ -576,6 +576,7 @@ FrameView prepareFrame(int w,int h) {
     if(profile.enabled) {profile.frame=I_Render3DFrameProfile{};profile.frame.serial=++profileSerial;pitch=0;}
     camera.projection[2]=P_TinyActor(players[displayplayer].mo)?.0625f:1;camera.projection[3]=32768;
     camera.style[0]=settings.ps2Style&&worldPending;
+    camera.style[1]=settings.psxStyle&&worldPending;
     camera.effects[0]=settings.filter;camera.effects[1]=settings.retro;
     camera.texFilter[0]=settings.sharpSoftness;camera.texFilter[1]=settings.paletteMips&&settings.filter;
     // A carried torch's colormap (Game_Torch) becomes real light (lights.cpp).

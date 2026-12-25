@@ -2290,6 +2290,58 @@ void I_TestFrame(void)
         if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
         if(!SV_CheckSightRouting())I_Error("Solid sight routing fixture not ready");I_Quit();return;
     }
+#ifdef DOOM_TEST_REAL_STARTUP
+    const char *matrix=getenv("TUIN_TEST_MATRIX");
+    if(matrix && (*matrix=='w'||*matrix=='r')){
+        static int step,phase;
+        extern boolean sendsave;
+        extern void M_LoadSelect(int);
+        if(gamestate!=GS_LEVEL||!players[0].mo||leveltime<2||gameaction!=ga_nothing||sendsave)return;
+        int slot=*matrix=='w'?step:5-step;
+        int hp=51+slot+gamemission*7;
+        char path[256];G_SlotPath(path,slot);
+        if(!phase){
+            if(*matrix=='w'){
+                if(gamemap!=slot+1)I_Error("Unexpected test map");
+                players[0].mo->health=players[0].health=hp;
+                char desc[24];sprintf(desc,"TEST %d MAP %d",gamemission,slot+1);
+                G_SaveGame(slot,desc);
+            }else{
+                players[0].health=players[0].mo->health=9;
+                M_LoadSelect(slot);
+            }
+            phase=1;return;
+        }
+        if(*matrix=='r'&&(gamemap!=slot+1||players[0].health!=hp||players[0].mo->health!=hp))
+            I_Error("Wrong map or player state loading %s",path);
+        fprintf(stderr,"PASS %c %s map %d health %d\n",*matrix,path,gamemap,players[0].health);
+        if(++step==6){I_Quit();return;}
+        phase=0;
+        if(*matrix=='w')G_DeferedInitNew(sk_medium,1,step+1);
+        return;
+    }
+    if(getenv("TUIN_TEST_PICK_SAVE")){
+        static int saved;
+        char path[256];
+        if(gamestate!=GS_LEVEL||!players[0].mo||leveltime<3)return;
+        G_SlotPath(path,5);
+        if(!saved){
+            players[0].health=players[0].mo->health=73;
+            G_SaveGame(5,"Campaign validation");saved=1;return;
+        }
+        if(saved==1){
+            extern boolean sendsave;
+            if(sendsave||gameaction==ga_savegame)return;
+            players[0].health=players[0].mo->health=42;
+            char load[256];G_SlotPath(load,5);
+            if(strcmp(load,path))I_Error("Wrong campaign slot");
+            saved=2;G_LoadGame(load);return;
+        }
+        if(gameaction==ga_loadgame)return;
+        if(players[0].health!=73||players[0].mo->health!=73)I_Error("Save did not restore health");
+        fprintf(stderr,"PASS saved and restored %s\n",path);I_Quit();return;
+    }
+#endif
     if(getenv("DOOM_TEST_RETRO_HUD_VIEW")){
         /* Stable original pistol and camera; rendercheck owns capture/exit. */
         return;

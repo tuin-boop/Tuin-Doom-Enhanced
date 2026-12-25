@@ -321,6 +321,8 @@ done:
 }
 #endif
 
+#include "game_picker.inc"
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -339,6 +341,18 @@ int main(int argc, char **argv)
         return 1;
     }
     absolute_path_args(argc, argv);
+    char *doomSupport=NULL;
+    int pick=0,iwadArg=0,startDisk=0;
+    for(int i=1;i<argc;i++){
+        if(!strcmp(argv[i],"-pickgame"))pick=1;
+        if(!strcmp(argv[i],"-startupdisk"))startDisk=1;
+        if(!strcmp(argv[i],"-iwad")&&i+1<argc)iwadArg=i+1;
+    }
+    if((pick||startDisk)&&iwadArg){
+        int slot=pickCampaign(&argv[iwadArg],argc,argv,!pick);
+        if(pick&&slot<0){SDL_Quit();return 0;}
+        if(pick&&slot==0)doomSupport=(char*)SDL_getenv("TUIN_GAME_SSG");
+    }
     const char *base = SDL_GetBasePath();
     char bundled[4096];
     snprintf(bundled, sizeof(bundled), "%sdefault.wad", base ? base : "./");
@@ -389,7 +403,7 @@ int main(int argc, char **argv)
     for(int i=1;i<argc;++i)if(!strcmp(argv[i],"-solidmaps"))solid_maps=1;
     char *preferences = SDL_GetPrefPath("Local Games",
 #ifdef DOOM_TEST_REAL_STARTUP
-        "DERP Solid Maps Validation"
+        SDL_getenv("TUIN_TEST_MATRIX")?"Tuin Campaign Validation":"DERP Solid Maps Validation"
 #else
         solid_maps?"DERP Solid Maps":"DERP Destruction Prototype"
 #endif
@@ -432,7 +446,11 @@ int main(int argc, char **argv)
     int files=0,has_graphics=0,has_mode=0;
     for (int i = 0; i < argc; ++i){
         args[count++] = argv[i];
-        if(!strcmp(argv[i],"-file")){args[count++]=materials;files=1;}
+        if(!strcmp(argv[i],"-file")){
+            args[count++]=materials;
+            if(!files&&doomSupport&&*doomSupport)args[count++]=doomSupport;
+            files=1;
+        }
         if(!strcmp(argv[i],"-graphics"))has_graphics=1;
         if(!strcmp(argv[i],"-digglobal")||!strcmp(argv[i],"-digging")||!strcmp(argv[i],"-nodigging")||
            !strcmp(argv[i],"-solidmaps")||!strcmp(argv[i],"-solidlab"))has_mode=1;
@@ -447,7 +465,10 @@ int main(int argc, char **argv)
         args[count++] = "-file"; args[count++] = materials; args[count++] = selected_addon; files=1;
         if (patch) { args[count++] = "-deh"; args[count++] = patch; }
     }
-    if(!files){args[count++]="-file";args[count++]=materials;}
+    if(!files){
+        args[count++]="-file";args[count++]=materials;
+        if(doomSupport&&*doomSupport)args[count++]=doomSupport;
+    }
     int has_config = 0;
     for (int i = 1; i + 1 < argc; ++i)
         if (!strcmp(argv[i], "-config")) has_config = 1;

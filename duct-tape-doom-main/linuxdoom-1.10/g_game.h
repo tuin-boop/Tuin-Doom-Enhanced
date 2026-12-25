@@ -55,6 +55,8 @@ void G_DoLoadGame (void);
 boolean G_FastMonsters(void);
 
 // Called by M_Responder.
+boolean G_LoadSlot(int slot);
+void G_SlotPath(char *path, int slot);
 void G_SaveGame (int slot, char* description);
 
 // Only called by startup code.

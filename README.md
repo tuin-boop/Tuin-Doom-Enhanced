@@ -6,6 +6,10 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [game picker and campaign saves update](docs/changes/RELEASE-2026-12-25.1.md) adds a classic startup menu, separate save slots for each campaign and an optional PSX-style filter. **Older shared saves stay on disk and no longer appear in the launcher's games.**
+
+For a first-generation PlayStation look, enable **F4 > Advanced options > Display > Retro look > PSX-style filter** in the accelerated renderer. It uses 240 lines, 15-bit color and a fixed 4×4 dither pattern. The HUD and menus stay sharp. The filter works independently of HSV Dither. If you also enable Retro rendering, its pixel size takes precedence.
+
 The [December 25 update](docs/changes/RELEASE-2026-12-25.md) adds separate QuakeVR liquid and room fog controls, a soft handheld flashlight beam with either option, and drifting dust in lit areas. Standard and Explosive 2.0 now enable Mouse look and Controller auto aim when selected.
 
 The [Destruction 2.0 update](docs/changes/RELEASE-2026-12-24.5.md) clears floating wall and ledge fragments after blasts and reduces rendering work for off-screen damage.
@@ -254,7 +258,11 @@ Open the console with **~** and type **netmode** (or `netmode on`) to enable loc
 ### Launcher, maps and compatibility
 
 - Single-executable Windows launcher with the supplied image header, dark green styling and highlighted Play button.
-- IWAD browsing/scanning, ordered add-on loading, drag-and-drop and saved choices.
+- The launcher restores saved IWADs without scanning folders at startup. Use **Browse** for one file, **Scan for IWADs** for common locations, or **Scan folder** for a specific directory.
+- Single-player saves use separate slots for Doom, Doom II, TNT and Plutonia. The launcher ignores old shared doomsav files so they cannot load into a different campaign.
+- **Choose game at startup** opens a classic game picker on single-player launch when you select a supported game and have at least two available. It recognizes DOOM.WAD (or DOOMU.WAD), DOOM2.WAD, TNT.WAD and PLUTONIA.WAD. Use the arrows and Enter, the mouse, or the controller D-pad and A. Escape or B returns to the launcher. Multiplayer and SIGIL launches use the selected IWAD directly. For other game-specific add-ons, select the matching game or turn off the picker.
+- The list shows one copy per filename by default, keeping the selected path. Check **Include duplicates** to show saved alternatives and include same-name copies in either scan. Unchecking it hides extra copies without deleting files.
+- Ordered add-on loading, drag-and-drop and saved choices.
 - The redundant bundled-mod text has been removed from the launcher.
 - Startup/title artwork clipping corrected for rerelease assets.
 - In-game map selection and fullscreen toggle (**F11**).

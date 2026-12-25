@@ -6,7 +6,16 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
-        "DECEMBER 25, 2026   BUILD 2026.12.25",
+        "DECEMBER 25, 2026   BUILD 2026.12.25.1",
+        "CAMPAIGN SAVES",
+        "Doom, Doom II, TNT and Plutonia each have six single-player slots. Old shared saves stay on disk but no longer appear in the launcher games. The loader checks map geometry before restoring a save.",
+        "GAME PICKER",
+        "Choose game at startup opens a classic menu when two or more supported games are available. The picker plays title music and menu sounds from your IWADs. Choosing a game melts straight into its title screen.",
+        "The launcher scans only on request. Enable Include duplicates to see multiple copies of the same filename.",
+        "The loading disk keeps its original pixels without stretching into the screen margins.",
+        "PSX-STYLE FILTER",
+        "Open F4 > Advanced options > Display > Retro look to try 240-line rendering, 15-bit color and ordered dithering. Menus and the HUD stay sharp.",
+        "PREVIOUS UPDATE   2026.12.25",
         "QUAKEVR FOG",
         "Open F4 > Advanced options > Atmosphere > QuakeVR fog. Both options start off on new profiles.",
         "Liquid fog adds drifting colored vapor over slime, nukage, blood and lava. Water stays clear. Your previous QuakeVR fog setting now controls Liquid fog.",

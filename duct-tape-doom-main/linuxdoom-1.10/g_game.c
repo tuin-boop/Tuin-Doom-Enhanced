@@ -64,6 +64,8 @@ rcsid[] = "$Id: g_game.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "v_video.h"
 
 #include "w_wad.h"
+#include "doomdata.h"
+#include <limits.h>
 
 #include "p_local.h"
 #include "p_solid.h"
@@ -1375,34 +1377,81 @@ void G_LoadGame (char* name)
     gameaction = ga_loadgame;
 }
 
+// Legacy saves use the same episode/map bytes for E1M1 and MAP01.
+// Verify the stored geometry counts before changing any live level state.
+static boolean G_SaveMapMatches(const byte *data, int length)
+{
+    char name[16];
+    int episode=data[1],map=data[2];
+    if(gamemode==commercial)snprintf(name,sizeof(name),"MAP%02d",map);
+    else snprintf(name,sizeof(name),"E%dM%d",episode,map);
+    int lump=W_CheckNumForName(name);
+    if(!map||lump<0||lump>=numlumps-ML_SECTORS)return false;
+    int sectors=W_LumpLength(lump+ML_SECTORS)/sizeof(mapsector_t);
+    int lines=W_LumpLength(lump+ML_LINEDEFS)/sizeof(maplinedef_t);
+    for(int i=0;i<=length-NOTICE_SAVE_BYTES-9;i++){
+        if(data[i]!=0x1d||memcmp(data+i+1,"DNOTICE1",8))continue;
+        int door=i+1+NOTICE_SAVE_BYTES;
+        if(memcmp(data+door,"DOR\1",4))continue;
+        unsigned count;
+        memcpy(&count,data+door+4,4);
+        if(count!=(unsigned)sectors||length-door-8<sectors)return false;
+        int dig=door+8+sectors;
+        if(length-dig>=8&&!memcmp(data+dig,"DIG2",4)){
+            int savedLines;
+            memcpy(&savedLines,data+dig+4,4);
+            return savedLines==lines;
+        }
+        return true;
+    }
+    return false;
+}
+
 #define VERSIONSIZE		16
 
 
+static boolean G_CompatibleSave(const byte *data,int length)
+{
+    char version[VERSIONSIZE];
+    const int header=SAVESTRINGSIZE+VERSIONSIZE;
+    snprintf(version,sizeof(version),"native %i-%zu",VERSION,sizeof(void*)*CHAR_BIT);
+    return length>=header+10 && !memcmp(data+SAVESTRINGSIZE,version,strlen(version)+1)
+        && G_SaveMapMatches(data+header,length-header);
+}
+
+// Reject before scheduling a load so startup can still enter the title loop.
+boolean G_LoadSlot(int slot)
+{
+    char path[256];
+    G_SlotPath(path,slot);
+    FILE *f=fopen(path,"rb");
+    if(!f)return false;
+    long size=fseek(f,0,SEEK_END)==0?ftell(f):-1;
+    rewind(f);
+    byte *data=size>0&&size<=INT_MAX?malloc(size):NULL;
+    boolean valid=data&&fread(data,1,size,f)==(size_t)size&&G_CompatibleSave(data,(int)size);
+    fclose(f);
+    free(data);
+    if(!valid){
+        fprintf(stderr,"Save rejected: %s does not match the loaded map or save format.\n",path);
+        return false;
+    }
+    G_LoadGame(path);
+    return true;
+}
+
 void G_DoLoadGame (void)
 {
-    Arcade_Cancel();
-    int		length;
-    int		i;
-    int		a,b,c;
-    char	vcheck[VERSIONSIZE];
-
-    gameaction = ga_nothing;
-
-    length = M_ReadFile (savename, &savebuffer);
-    save_p = savebuffer + SAVESTRINGSIZE;
-
-    // skip the description field
-    memset (vcheck,0,sizeof(vcheck));
-    snprintf (vcheck, sizeof(vcheck), "native %i-%zu", VERSION, sizeof(void*) * CHAR_BIT);
-    if (length < SAVESTRINGSIZE + VERSIONSIZE + 10 ||
-        memcmp (save_p, vcheck, strlen(vcheck) + 1))
-    {
-        Z_Free(savebuffer);
-        players[consoleplayer].message = "INCOMPATIBLE SAVEGAME";
+    int length,i,a,b,c;
+    gameaction=ga_nothing;
+    length=M_ReadFile(savename,&savebuffer);
+    if(!G_CompatibleSave(savebuffer,length)){
+        Z_Free(savebuffer);savebuffer=save_p=NULL;
+        players[consoleplayer].message="INCOMPATIBLE SAVEGAME";
         return;
     }
-    save_p += VERSIONSIZE;
-
+    Arcade_Cancel();
+    save_p=savebuffer+SAVESTRINGSIZE+VERSIONSIZE;
     gameskill = *save_p++;
     gameepisode = *save_p++;
     gamemap = *save_p++;
@@ -1519,16 +1568,31 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
     byte *result=savebuffer;savebuffer=NULL;*bytes=result;return length;
 }
 
+// Menu, quicksave and -loadgame share the same slots with or without the picker.
+void G_SlotPath(char *path, int slot)
+{
+    if (M_CheckParm("-cdrom"))
+    {
+        sprintf(path,"c:\\doomdata\\" SAVEGAMENAME "%d.dsg",slot);
+        return;
+    }
+    if (M_CheckParm("-campaignsaves") || M_CheckParm("-pickgame"))
+    {
+        const char *campaign = gamemission == pack_tnt ? "tnt" :
+            gamemission == pack_plut ? "plutonia" : gamemission == doom2 ? "doom2" : "doom";
+        sprintf(path,"%s-" SAVEGAMENAME "%d.dsg",campaign,slot);
+        return;
+    }
+    sprintf(path,SAVEGAMENAME "%d.dsg",slot);
+}
+
 void G_DoSaveGame (void)
 {
     char	name[100];
     char*	description;
     int		length;
 
-    if (M_CheckParm("-cdrom"))
-	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",savegameslot);
-    else
-	sprintf (name,SAVEGAMENAME"%d.dsg",savegameslot);
+    G_SlotPath(name, savegameslot);
     description = savedescription;
 
     length=G_BuildSaveCheckpoint(description,&savebuffer);

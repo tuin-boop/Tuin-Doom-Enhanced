@@ -49,6 +49,7 @@ static int timeKeyAllowed(int focused) {
 #endif
 
 static SDL_Window *window;
+
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static uint32_t palette[256], pixels[SCREENWIDTH * SCREENHEIGHT];
@@ -78,6 +79,43 @@ void I_TestGuideTextInput(const char *text){
 }
 #endif
 extern boolean menuactive;
+// Melt the picker directly into the first live title instead of previewing it twice.
+static Uint32 *pickerPage;
+static Uint64 pickerStart;
+static int pickerDelay[SCREENWIDTH/2];
+void I_AdoptPickerWindow(SDL_Window *picker,Uint32 *page){
+    window=picker;pickerPage=page;pickerStart=0;
+    pickerDelay[0]=SDL_rand(14);
+    for(int i=1;i<SCREENWIDTH/2;i++){
+        int delay=pickerDelay[i-1]+SDL_rand(3)-1;
+        pickerDelay[i]=SDL_clamp(delay,0,15);
+    }
+}
+static void meltPicker(Uint32 *frame){
+    Uint64 now=SDL_GetTicks();
+    if(!pickerStart)pickerStart=now;
+#ifdef DOOM_TEST_REAL_STARTUP
+    // Hidden title runs have no swapchain frame pacing.
+    if(SDL_getenv("TUIN_TEST_TITLE"))SDL_Delay(16);
+#endif
+    int tick=(int)((now-pickerStart)*35/1000);
+    if(gamestate!=GS_DEMOSCREEN||menuactive||tick>=39){
+        SDL_free(pickerPage);pickerPage=NULL;
+#ifdef DOOM_TEST_REAL_STARTUP
+        if(SDL_getenv("TUIN_TEST_TITLE")&&tick>=39){
+            fprintf(stderr,"PASS picker melted directly into engine title\n");
+            I_Quit();
+        }
+#endif
+        return;
+    }
+    for(int x=0;x<SCREENWIDTH;x++){
+        int t=tick-pickerDelay[x/2];
+        int drop=t<=0?0:t<5?(1<<t)-1:16+(t-5)*10;
+        for(int y=drop;y<SCREENHEIGHT;y++)
+            frame[y*SCREENWIDTH+x]=pickerPage[(y-drop)*SCREENWIDTH+x];
+    }
+}
 extern boolean paused;
 static SDL_Gamepad *gamepad;
 static uint64_t controllerLastInput,controllerLastSample;
@@ -488,8 +526,9 @@ void I_InitGraphics(void)
     // Render checks draw off screen: no window comes up over the user's work
     if (M_CheckParm("-rendercheck")) flags |= SDL_WINDOW_HIDDEN;
     char title[128];
-    snprintf(title, sizeof(title), "%s — Esc: menu · F11: fullscreen · Cmd-Q: quit", Game_Title());
-    window = SDL_CreateWindow(title, width, height, flags);
+    snprintf(title, sizeof(title), "%s â€” Esc: menu Â· F11: fullscreen Â· Cmd-Q: quit", Game_Title());
+    if(window)SDL_SetWindowTitle(window,title);
+    else window = SDL_CreateWindow(title, width, height, flags);
     if (!window)
         I_Error("Could not open the game window: %s", SDL_GetError());
     SDL_Surface *appIcon=SDL_LoadPNG_IO(SDL_IOFromConstMem(tuin_app_icon_png,sizeof(tuin_app_icon_png)),true);
@@ -527,7 +566,7 @@ void I_InitGraphics(void)
         if (!texture) I_Error("Could not create the game image: %s", SDL_GetError());
         SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
     }
-    if (startFullscreen)
+    if (startFullscreen && !M_CheckParm("-rendercheck"))
     {
         SDL_ShowWindow(window);
         SDL_RaiseWindow(window);
@@ -546,6 +585,7 @@ void I_ShutdownGraphics(void)
 #endif
     SDL_DestroyTexture(texture); texture = NULL;
     SDL_DestroyRenderer(renderer); renderer = NULL;
+    SDL_free(pickerPage);pickerPage=NULL;
     SDL_DestroyWindow(window); window = NULL;
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -915,6 +955,7 @@ void I_FinishUpdate(void)
 #endif
     for (int i = 0; i < SCREENWIDTH * SCREENHEIGHT; ++i)
         pixels[i] = palette[screens[0][i]];
+    if(pickerPage)meltPicker(pixels);
 #ifdef DOOM_RENDER3D
     if (accel) { I_Render3DPresent(pixels, palette); return; }
 #endif

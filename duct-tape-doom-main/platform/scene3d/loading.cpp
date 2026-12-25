@@ -69,7 +69,7 @@ void loadingTick(float part) {
         pass.part=std::max(pass.part,base+(1-base)*0.5f*std::min(part,1.0f));
     }
     else if(pass.stage>=0)pass.part=std::max(pass.part,(float)std::min(0.9,(now-pass.stageStart)/1e6/stageMs[pass.stage]));
-    if(now-pass.start<showAfter||now-pass.shown<redrawEvery)return;
+    if((!pass.level&&now-pass.start<showAfter)||(pass.shown&&now-pass.shown<redrawEvery))return;
     pass.shown=now;
     pass.show(title(),pass.stage>=0?stageNames[pass.stage]:"",fraction());
 }
@@ -81,6 +81,12 @@ void runLoading(int width,int height,LoadingShow show) {
     endStage(now);
     // A full bar to finish, if the screen was up, so it does not vanish part way.
     if(pass.shown)pass.show(title(),"",1);
+    // Only top up quick local map loads. Never hold a network or benchmark tick.
+    if(pass.level&&pass.shown&&!netgame&&!demoplayback&&!demorecording&&
+       !M_CheckParm((char*)"-rendercheck")&&!M_CheckParm((char*)"-timedemo")){
+        const uint64_t deadline=pass.start+500000000;
+        while(SDL_GetTicksNS()<deadline){SDL_PumpEvents();SDL_Delay(8);}
+    }
     std::string times;
     for(int s=0;s<stageCount;++s)if(pass.took[s]>0) {
         stageMs[s]=std::max(1.0,pass.took[s]);

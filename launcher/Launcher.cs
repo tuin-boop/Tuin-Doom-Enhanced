@@ -203,7 +203,22 @@ internal static class Data {
         if(!File.Exists(materials))File.Copy(BundledResource("DiggingMaterials.wad"),materials);
         return path;
     }
-    internal static List<string> Scan(IEnumerable<string> roots) {
+    // One path per campaign, with the explicitly selected edition taking priority.
+    internal static string[] Campaigns(string selected,string[] library) {
+        string[] names={"doom","doom2","tnt","plutonia"};
+        var paths=new string[4];
+        foreach(var path in new[]{selected}.Concat(library)) {
+            string stem=Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            int slot=Array.IndexOf(names,stem=="doomu"?"doom":stem);
+            if(slot<0||paths[slot]!=null)continue;
+            try {
+                if(Iwad(path)&&WadHas(path,slot==0?"E1M1":"MAP01")&&WadHas(path,"TITLEPIC"))paths[slot]=path;
+            } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        }
+        return paths.Contains(selected)&&paths.Count(p=>p!=null)>1?paths:null;
+    }
+    internal static List<string> Scan(IEnumerable<string> roots, bool duplicates=false, string[] known=null) {
+        var names=new HashSet<string>((known??new string[0]).Select(Path.GetFileName),StringComparer.OrdinalIgnoreCase);
         var found=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var visited=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var queue=new Queue<Tuple<string,int>>();
@@ -213,7 +228,13 @@ internal static class Data {
             if(!visited.Add(d.Item1)) continue;
             try {
                 if((File.GetAttributes(d.Item1)&FileAttributes.ReparsePoint)!=0) continue;
-                foreach(var file in Directory.EnumerateFiles(d.Item1,"*.wad")) if(Iwad(file)) found.Add(Path.GetFullPath(file));
+                foreach(var file in Directory.EnumerateFiles(d.Item1,"*.wad")) {
+                    string name=Path.GetFileName(file);
+                    if(!duplicates && names.Contains(name))continue;
+                    if(!Iwad(file))continue;
+                    names.Add(name);
+                    found.Add(Path.GetFullPath(file));
+                }
                 if(d.Item2<8) foreach(var child in Directory.EnumerateDirectories(d.Item1)) queue.Enqueue(Tuple.Create(child,d.Item2+1));
             } catch(UnauthorizedAccessException) {} catch(IOException) {}
         }
@@ -249,7 +270,10 @@ internal sealed class Hero : Panel {
     protected override void Dispose(bool disposing) {if(disposing){if(art!=null){art.Dispose();art=null;}if(logo!=null){logo.Dispose();logo=null;}}base.Dispose(disposing);}
 }
 internal sealed class Launcher : Form {
-    ComboBox games=new ComboBox(); ListBox mods=new ListBox(); Label status=new Label(); Button scan,play;
+    ComboBox games=new ComboBox(); ListBox mods=new ListBox(); Label status=new Label(); Button scan,folder,play;
+    readonly List<string> library=new List<string>();
+    readonly CheckBox pickGame=new CheckBox { Text="Choose game at startup",Checked=true,Left=258,Top=51,Width=245,Height=27 };
+    readonly CheckBox duplicates=new CheckBox { Text="Include duplicates",Left=533,Top=51,Width=185,Height=27,CheckAlign=ContentAlignment.MiddleLeft };
     string settings=Path.Combine(Data.Home,"launcher.xml"); bool scanning;
     [STAThread] static void Main() {
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
@@ -269,7 +293,9 @@ internal sealed class Launcher : Form {
         games.SetBounds(20,83,580,30); games.DropDownStyle=ComboBoxStyle.DropDownList; games.DropDownWidth=1000; Controls.Add(games);
         Button("Browse...",610,81,108,BrowseGame);
         scan=Button("Scan for IWADs",20,123,155,()=>Scan(null));
-        Button("Scan folder...",185,123,140,()=>{using(var d=new FolderBrowserDialog()) { d.Description="Scan this folder and its subfolders for Doom IWADs"; if(d.ShowDialog()==DialogResult.OK) Scan(new[]{d.SelectedPath}); }});
+        Controls.Add(pickGame);Controls.Add(duplicates);
+        duplicates.CheckedChanged+=(s,e)=>RefreshGames(games.SelectedItem as string);
+        folder=Button("Scan folder...",185,123,140,()=>{using(var d=new FolderBrowserDialog()) { d.Description="Scan this folder and its subfolders for Doom IWADs"; if(d.ShowDialog()==DialogResult.OK) Scan(new[]{d.SelectedPath}); }});
         Button("Multiplayer",490,123,228,()=>PlayLan());
         Button("Screenshots",340,123,140,()=>{
             try { Directory.CreateDirectory(Data.Screenshots);Process.Start(new ProcessStartInfo(Data.Screenshots){UseShellExecute=true}); }
@@ -294,12 +320,34 @@ internal sealed class Launcher : Form {
         play.BackColor=Color.FromArgb(116,173,77);play.ForeColor=Color.FromArgb(13,25,14);
         play.FlatAppearance.MouseOverBackColor=Color.FromArgb(149,202,108);
         Controls.Add(new Hero {Left=0,Top=0,Width=740,Height=180});
-        LoadSettings(); FormClosing+=(s,e)=>Save(); Shown+=(s,e)=>Scan(null);
+        LoadSettings(); FormClosing+=(s,e)=>Save(); if(games.Items.Count==0)status.Text="Choose Browse or Scan for IWADs to get started.";
     }
-    void BrowseGame() { using(var d=new OpenFileDialog { Filter="Doom IWAD (*.wad)|*.wad" }) if(d.ShowDialog()==DialogResult.OK) { if(!Data.Iwad(d.FileName)) { MessageBox.Show("Choose a valid Doom / Doom II / Final Doom / Freedoom IWAD."); return; } AddGame(d.FileName); games.SelectedItem=d.FileName; } }
-    void AddGame(string p) { if(!games.Items.Cast<string>().Contains(p,StringComparer.OrdinalIgnoreCase))games.Items.Add(p); if(games.SelectedIndex<0)games.SelectedIndex=0; }
+    void BrowseGame() { using(var d=new OpenFileDialog { Filter="Doom IWAD (*.wad)|*.wad" }) if(d.ShowDialog()==DialogResult.OK) { if(!Data.Iwad(d.FileName)) { MessageBox.Show("Choose a valid Doom / Doom II / Final Doom / Freedoom IWAD."); return; } SelectGame(d.FileName); } }
+    void SelectGame(string path) {
+        if(!library.Contains(path,StringComparer.OrdinalIgnoreCase))library.Add(path);
+        RefreshGames(path);
+    }
+    void RefreshGames(string selected) {
+        // Keep alternate paths in the saved library, even when the list is collapsed.
+        var comparer=StringComparer.OrdinalIgnoreCase;
+        string preferred=library.FirstOrDefault(p=>comparer.Equals(p,selected));
+        if(!File.Exists(preferred))preferred=null;
+        games.BeginUpdate();
+        try {
+            games.Items.Clear();
+            if(duplicates.Checked)games.Items.AddRange(library.Where(File.Exists).ToArray());
+            else foreach(var group in library.GroupBy(Path.GetFileName,comparer)) {
+                string path=group.Contains(preferred)?preferred:group.FirstOrDefault(File.Exists);
+                if(path!=null)games.Items.Add(path);
+            }
+            if(preferred!=null)games.SelectedItem=preferred;
+            else if(games.Items.Count>0)games.SelectedIndex=0;
+        } finally {games.EndUpdate();}
+        status.Text=games.Items.Count==0?"No IWAD found. Use Browse or Scan folder.":games.Items.Count+" IWAD(s) available.";
+    }
     async void Scan(string[] roots) {
-        if(scanning)return; scanning=true;scan.Enabled=false;status.Text="Scanning for IWADs...";
+        if(scanning)return;
+        scanning=true;scan.Enabled=folder.Enabled=duplicates.Enabled=false;status.Text="Scanning for IWADs...";
         try {
             if(roots==null) {
                 var list=new List<string> { AppDomain.CurrentDomain.BaseDirectory,Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),@"C:\GZDoom",@"C:\Games",@"C:\GOG Games" };
@@ -308,17 +356,19 @@ internal sealed class Launcher : Form {
                 string steam=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Steam\steamapps\common");list.Add(steam);
                 roots=list.ToArray();
             }
-            var found=await Task.Run(()=>Data.Scan(roots)); if(IsDisposed)return;
-            foreach(var f in found)AddGame(f);
-            status.Text=games.Items.Count==0?"No IWAD found. Use Browse or Scan folder.":games.Items.Count+" IWAD(s) available.";
+            bool includeCopies=duplicates.Checked;
+            var known=games.Items.Cast<string>().Where(File.Exists).ToArray();
+            var found=await Task.Run(()=>Data.Scan(roots,includeCopies,known)); if(IsDisposed)return;
+            library.AddRange(found.Except(library,StringComparer.OrdinalIgnoreCase).ToArray());
+            RefreshGames(games.SelectedItem as string);
         } catch(Exception e) { if(!IsDisposed)status.Text="Scan failed: "+e.Message; }
-        finally { scanning=false;if(!IsDisposed)scan.Enabled=true; }
+        finally { scanning=false;if(!IsDisposed&&play.Enabled)scan.Enabled=folder.Enabled=duplicates.Enabled=true; }
     }
     void Add(IEnumerable<string> files) {
         foreach(var p in files) {
             string ext=Path.GetExtension(p).ToLowerInvariant();
             if((ext!=".wad" && ext!=".pk3") || !File.Exists(p))continue;
-            if(Data.Iwad(p)) { AddGame(p);games.SelectedItem=p;continue; }
+            if(Data.Iwad(p)) { SelectGame(p);continue; }
             if(Data.FluidPack(p)!=0)continue; // Built in; configured in the in-game menu.
             if(!mods.Items.Cast<string>().Contains(p,StringComparer.OrdinalIgnoreCase))mods.Items.Add(Path.GetFullPath(p));
         }
@@ -326,12 +376,13 @@ internal sealed class Launcher : Form {
     void MoveMod(int delta) { int i=mods.SelectedIndex,j=i+delta; if(i<0 || j<0 || j>=mods.Items.Count)return;object o=mods.Items[i];mods.Items.RemoveAt(i);mods.Items.Insert(j,o);mods.SelectedIndex=j; }
     void LoadSettings() {
         try { if(!File.Exists(settings))return;var x=XDocument.Load(settings).Root;
-            foreach(var e in x.Elements("iwad"))if(File.Exists(e.Value))AddGame(e.Value);
-            var selected=x.Element("selected");if(selected!=null && games.Items.Contains(selected.Value))games.SelectedItem=selected.Value;
+            pickGame.Checked=(string)x.Element("pickGame")!="0";
+            library.AddRange(x.Elements("iwad").Select(e=>e.Value).Where(p=>!String.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase));
+            RefreshGames((string)x.Element("selected"));
             Add(x.Elements("mod").Select(e=>e.Value));
         } catch {status.Text="Could not restore saved choices.";}
     }
-    void Save() { try { Directory.CreateDirectory(Data.Home);new XDocument(new XElement("launcher",games.Items.Cast<string>().Select(p=>new XElement("iwad",p)),new XElement("selected",games.SelectedItem??""),mods.Items.Cast<string>().Select(p=>new XElement("mod",p)))).Save(settings); } catch(Exception e) { status.Text="Settings not saved: "+e.Message; } }
+    void Save() { try { Directory.CreateDirectory(Data.Home);new XDocument(new XElement("launcher",new XElement("pickGame",pickGame.Checked?"1":"0"),library.Select(p=>new XElement("iwad",p)),new XElement("selected",games.SelectedItem??""),mods.Items.Cast<string>().Select(p=>new XElement("mod",p)))).Save(settings); } catch(Exception e) { status.Text="Settings not saved: "+e.Message; } }
     void Play(){PlaySession(false);}
     void PlayLan(){PlaySession(true);}
     async void PlaySession(bool multiplayer) {
@@ -344,8 +395,16 @@ internal sealed class Launcher : Form {
             if(!Data.Iwad(game))throw new IOException("The selected IWAD is missing or invalid.");
             if(mods.Items.Count>18)throw new IOException("Choose at most 18 add-ons.");
             var files=mods.Items.Cast<string>().ToArray();
-            var knownIwads=games.Items.Cast<string>().ToArray();
-            files=await Task.Run(()=>Data.WithDoom1SuperShotgun(game,files,knownIwads));
+            var knownIwads=library.ToArray();
+            // SIGIL uses Doom episode five and cannot be switched to a commercial IWAD.
+            var campaigns=multiplayer||!pickGame.Checked?null:await Task.Run(()=>
+                files.Any(f=>Data.WadHas(f,"E5M1"))?null:Data.Campaigns(game,knownIwads));
+            string shotgun=null;
+            if(campaigns==null)files=await Task.Run(()=>Data.WithDoom1SuperShotgun(game,files,knownIwads));
+            else if(campaigns[0]!=null) {
+                var support=await Task.Run(()=>Data.WithDoom1SuperShotgun(campaigns[0],new string[0],knownIwads));
+                shotgun=support.FirstOrDefault();
+            }
             string args=await Task.Run(()=>Data.BundledArguments(game,files));
             string engine=await Task.Run(()=>Data.Engine());
             string signature="";
@@ -359,9 +418,16 @@ internal sealed class Launcher : Form {
             Directory.CreateDirectory(profile);
             string graphics=Path.Combine(profile,"graphics.cfg");
             if(!File.Exists(graphics))File.Copy(Data.BundledResource("graphics.cfg"),graphics);
+            if(!multiplayer)args+=" -campaignsaves -startupdisk";
             args+=" -graphics "+Data.Quote(graphics)+" -fullscreen";
             Save();status.Text="Starting Tuin Engine...";
             var start=new ProcessStartInfo(engine,args) { WorkingDirectory=Data.Home,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
+            if(campaigns!=null){
+                args+=" -pickgame";
+                start.Arguments=args;
+                for(int i=0;i<4;i++)start.EnvironmentVariables["TUIN_GAME_"+i]=campaigns[i]??"";
+                start.EnvironmentVariables["TUIN_GAME_SSG"]=shotgun??"";
+            }
             start.EnvironmentVariables["TUIN_SCREENSHOTS"]=Data.Screenshots;
             start.EnvironmentVariables["TUIN_LAN_SIGNATURE"]=signature;
             if(multiplayer)try { start.EnvironmentVariables["TUIN_LAN_ADDRESSES"]=String.Join(" / ",System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()).Where(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork).Select(a=>a.ToString())); } catch(System.Net.Sockets.SocketException) { }

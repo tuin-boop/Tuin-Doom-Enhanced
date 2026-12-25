@@ -102,6 +102,7 @@ struct Settings {
     int retroPixels=0; // 0 off, otherwise 200/400 logical rows; HUD stays sharp.
     int hsvDither=0,hsvBrightnessDither=4,hsvColorDither=3;
     float hsvBrightness=2,hsvSaturation=2,hsvCurve=2,hsvBrightnessLevels=24,hsvColorLevels=24,hsvDitherScale=2;
+    int psxStyle=0; // 240-line RGB555 presentation with ordered dithering.
     int ps2Style=0; // Optional chunky texture / stepped-lighting preset.
     int detail=1; // Derived normal maps and palette gloss.
     int variedHighlights=1; // Gloss highlights tighten on smooth artwork and spread on busy artwork, per palette ramp.

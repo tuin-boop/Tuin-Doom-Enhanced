@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "guide_font.h"
+#include "loading_disk.h"
 extern "C" {
 #include "doomtype.h"
 #include "doomdef.h"
@@ -622,7 +623,7 @@ void closePanel() {
 void presetFields(Settings &to,const Settings &from){
 #define COPY_PRESET(k) to.k=from.k
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
-    COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
+    COPY_PRESET(psxStyle);COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
     COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
     COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);COPY_PRESET(barrelToxicWaste);
@@ -654,7 +655,7 @@ bool matchesPreset(const Settings &a,int mode){
     if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
     if(mode==0||mode==2){SAME(look);SAME(controllerAimAssist);}
-    SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(ps2Style);SAME(msaa);
+    SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(psxStyle);SAME(ps2Style);SAME(msaa);
     SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
@@ -1174,6 +1175,11 @@ void I_Render3DLoadingDraw(unsigned *pixels,const char *title,const char *stage,
     fill(barX-1,barY-1,barWidth+2,barHeight+2,black);
     fill(barX,barY,(int)std::lround(barWidth*std::clamp(fraction,0.0f,1.0f)),barHeight,trackFill);
     drawTextAt(stage,(width-textWidth(stage))/2,titleRow+2,description);
+    int disk=W_CheckNumForName((char*)"STDISK"),pal=W_CheckNumForName((char*)"PLAYPAL");
+    if(disk>=0&&pal>=0&&W_LumpLength(pal)>=768){
+        const byte *data=(const byte*)W_CacheLumpNum(disk,PU_CACHE);
+        drawLoadDisk(pixels,width,height,2,data,W_LumpLength(disk),(const byte*)W_CacheLumpNum(pal,PU_CACHE));
+    }
 }
 
 void I_Render3DSettings(void) { I_Render3DSettingsMenu(); }
@@ -1388,9 +1394,14 @@ extern "C" void I_TestHSVDither(int mode){
     if(mode==-2){
         Settings s;
         if(s.hsvDither||s.hsvBrightness!=2||s.hsvSaturation!=2||s.hsvCurve!=2||s.hsvBrightnessLevels!=24||s.hsvColorLevels!=24||s.hsvBrightnessDither!=4||s.hsvColorDither!=3||s.hsvDitherScale!=2)I_Error("HSV defaults differ from supplied effect");
+        if(s.psxStyle)I_Error("PSX filter must default off");
+        readOption(s,"psx_style",1);
         readOption(s,"hsv_dither",1);readOption(s,"hsv_brightness",1.7);readOption(s,"hsv_color_dither",11);
         FILE *file=tmpfile();if(!file)I_Error("HSV roundtrip file failed");writeOptions(file,s);rewind(file);
         Settings loaded;char key[128];double value;while(fscanf(file,"%127s %lf",key,&value)==2)readOption(loaded,key,value);fclose(file);
+        if(!loaded.psxStyle)I_Error("PSX filter did not persist");
+        readOption(loaded,"psx_style",0);
+        if(loaded.psxStyle)I_Error("PSX filter did not disable");
         if(!loaded.hsvDither||std::abs(loaded.hsvBrightness-1.7f)>.0001f||loaded.hsvColorDither!=11||loaded.hsvBrightnessDither!=4)I_Error("HSV settings did not persist");
         readOption(loaded,"hsv_curve",-1);readOption(loaded,"hsv_brightness_levels",0);readOption(loaded,"hsv_dither_scale",0);
         if(std::abs(loaded.hsvCurve-.1f)>.0001f||loaded.hsvBrightnessLevels!=2||loaded.hsvDitherScale!=1)I_Error("HSV unsafe settings accepted");

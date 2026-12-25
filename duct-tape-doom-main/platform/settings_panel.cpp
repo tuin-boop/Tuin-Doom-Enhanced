@@ -125,6 +125,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "Ask before a quicksave overwrites its slot or a quickload replaces the game in progress. Off: the keys act at once.")}},
             {"Retro look",{
                 choice("retro_pixels","Retro rendering",&s.retroPixels,{"Off","Classic pixels","Fine pixels"},{0,200,400},"Chunky Doom-sized pixels and palette colours for the scene; HUD and menus stay sharp. Off restores normal presentation.",[](const Settings &d){return d.accelerated!=0;}),
+                check("psx_style","PSX-style filter",&s.psxStyle,"First PlayStation look with 240 lines, 15-bit color and a fixed 4x4 dither pattern. Retro rendering overrides the pixel size. HUD and menus stay sharp.",[](const Settings &d){return d.accelerated!=0;}),
                 check("ps2_style","PS2-style filter",&s.ps2Style,"Chunkier surface textures, stepped shading and a subtle warm color finish. Keeps geometry, collision, HUD and menus unchanged. Off restores your normal rendering settings.",[](const Settings &d){return d.accelerated!=0;}),
                 check("retro","Retro scanlines",&s.retro,"Dark lines between the rows of the picture, like an old CRT monitor."),
                 check("palette","Doom palette colors",&s.palette,"Quantize the final lighting and fog to the current WAD palette.")}},

@@ -381,6 +381,8 @@ void D_DoomLoop (void)
     }
 	
     I_InitGraphics ();
+    // A frame can be displayed before the first simulation tic.
+    if (advancedemo && M_CheckParm("-pickgame")) D_DoAdvanceDemo ();
     if(M_CheckParm("-lanmenu")){extern void M_OpenLanMenu(void);M_OpenLanMenu();}
 
     const int profileSteps=M_CheckParm("-profilegamesteps");
@@ -1228,11 +1230,7 @@ void D_DoomMain (void)
     p = M_CheckParm ("-loadgame");
     if (p && p < myargc-1)
     {
-	if (M_CheckParm("-cdrom"))
-	    sprintf(file, "c:\\doomdata\\"SAVEGAMENAME"%c.dsg",myargv[p+1][0]);
-	else
-	    sprintf(file, SAVEGAMENAME"%c.dsg",myargv[p+1][0]);
-	G_LoadGame (file);
+	G_LoadSlot(myargv[p+1][0]-'0');
     }
 	
 
