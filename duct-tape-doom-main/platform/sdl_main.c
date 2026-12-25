@@ -350,7 +350,7 @@ int main(int argc, char **argv)
     }
     if((pick||startDisk)&&iwadArg){
         int slot=pickCampaign(&argv[iwadArg],argc,argv,!pick);
-        if(pick&&slot<0){SDL_Quit();return 0;}
+        if(slot==PICK_INCOMPATIBLE||(pick&&slot<0)){SDL_Quit();return 0;}
         if(pick&&slot==0)doomSupport=(char*)SDL_getenv("TUIN_GAME_SSG");
     }
     const char *base = SDL_GetBasePath();
@@ -398,6 +398,14 @@ int main(int argc, char **argv)
     {
         hand_off(wad_info.game, argc, argv, has_iwad ? NULL : selected_wad, selected_addon);
         SDL_Quit(); return 1;
+    }
+    // Also cover direct command lines and LAN launches without a picker.
+    if(wad&&!pick&&!startDisk){
+        int required=pickRequired(argc,argv);
+        int layout=required?pickLayout(wad,false):0;
+        if(layout&&(layout&required)!=required){
+            pickNotice(NULL,pickAdvice(required));SDL_Quit();return 0;
+        }
     }
     int solid_maps=0;
     for(int i=1;i<argc;++i)if(!strcmp(argv[i],"-solidmaps"))solid_maps=1;

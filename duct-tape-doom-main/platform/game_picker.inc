@@ -250,6 +250,61 @@ static void pickDisk(PickGame *game,SDL_Renderer *renderer,SDL_Texture *texture,
     SDL_free(disk);
 }
 
+// Only map-bearing PWADs with an unambiguous layout constrain the picker.
+// A resource pack, a mixed-layout WAD or a failed probe is not evidence
+// that the player chose the wrong game.
+enum { PICK_EPISODE=1, PICK_NUMBERED=2, PICK_INCOMPATIBLE=-2 };
+static int pickLayout(const char *path,bool addon){
+    doom_wad_info info;
+    if(!DOOM_ProbeWad(path,&info)||info.game!=DOOM_WAD_DOOM||(addon&&info.is_iwad))return 0;
+    return (info.episode_maps?PICK_EPISODE:0)|(info.numbered_maps?PICK_NUMBERED:0);
+}
+static int pickRequired(int argc,char **argv){
+    int required=0;
+    for(int i=1;i<argc;i++)if(!SDL_strcasecmp(argv[i],"-file")){
+        while(i+1<argc&&argv[i+1][0]!='-'){
+            int layout=pickLayout(argv[++i],true);
+            if(layout==PICK_EPISODE||layout==PICK_NUMBERED)required|=layout;
+        }
+    }
+    return required;
+}
+static const char *pickAdvice(int required){
+    if(required==PICK_NUMBERED)return "CHOOSE DOOM II FOR THIS MAP";
+    if(required==PICK_EPISODE)return "CHOOSE DOOM FOR THIS MAP";
+    return "LOAD DOOM AND DOOM II MAPS SEPARATELY";
+}
+static void pickNotice(SDL_Window *w,const char *message){
+    fprintf(stderr,"Map selection: %s\n",message);
+#ifdef DOOM_TEST_REAL_STARTUP
+    if(SDL_getenv("TUIN_TEST_PICK"))return;
+#endif
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"Tuin Engine",message,w);
+}
+// Draw once into the existing menu page using the IWAD's status font.
+static bool pickHint(PickGame *art,Uint32 *page,const char *message){
+    int widths[48],total=0;
+    if(strlen(message)>=SDL_arraysize(widths))return false;
+    for(int i=0;message[i];i++){
+        if(message[i]==' ')widths[i]=4;
+        else {
+            char name[16];unsigned length;
+            SDL_snprintf(name,sizeof(name),"STCFN%03d",message[i]);
+            Uint8 *data=pickLump(art,name,&length);
+            if(!data)return false;
+            widths[i]=pick16(data);SDL_free(data);
+        }
+        total+=widths[i];
+    }
+    if(total>308)return false;
+    for(int i=0,x=160-total/2;message[i];x+=widths[i++]){
+        if(message[i]==' ')continue;
+        char name[16];
+        SDL_snprintf(name,sizeof(name),"STCFN%03d",message[i]);
+        if(!pickPatch(art,page,name,x+widths[i]/2,174,0,0,0,0))return false;
+    }
+    return true;
+}
 extern void I_AdoptPickerWindow(SDL_Window *w,Uint32 *page);
 static int pickCampaign(char **iwad,int argc,char **argv,int direct){
     PickMusic music={0};
@@ -273,6 +328,20 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
     Uint32 *page=SDL_malloc(sizeof(games->title)),*frame=SDL_malloc(sizeof(games->title));
     bool controllers=false;
     if(!count||!page||!frame)goto done;
+    int required=pickRequired(argc,argv),suggested=-1;
+    bool blocked[4]={false},hint=false;
+    if(required){
+        for(int i=0;i<count;i++){
+            int layout=pickLayout(games[i].path,false);
+            blocked[i]=layout&&(layout&required)!=required;
+            if(layout&&!blocked[i]&&(suggested<0||games[i].slot==1))suggested=i;
+        }
+        if(suggested<0)for(int i=0;i<count;i++)if(!blocked[i]){suggested=i;break;}
+        if(suggested<0){
+            pickNotice(NULL,pickAdvice(required));
+            result=PICK_INCOMPATIBLE;goto done;
+        }
+    }
     SDL_srand(SDL_GetPerformanceCounter());
     int background=SDL_rand(count);
     pickBackdrop(page,games[background].title);
@@ -331,7 +400,7 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
                 case SDLK_ESCAPE:goto cancel;
                 case SDLK_UP:case SDLK_W:step=-1;break;
                 case SDLK_DOWN:case SDLK_S:step=1;break;
-                case SDLK_RETURN:case SDLK_KP_ENTER:case SDLK_SPACE:select=true;break;
+                case SDLK_RETURN:case SDLK_KP_ENTER:case SDLK_SPACE:select=!e.key.repeat;break;
                 }
             }else if(e.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN){
                 switch(e.gbutton.button){
@@ -359,8 +428,16 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
         current=(current+step+count)%count;
 #ifdef DOOM_TEST_REAL_STARTUP
         if(test&&now-start<150)current=(SDL_clamp(atoi(test),0,count-1)+1)%count;
-        if(test&&now-start>150){current=SDL_clamp(atoi(test),0,count-1);select=true;}
+        if(test&&now-start>150){current=hint?suggested:SDL_clamp(atoi(test),0,count-1);select=true;}
 #endif
+        if(select&&blocked[current]){
+            const char *message=pickAdvice(required);
+            if(required==PICK_NUMBERED&&games[suggested].slot!=1)
+                message="CHOOSE A DOOM II GAME FOR THIS MAP";
+            if(!hint&&!pickHint(art,page,message))pickNotice(w,message);
+            fprintf(stderr,"Picker advice: %s\n",message);
+            hint=true;current=suggested;select=false;
+        }
         if(select)pickSound(fx,&games[current],"DSPISTOL");
         else if(current!=previous)pickSound(fx,art,"DSPSTOP");
         pickMusicUpdate(&music);
@@ -372,7 +449,7 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
         SDL_RenderClear(renderer);
         SDL_RenderTexture(renderer,texture,NULL,NULL);
 #ifdef DOOM_TEST_REAL_STARTUP
-        if(test&&select){
+        if(test&&(select||hint)){
             SDL_Surface *shot=SDL_RenderReadPixels(renderer,NULL);
             if(shot){SDL_SavePNG(shot,"picker.png");SDL_DestroySurface(shot);}
         }

@@ -128,7 +128,24 @@ struct SurfaceMesh {
 };
 static SurfaceMesh wallMesh[4096],flatMesh[4096];
 static bool cacheWorld;
+using FlatBounds=std::array<float,4>;
+static std::vector<FlatBounds> nodeFlatBounds;
+// Doom node boxes enclose wall segments. Reconstructed floor and ceiling
+// polygons also have corners on BSP cuts with no wall segment at all.
+static FlatBounds collectFlatBounds(unsigned node,int depth=0){
+    if(node&NF_SUBSECTOR){
+        unsigned leaf=node&~NF_SUBSECTOR;
+        if(leaf>=floorBounds.size())I_Error((char*)"Invalid visibility leaf");
+        return floorBounds[leaf];
+    }
+    if(node>=nodeFlatBounds.size()||depth>numnodes)I_Error((char*)"Invalid visibility node");
+    auto a=collectFlatBounds(nodes[node].children[0],depth+1);
+    auto b=collectFlatBounds(nodes[node].children[1],depth+1);
+    return nodeFlatBounds[node]={std::min(a[0],b[0]),std::min(a[1],b[1]),
+                                 std::max(a[2],b[2]),std::max(a[3],b[3])};
+}
 void invalidateWorldMeshes(){
+    nodeFlatBounds.clear();
     for(auto &m:wallMesh)m.id=0;
     for(auto &m:flatMesh)m.id=0;
 }
@@ -291,6 +308,14 @@ static void visibleLeaves(const Uniforms &camera,const std::vector<char> &candid
         const fixed_t *box=n.bbox[side^1];
         Point corners[4]={{units(box[BOXLEFT]),units(box[BOXTOP])},{units(box[BOXRIGHT]),units(box[BOXTOP])},
                           {units(box[BOXRIGHT]),units(box[BOXBOTTOM])},{units(box[BOXLEFT]),units(box[BOXBOTTOM])}};
+        if(rooms){
+            unsigned child=n.children[side^1];
+            const auto &b=(child&NF_SUBSECTOR)?floorBounds[child&~NF_SUBSECTOR]:nodeFlatBounds[child];
+            corners[0].x=corners[3].x=std::min(corners[0].x,b[0]);
+            corners[2].y=corners[3].y=std::min(corners[2].y,b[1]);
+            corners[1].x=corners[2].x=std::max(corners[1].x,b[2]);
+            corners[0].y=corners[1].y=std::max(corners[0].y,b[3]);
+        }
         bool inside=ex>=corners[0].x&&ex<=corners[1].x&&ey>=corners[2].y&&ey<=corners[0].y;
         if(inside||seen(corners,4)) walk(n.children[side^1]);
     };
@@ -979,6 +1004,10 @@ void geometry(const Uniforms &camera,float fraction) {
         if(!allSides&&!settings.windowGlass&&!teleporterPreview.active&&!loadingOnThisThread()&&
            !bakesPending()&&!p_breakablewalls&&!P_GlobalDigEnabled()&&numnodes>0&&
            !M_CheckParm((char*)"-noroomcull")){
+            if(nodeFlatBounds.empty()){
+                nodeFlatBounds.resize(numnodes);
+                collectFlatBounds(numnodes-1);
+            }
             roomVisibility.leaf.assign(numsubsectors,0);
             roomVisibility.room.assign(numsectors,0);
             std::vector<char> unused;

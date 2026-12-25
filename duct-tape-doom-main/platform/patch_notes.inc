@@ -7,6 +7,13 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 25, 2026   BUILD 2026.12.25.5",
+        "*FLOORS AND CEILINGS",
+        "Fixed gray gaps where visible floors and ceilings could disappear, including in E1M1. The engine still skips hidden rooms.",
+        "*GAME PICKER",
+        "If a map requires Doom II and you choose Doom, the picker now points you to Doom II. It also checks for Doom episode maps when you choose Doom II.",
+        "*CREDITS",
+        "F7 now credits video playback, PNG wall pictures, Arcade high scores, photo mode, Camera Director and Run Replays.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.4",
         "*LARGE MAPS",
         "The renderer reuses unchanged geometry and skips more hidden walls, monsters and blood marks. Monsters still move and attack out of sight.",
