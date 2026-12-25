@@ -622,7 +622,8 @@ void closePanel() {
 // F4 opens on everyday settings; the existing complete catalogue is Advanced.
 void presetFields(Settings &to,const Settings &from){
 #define COPY_PRESET(k) to.k=from.k
-    COPY_PRESET(softParticles);COPY_PRESET(litParticles);COPY_PRESET(dynamicAO);
+    COPY_PRESET(volumetricSun);COPY_PRESET(volumetricDoor);COPY_PRESET(volumetricLamps);
+    COPY_PRESET(authored);COPY_PRESET(softParticles);COPY_PRESET(litParticles);COPY_PRESET(dynamicAO);
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
     COPY_PRESET(psxStyle);COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
     COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
@@ -638,6 +639,7 @@ Settings standardAppearance(){
 Settings presetAppearance(int next){
     auto s=standardAppearance();
     if(next==1){
+        s.volumetricSun=s.volumetricDoor=s.volumetricLamps=0;
         s.softParticles=s.litParticles=s.dynamicAO=0;
         s.retroPixels=200;s.palette=1;s.retro=s.filter=s.spriteFilter=s.ps2Style=0;s.msaa=0;
         s.emissive=s.detail=s.fog=s.quakeVrLiquidFog=s.enhancedLiquids=s.reflections=s.sun=s.bounce=s.voxelModels=0;s.hudStyle=5;
@@ -657,7 +659,8 @@ bool matchesPreset(const Settings &a,int mode){
     if(mode==2&&!a.switchDoorShield)return false;
 #define SAME(k) if(a.k!=b.k)return false
     if(mode==0||mode==2){SAME(look);SAME(controllerAimAssist);}
-    SAME(softParticles);SAME(litParticles);SAME(dynamicAO);
+    SAME(volumetricSun);SAME(volumetricDoor);SAME(volumetricLamps);
+    SAME(authored);SAME(softParticles);SAME(litParticles);SAME(dynamicAO);
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(psxStyle);SAME(ps2Style);SAME(msaa);
     SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
@@ -733,6 +736,36 @@ void drawOptionsPrompt(){
         unsigned color=badge[sy*width+sx];if(color>>24)image[y*width+x]=color;
     }
 }
+// Explicit keys keep inherited options and external integrations neutral.
+constexpr unsigned tuinColor=0xff67e8ef;
+bool tuinOption(const Option &option){
+    static const char *const keys[]={
+        "advanced_tactics","aggressive_ai","arena_radius","barrel_corpse_gibs",
+        "barrel_toxic_waste","blood_spray","boost_chaingun","boss_ammo",
+        "boss_health_bars","boss_second_phases","breach_doors","breakable_walls",
+        "bullet_time","bullet_time_speed","chain_collapses","collapse_size",
+        "combat_notices","controller_alt_gesture","controller_auto_aim","controller_fire",
+        "controller_flashlight","controller_gesture","controller_map","controller_pda",
+        "controller_run","controller_sensitivity","controller_use","controller_wheel",
+        "corner_peek","debris_liquids","deeper_digging","destruction2",
+        "door_blowout","door_sparks","dynamic_ao","electrical_damage",
+        "environment_budget","environment_effects","flashlight_sway","gun_impacts",
+        "hanging_fragments","helmet_face","hidden_machinery","hud_style",
+        "impact_dents","key_arena","key_door_shield","key_pickup_hands",
+        "lag_indicator","lag_threshold","liquid_projectile_impacts","lit_particles",
+        "material_rubble","monster_light_blocks","monster_recovery","monster_scanner",
+        "monster_surface_damage","near_miss_sounds","outdoor_wall_finish","outdoor_wind",
+        "outdoor_wind_density","pda","peek_left","peek_right",
+        "persistent_pursuit","player_surface_damage","pressure_waves","progressive_glass",
+        "psx_style","retro_pixels","rewind","run_replay_smooth",
+        "secret_dissolve","settling_dust","sliding_doors","soft_particles",
+        "startup_guide","switch_door_shield","teleporter_previews","through_walls",
+        "timed_berserk","volumetric_door","volumetric_lamps","volumetric_sun",
+        "wall_damage",
+    };
+    if(option.key)for(auto key:keys)if(!strcmp(option.key,key))return true;
+    return false;
+}
 void drawHome(unsigned *pixels){
     image=pixels;loadFont();fill(0,0,width,height,0xb0080808);
     doomHomeText("OPTIONS",80,30,3,0xffff4444);
@@ -741,7 +774,7 @@ void drawHome(unsigned *pixels){
     auto &s=panel.draft;
     std::string values[]={panel.preset<0?"CUSTOM":presets[panel.preset],s.retroPixels==0?"OFF":s.retroPixels==200?"CLASSIC":"FINE",s.hudStyle==3?"MINIMAL":s.hudStyle==4?"WIDESCREEN":"CLASSIC",s.fullscreen?"ON":"OFF","< "+std::to_string(int(s.fov))+" >",">","",""};
     for(int row=0;row<8;++row){int y=84+row*28;
-        doomHomeText(names[row],80,y,2,row==panel.homeRow?0xffffeeee:0xffe05544);
+        doomHomeText(names[row],80,y,2,row==panel.homeRow?0xffffeeee:(row<=2?tuinColor:0xffe05544));
         if(row==panel.homeRow)doomHomeText(">",52,y,2,0xffffc060);
         doomHomeText(values[row],std::max(285,420-textWidth(values[row])*2),y,2,0xffdddddd);
     }
@@ -1105,7 +1138,7 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
         if(selected)fill((leftColumn+1)*cellWidth,rowY(row),(rightColumn-leftColumn)*cellWidth,cellHeight,selectionBar);
         unsigned color=!enabled?dim:selected?bright:text;
         int valueLeft=option.kind==OptionKind::Slider?sliderLeft()-12:rightColumn*cellWidth-textWidth(valueText(option))-16;
-        drawText(clipped(option.title,valueLeft-(leftColumn+2)*cellWidth),leftColumn+2,row,color);
+        drawText(clipped(option.title,valueLeft-(leftColumn+2)*cellWidth),leftColumn+2,row,enabled&&!selected&&tuinOption(option)?tuinColor:color);
         if(!isDefault(option))drawChangedMark(row,enabled);
         unsigned valueColor=enabled&&option.kind==OptionKind::Check&&*option.flag?onColor:color;
         drawTextRight(valueText(option),rightColumn,row,valueColor);
@@ -1127,7 +1160,8 @@ void I_Render3DSettingsDraw(unsigned *pixels) {
     const Option &option=selectedOption();
     int tipRow=descriptionRow;
     std::string status=option.isEnabled(panel.draft)?std::string(option.title):dependencyHint(option);
-    drawText(clipped(status,608),2,tipRow++,option.isEnabled(panel.draft)?heading:0xffffbc72);
+    if(tuinOption(option))status="TUIN / "+status;
+    drawText(clipped(status,608),2,tipRow++,option.isEnabled(panel.draft)?(tuinOption(option)?tuinColor:heading):0xffffbc72);
     std::string detail=option.tip?option.tip:"";
     if(option.action==chooseVideo){
         detail=videoPlayer::status();auto progress=videoPlayer::progress();
@@ -1397,8 +1431,11 @@ extern "C" void I_TestHSVDither(int mode){
     if(mode==-2){
         Settings s;
         if(s.hsvDither||s.hsvBrightness!=2||s.hsvSaturation!=2||s.hsvCurve!=2||s.hsvBrightnessLevels!=24||s.hsvColorLevels!=24||s.hsvBrightnessDither!=4||s.hsvColorDither!=3||s.hsvDitherScale!=2)I_Error("HSV defaults differ from supplied effect");
+        if(s.authored)I_Error("Authored episodes must default off");
         if(s.psxStyle)I_Error("PSX filter must default off");
-        if(!s.quakeVrLiquidFog||s.quakeVrRoomFog||!s.dynamicAO||!s.litParticles||!s.softParticles)I_Error("Atmosphere effects must default on");
+        if(s.fog||!s.quakeVrLiquidFog||s.quakeVrRoomFog||!s.dynamicAO||!s.litParticles||!s.softParticles)I_Error("Atmosphere effects must default on");
+        if(!s.volumetricSun||!s.volumetricDoor||!s.volumetricLamps)I_Error("Light volumes must default on");
+        readOption(s,"volumetric_door",0);
         readOption(s,"dynamic_ao",0);
         readOption(s,"lit_particles",0);
         readOption(s,"soft_particles",0);
@@ -1411,6 +1448,9 @@ extern "C" void I_TestHSVDither(int mode){
         FILE *file=tmpfile();if(!file)I_Error("HSV roundtrip file failed");writeOptions(file,s);rewind(file);
         Settings loaded;char key[128];double value;while(fscanf(file,"%127s %lf",key,&value)==2)readOption(loaded,key,value);fclose(file);
         if(!loaded.dynamicAO||!loaded.litParticles||!loaded.softParticles)I_Error("Atmosphere effects did not persist");
+        if(!loaded.volumetricSun||loaded.volumetricDoor||!loaded.volumetricLamps)I_Error("Light volumes did not persist");
+        readOption(loaded,"volumetric_door",1);
+        if(!loaded.volumetricSun||!loaded.volumetricDoor||!loaded.volumetricLamps)I_Error("Light volumes not independent");
         readOption(loaded,"dynamic_ao",0);
         if(loaded.dynamicAO||!loaded.litParticles||!loaded.softParticles)I_Error("Dynamic AO not independent");
         if(!loaded.psxStyle)I_Error("PSX filter did not persist");
@@ -1493,14 +1533,17 @@ extern "C" int I_TestSettingsControls(void) {
     if(panel.draft.throughWalls!=saved.throughWalls||panel.draft.breachDoors!=saved.breachDoors||panel.draft.peekLeft!=saved.peekLeft)return 0;
     for(int mode=0;mode<3;++mode){
         auto preset=presetAppearance(mode);
-        if(preset.quakeVrLiquidFog!=(mode!=1)||preset.quakeVrRoomFog)return 0;
+        if(preset.fog||preset.quakeVrLiquidFog!=(mode!=1)||preset.quakeVrRoomFog)return 0;
     }
     for(int preset:{1,0,2}){
         Settings actual;
+        actual.authored=1;
+        actual.volumetricSun=actual.volumetricDoor=actual.volumetricLamps=preset==1;
         actual.softParticles=actual.litParticles=actual.dynamicAO=actual.quakeVrLiquidFog=preset==1;
         presetFields(actual,presetAppearance(preset));
         int expected=preset!=1;
-        if(actual.softParticles!=expected||actual.litParticles!=expected||actual.dynamicAO!=expected||actual.quakeVrLiquidFog!=expected)return 0;
+        if(actual.volumetricSun!=expected||actual.volumetricDoor!=expected||actual.volumetricLamps!=expected)return 0;
+        if(actual.authored||actual.softParticles!=expected||actual.litParticles!=expected||actual.dynamicAO!=expected||actual.quakeVrLiquidFog!=expected)return 0;
     }
     if(!standardAppearance().enhancedLiquids||presetAppearance(1).enhancedLiquids||!presetAppearance(2).enhancedLiquids)return 0;
     if(Settings{}.bloodStyle!=1||!Settings{}.quakeRocketImpact)return 0;

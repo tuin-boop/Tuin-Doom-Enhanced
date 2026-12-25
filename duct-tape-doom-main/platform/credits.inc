@@ -3,6 +3,7 @@
 static bool creditsOpen=false,creditsWasPaused=false;
 static int creditsDocument=0,creditsScroll=0;
 static std::vector<std::string> creditsRows;
+static std::vector<bool> tuinCredit;
 static constexpr int creditsVisible=14;
 static int creditsCount(){return int(sizeof(creditsDocuments)/sizeof(creditsDocuments[0]));}
 static void prepareCredits(){
@@ -22,6 +23,18 @@ static void prepareCredits(){
     }
     if(!line.empty())flush();
     if(creditsRows.empty())creditsRows.emplace_back();
+    tuinCredit.assign(creditsRows.size(),false);
+    if(creditsDocument==0){
+        bool own=false;
+        for(size_t i=0;i<creditsRows.size();++i){
+            const auto &row=creditsRows[i];
+            if(row.empty())own=false;
+            if(row.rfind("# Tuin ",0)==0||row.rfind("- Tuin / ",0)==0||row.rfind("Tuin / ",0)==0||
+               row.rfind("- Barrel explosions ",0)==0||row.rfind("- Controller support ",0)==0)own=true;
+            else if(row.rfind("- ",0)==0||row.rfind("# ",0)==0)own=false;
+            tuinCredit[i]=own;
+        }
+    }
 }
 static void closeCredits(){creditsOpen=false;paused=creditsWasPaused;}
 static void creditsKey(int key){
@@ -56,7 +69,7 @@ static void drawCredits(unsigned *pixels){
     fill(40,84,560,1,0xff6a2424);
     for(int row=0;row<creditsVisible;++row){int at=creditsScroll+row;if(at>=int(creditsRows.size()))break;
         bool heading=creditsRows[at].rfind("# ",0)==0;
-        doomHomeText(heading?creditsRows[at].substr(2):creditsRows[at],40,100+row*16,1,heading?0xffff7560:0xffe6e1d8);
+        doomHomeText(heading?creditsRows[at].substr(2):creditsRows[at],40,100+row*16,1,tuinCredit[at]?tuinColor:heading?0xffff7560:0xffe6e1d8);
     }
     fill(40,329,560,1,0xff6a2424);
     doomHomeText("LEFT / RIGHT / TAB: DOCUMENT",40,340,1,0xffc7ba9b);

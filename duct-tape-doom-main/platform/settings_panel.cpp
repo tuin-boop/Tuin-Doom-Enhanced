@@ -391,13 +391,16 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("player_shadow","Player shadow",&s.playerShadow,"Your own sprite's shadow from the sun or the strongest light above you.")}}}},
         {"Atmosphere",{
             {"Air",{
-                check("fog","Atmospheric fog",&s.fog,"Light scattering in the flashlight beam, height fog and soft mist over pits and liquids."),
-                check("sun_shafts","Sunbeams",&s.sunShafts,
-                    "Soft shafts of sunlight slant down through ceiling holes and windows, where the dust motes glint. Needs sun shadows.",
-                    [](const Settings &d){return d.sun!=0;}),
+                check("fog","Legacy atmospheric fog",&s.fog,"Light scattering in the flashlight beam, height fog and soft mist over pits and liquids."),
+                check("volumetric_sun","Volumetric sunlight",&s.volumetricSun,
+                    "Trace sunlight through dusty air outdoors and through sky openings. Uses the sun visibility map even with Sun shadows off."),
+                check("volumetric_door","Volumetric doorway light",&s.volumetricDoor,
+                    "A bright room casts a widening shaft into a darker room as the door rises."),
+                check("volumetric_lamps","Volumetric artificial lights",&s.volumetricLamps,
+                    "Nearby lamps and luminous panels cast soft colored cones. No fog option required."),
                 check("sun_scatter","Sunbeam scattering",&s.sunScatter,
                     "Sunbeams glow brighter when you look toward the sun through them and fainter from behind, as dust scatters light onward.",
-                    [](const Settings &d){return d.sun!=0&&d.sunShafts!=0;}),
+                    [](const Settings &d){return d.volumetricSun!=0;}),
                 check("monster_light_blocks","Monsters block live lights",&s.monsterLightBlocks,"Monster silhouettes block individual nearby live lights and the flashlight."),
                 check("flash_rooms","Flashes light the room",&s.flashRooms,"Gunfire and explosions briefly brighten the room where they happen."),
                 check("gpu_bakes","GPU light baking",&s.gpuBakes,"Bake sunlight, sky light and ambient occlusion on the graphics card; CPU fallback when unavailable."),
@@ -435,7 +438,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                     "Shade contacts between nearby visible surfaces, including moving objects. Works independently of baked ambient occlusion. Costs extra GPU time.")}},
             {"QuakeVR fog",{
                 check("quakevr_fog","Liquid fog",&s.quakeVrLiquidFog,
-                    "Colored vapor and dust over slime, nukage, blood and lava. Water stays clear. Either QuakeVR fog option enables the soft handheld flashlight beam."),
+                    "Colored vapor and dust over liquids. Green slime and lava light the vapor from below. Water stays clear. Either QuakeVR fog option enables the soft handheld flashlight beam."),
                 check("quakevr_room_fog","Room fog",&s.quakeVrRoomFog,
                     "Faint drifting haze throughout rooms, with soft flashlight cones, lamp glows and sunbeams.")}},
             {"Liquids",{

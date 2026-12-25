@@ -6,7 +6,7 @@ extern "C" {
 
 namespace doom3d {
 std::vector<SurfaceLight> surfaceLights;
-static std::vector<SurfaceLight> switchLights;
+std::vector<SurfaceLight> switchLights;
 static std::unordered_map<SurfaceLightKey,int,SurfaceLightKeyHash> surfaceGroups; // Lookup only; tile grouping order is explicit.
 float surfaceEye[3];
 SurfaceLightSelection surfaceSelection;
@@ -272,6 +272,8 @@ int lampLightLevel(const sector_t *sector) {
 void lampGlow(std::vector<Vertex> &out,size_t first,const sector_t *sector,const Image &image) {
     int index=int(sector-sectors);
     float shine=materialEmissionGain(image);
+    // Keep detail in bright CRT graphics without fading the switch indicators.
+    if(!image.screens.empty()&&!image.switchIndicator)shine*=.82f;
     if(lampFlickers(index,image)&&lampRanges[index].smooth)shine*=lampShine(index);
     if(shine>=1)return;
     unsigned alpha=(unsigned)std::lround(shine*255);
@@ -282,10 +284,25 @@ static void surfaceLight(const SurfaceLightKey &key,int sector,float x,float y,f
     // Lamps too dim to light stay listed (strength 0), and so do lamps
     // switched off: shots still find them.
     SurfaceLight light={key,x,y,z,radius,1.65f*image.emissionWeight*materialEmissionGain(image)*lampLevel(sector),image.emissionColor,facing,extent};
+    // A saturated blue ceiling can flood the whole surface below it.
+    // Soften the emitted light only; keep the lamp texture intact.
+    if(key[0]==0&&facing==1&&light.color[2]>.9f&&
+       std::max(light.color[0],light.color[1])<.25f){
+        light.color[0]=std::max(light.color[0],.20f);
+        light.color[1]=std::max(light.color[1],.32f);
+        light.strength*=.70f;
+    }
     if(image.switchIndicator) {
-        light.radius=144;light.strength=1.2f;light.extent=0;
+        // Size the local spill from the lit pixels, independent of housing size.
+        float size=std::clamp(std::sqrt(image.emissionCoverage*image.width*image.height),4.f,20.f);
+        light.radius=48+size;light.strength=.32f+.014f*size;light.extent=size;
+        for(float &channel:light.color)channel=.14f+.86f*channel;
         switchLights.push_back(light);
         return;
+    }
+    if(key[0]==1&&!image.screens.empty()){
+        light.radius=116.f;
+        light.strength*=.62f;
     }
     if(lampFlickers(sector,image)) {light.flickerSector=sector;light.shine=lampShine(sector);}
     surfaceLights.push_back(light);
@@ -333,6 +350,21 @@ void collectFlatLights() {
         float z=sectorHeight(&sector,ceiling)+(ceiling?-8:8);
         for(const auto &sample:flatSamples(i,lump,image))
             surfaceLight({0,i,ceiling,sample.u,sample.v},i,sample.point.x,sample.point.y,z,image,ceiling,256);
+    }
+    // Count live neighbours across sector splits (stairs under one ceiling).
+    // Only nearby tiles at the same height share the lighting budget.
+    std::unordered_map<unsigned,float> bank;
+    auto cell=[](int u,int v){return (unsigned(u)<<16)|(unsigned(v)&65535u);};
+    for(const auto &p:surfaceLights)if(p.facing==1&&p.strength*p.shine>.03f)
+        bank[cell(p.key[3],p.key[4])]=p.z;
+    if(bank.size()<=4)return;
+    for(auto &p:surfaceLights)if(p.facing==1){
+        int nearby=0;
+        for(int u=-2;u<=2;++u)for(int v=-2;v<=2;++v){
+            auto it=bank.find(cell(p.key[3]+u,p.key[4]+v));
+            if(it!=bank.end()&&std::abs(p.z-it->second)<16)++nearby;
+        }
+        if(nearby>4)p.strength/=1.f+.18f*(nearby-4);
     }
 }
 void collectSurfaceLights() {
@@ -405,6 +437,8 @@ void wallLights(const line_t &line,int side,Point a,Point b,float bottom,float t
     const Image &image=wallImage(texturetranslation[tex]);
     float u=units(sides[line.sidenum[side]].textureoffset),len=std::hypot(b.x-a.x,b.y-a.y);
     if(image.emissionWeight<=0||len<=0)return;
+    char name[9];R_TextureName(texturetranslation[tex],name);
+    float radius=!strncmp(name,"DOOR",4)&&Game_GlowKind(name,false)==DOOM_EMISSIVE_LAMP?104.f:224.f;
     float nx=(b.y-a.y)/len,ny=-(b.x-a.x)/len;
     int facing=2+((int)std::lround(std::atan2(ny,nx)/(float)(M_PI/4))+8)%8;
     int firstU=(int)std::ceil((u-image.emissionU)/image.width);
@@ -439,7 +473,7 @@ void wallLights(const line_t &line,int side,Point a,Point b,float bottom,float t
         if(weight>0){
             float t=std::clamp(float(centerU/weight-u)/len,0.f,1.f),z=std::clamp(float(anchor-centerV/weight),bottom,top);
             surfaceLight({1,(int)(&line-lines),side,firstU,firstV,span},int(sides[line.sidenum[side]].sector-sectors),
-                a.x+(b.x-a.x)*t+nx*DOOM_PANEL_OFFSET,a.y+(b.y-a.y)*t+ny*DOOM_PANEL_OFFSET,z,image,facing,224,std::min(top-z,z-bottom));
+                a.x+(b.x-a.x)*t+nx*DOOM_PANEL_OFFSET,a.y+(b.y-a.y)*t+ny*DOOM_PANEL_OFFSET,z,image,facing,radius,std::min(top-z,z-bottom));
         }
         return;
     }
@@ -450,7 +484,7 @@ void wallLights(const line_t &line,int side,Point a,Point b,float bottom,float t
             float z=anchor-image.emissionV-tileV*image.height;
             float extent=std::max(0.0f,std::min({image.height*stepV*0.5f,top-z,z-bottom}));
             surfaceLight({1,(int)(&line-lines),side,tileU,tileV,span},int(sides[line.sidenum[side]].sector-sectors),
-                a.x+(b.x-a.x)*t+nx*DOOM_PANEL_OFFSET,a.y+(b.y-a.y)*t+ny*DOOM_PANEL_OFFSET,z,image,facing,224,extent);
+                a.x+(b.x-a.x)*t+nx*DOOM_PANEL_OFFSET,a.y+(b.y-a.y)*t+ny*DOOM_PANEL_OFFSET,z,image,facing,radius,extent);
         }
     }
 }

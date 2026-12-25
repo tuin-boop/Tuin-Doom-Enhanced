@@ -5,7 +5,8 @@ layout(set=2,binding=0) uniform sampler2D cloud;
 layout(set=2,binding=1) uniform sampler2D depth;
 layout(set=2,binding=2) uniform sampler2D seams;
 layout(set=2,binding=3) uniform sampler2D roomBake;
-layout(std430,set=2,binding=4) readonly buffer Sectors { vec4 sectorInfo[]; };
+layout(set=2,binding=4) uniform sampler2D sunMap;
+layout(std430,set=2,binding=5) readonly buffer Sectors { vec4 sectorInfo[]; };
 layout(std140,set=3,binding=0) uniform Camera CAMERA_BLOCK c;
 layout(location=0) out vec4 outColor;
 float heightFogTau(float oz,float pz,float distance,float density,float falloff,float reference) {
@@ -25,6 +26,109 @@ float airNoise(vec3 p) {
     return mix(mix(mix(airHash(a),airHash(a+x),f.x),mix(airHash(a+y),airHash(a+x+y),f.x),f.y),
                mix(mix(airHash(a+z),airHash(a+x+z),f.x),mix(airHash(a+y+z),airHash(a+x+y+z),f.x),f.y),f.z);
 }
+// Project air samples down the sunlight direction to the visibility
+// map. Require the projected floor to be at the same elevation, so
+// a sunlit yard cannot project its shadow pattern into a basement.
+uint roomAt(vec2 xy){
+    ivec2 cell=ivec2(floor((xy-c.map.xy)*c.map.z));
+    if(any(lessThan(cell,ivec2(0)))||any(greaterThanEqual(cell,textureSize(seams,0))))return 65535u;
+    return uint(round(texelFetch(seams,cell,0).x*65535.0));
+}
+float dustDensity(vec3 p){
+    vec2 uv=p.xy+p.z*vec2(.47,-.73);
+    return .42+textureLod(cloud,uv/105.+c.fog.w*vec2(.018,-.012),0.).r;
+}
+vec4 sunlight(vec3 ray,float stop){
+    vec3 sun=vec3(vUV,vLight);
+    // Outdoor glare belongs to the sun-facing sky. Horizontal bearing
+    // separates opposite views even when the camera is pitched up.
+    float bearing=dot(ray.xy,sun.xy)/max(.001,length(ray.xy)*length(sun.xy));
+    float facing=smoothstep(.04,.94,bearing)*smoothstep(.05,.94,dot(ray,sun));
+    float sum=0.;
+    const float stepSize=20.;
+    float jitter=bayer4(ivec2(gl_FragCoord.xy));
+    for(int i=0;i<32;++i){
+        float base=float(i)*stepSize;
+        if(base>=stop)break;
+        float ds=min(stepSize,stop-base);
+        float t=base+ds*(.2+.6*jitter);
+        vec3 p=c.eye.xyz+ray*t;
+        uint id=roomAt(p.xy);
+        if(id>=vLightMask.y)continue;
+        vec4 room=sectorInfo[id];
+        if(p.z<room.y||p.z>room.z)continue;
+        vec2 foot=p.xy-sun.xy*((p.z-room.y)/max(.1,sun.z));
+        uint target=roomAt(foot);
+        if(target>=vLightMask.y||abs(sectorInfo[target].y-room.y)>6.)continue;
+        vec2 uv=(foot-c.map.xy)*c.map.z/vec2(textureSize(sunMap,0));
+        float vis=textureLod(sunMap,uv,0.).b;
+        if(vis<.01)continue;
+        // Reduce the broad veil over open ground. Keep shafts defined
+        // beside rooflines and other breaks in the sun shadow.
+        float density=dustDensity(p);
+        if(room.w>0.){
+            vec2 side=vec2(-sun.y,sun.x)*48.*c.map.z/vec2(textureSize(sunMap,0));
+            float adjacent=min(textureLod(sunMap,uv+side,0.).b,textureLod(sunMap,uv-side,0.).b);
+            density*=mix(.88,.16,adjacent)*mix(.035,1.,facing);
+        }
+        sum+=vis*density*ds*smoothstep(0.,36.,t)*(1.-smoothstep(384.,640.,t));
+    }
+    float phase=mix(1.,.88/pow(1.1225-.7*dot(ray,sun),1.5),vSun.y);
+    return vec4(vTint*c.fx.x,.24*(1.-exp(-sum*.0038*phase)));
+}
+// Intersect the view ray with a doorway prism or lamp cone's bounding
+// box before integrating. Screen depth clips opaque actors and walls.
+vec4 localLight(vec3 ray,float stop){
+    bool lamp=vSun.y<0.;
+    vec3 axis=lamp?vec3(0,0,-1):vec3(vUV,0);
+    vec3 across=lamp?vec3(1,0,0):vec3(-axis.y,axis.x,0);
+    mat3 basis=transpose(mat3(across,cross(axis,across),axis));
+    vec3 origin=basis*(c.eye.xyz-vTint),dir=basis*ray;
+    vec2 radius=abs(vSun.xy);
+    vec3 inv=1./mix(dir,vec3(.000001),lessThan(abs(dir),vec3(.000001)));
+    vec3 a=(vec3(-radius,0)-origin)*inv,b=(vec3(radius,vLight)-origin)*inv;
+    vec3 lo=min(a,b),hi=max(a,b);
+    float start=max(0.,max(lo.x,max(lo.y,lo.z)));
+    float end=min(stop,min(hi.x,min(hi.y,hi.z)));
+    if(end<=start)discard;
+    vec4 tint=unpackUnorm4x8(vLightMask.x);
+    float ds=(end-start)/10.,sum=0.;
+    for(int i=0;i<10;++i){
+        float t=start+(float(i)+.5)*ds;
+        vec3 q=origin+dir*t;
+        float u=q.z/vLight;
+        vec2 r=abs(q.xy)/radius;
+        float edge=lamp?1.-smoothstep(.15,1.,length(r)/(.30+.70*u)):
+                         1.-smoothstep(.56,1.,max(r.x,r.y));
+        // A ceiling bank starts at its emitting footprint. Round the
+        // corners and spread the light gently as it leaves the panel.
+        if(lamp&&vUV.x>0.){
+            vec2 halfSize=mix(.88*vUV,radius,u);
+            vec2 qEdge=abs(q.xy)/halfSize;
+            edge=1.-smoothstep(.48,1.,length(max(qEdge-.32,vec2(0)))+.32);
+        }
+        if(lamp&&vUV.x<0.){
+            float d=length(vec3(r,2.*u-1.));
+            edge=1.-smoothstep(.06,1.,d);
+            u=0.;
+        }else if(!lamp&&vStatic==1u){
+            float width=radius.x-24.+24.*sqrt(u);
+            edge=(1.-smoothstep(.15,1.,abs(q.x)/width))*(1.-smoothstep(.67,1.,r.y));
+        }
+        if(edge<=0.)continue;
+        vec3 p=c.eye.xyz+ray*t;
+        if(roomAt(p.xy)!=vLightMask.y)continue;
+        sum+=edge*(1.-smoothstep(.04,1.,u))*dustDensity(p)*smoothstep(0.,16.,t);
+    }
+    // Long sightlines through an array should not hit the same opacity
+    // ceiling as a single fixture on every overlapping panel.
+    float opacity=.34;
+    if(lamp&&vUV.x>0.){
+        float tiles=vUV.x*vUV.y/1024.;
+        opacity*=inversesqrt(1.+.38*max(0.,tiles-4.));
+    }
+    return vec4(tint.rgb*c.fx.x,opacity*(1.-exp(-sum*ds*(lamp?.040:(vStatic==1u?.048:.022))*tint.a)));
+}
 void main() {
     float d=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
     float sceneZ=c.projection.z*c.projection.w/(c.projection.w-d*(c.projection.w-c.projection.z));
@@ -33,6 +137,9 @@ void main() {
         vec2 slope=vWorld.xy/c.projection.xy;
         vec3 ray=normalize(c.forward.xyz+c.right.xyz*slope.x+c.up.xyz*slope.y);
         if((vMode&MODE_SUNBEAM)!=0u){
+            float limit=sceneZ/max(.001,dot(ray,c.forward.xyz));
+            if(vSun.x>1.5&&vSun.x<2.5){outColor=sunlight(ray,limit);return;}
+            if(vSun.x>=2.5){outColor=localLight(ray,limit);return;}
             // A stable integration lattice along the ray. Only the density
             // drifts. No temporal jitter or dependence on the camera sector.
             float stop=min(768.0,sceneZ/max(.001,dot(ray,c.forward.xyz)));
@@ -73,8 +180,8 @@ void main() {
                 }
                 if(vSun.y<.5)continue;
                 vec4 vapor=sectorInfo[vLightMask.x+id];
-                if(vapor.w<=0.0)continue;
-                float h=(pos.z-room.y)/vapor.w;
+                if(vapor.w==0.0)continue;
+                float h=(pos.z-room.y)/abs(vapor.w);
                 if(h<0.0||h>=1.0)continue;
                 vec2 uv=pos.xy+pos.z*vec2(.6,-.7);
                 float n=textureLod(cloud,uv/128.0+c.fog.w*vec2(.018,-.012),0.0).r;
@@ -84,7 +191,10 @@ void main() {
                 float density=(1.0-smoothstep(.02,.52+.48*billow,h))*(.46+1.25*billow);
                 density*=1.0-smoothstep(520.0,768.0,t);
                 float amount=density*stepLen*.0042;
-                haze+=vapor.rgb*amount;
+                // Scatter light from the pool near its surface without
+                // increasing extinction or adding another layer of fog.
+                float glow=vapor.w<0.?1.-smoothstep(.0,.78,h):0.;
+                haze+=vapor.rgb*amount*(1.+glow*(.65+.65*billow));
                 tau+=amount;
             }
             float opacity=.74*(1.0-exp(-tau));
@@ -145,13 +255,8 @@ void main() {
                 weight*=saturate(gap/6.0);
             }else{
                 weight*=saturate(gap/24.0)*smoothstep(8.0,40.0,distance)*(1.0-smoothstep(1200.0,1600.0,distance));
-                if(vSun.x<2.5){ // lamp
-                    float edge=max(0.0,1.0-dot(vUV,vUV));
-                    weight*=edge*edge;
-                }else{ // sunlight
-                    float side=1.0-vUV.x*vUV.x;
-                    weight*=side*side*smoothstep(0.0,.08,vUV.y)*(1.0-smoothstep(.55,1.0,vUV.y));
-                }
+                float edge=max(0.0,1.0-dot(vUV,vUV));
+                weight*=edge*edge;
                 if(weight<.0004)discard;
                 vec3 p=(vWorld+vec3(3,1,-10)*c.fog.w)/36.0;
                 weight*=.2+1.45*mix(airNoise(p),airNoise(2.6*p+17.0),.35);
@@ -159,20 +264,7 @@ void main() {
             outColor=vec4(vTint*c.fx.x,weight);
             return;
         }
-        // Sunbeam ribbon (buildShafts), added to the scene: u runs across
-        // (-1..1), v from the floor (0) to past the opening (1). Soft at the
-        // sides, the ends and where it meets geometry, faded near the eye, with
-        // cloud noise drifting up the beam a step per tic. The result keeps
-        // to 1/32 steps on an ordered dither in Doom pixels.
-        float across=1.0-vUV.x*vUV.x;
-        float along=smoothstep(0.0,0.1,vUV.y)*(1.0-smoothstep(0.55,1.0,vUV.y));
-        float near=smoothstep(16.0,80.0,distance)*saturate((sceneZ-layerZ)/24.0);
-        float tic=floor(c.fog.w*35.0);
-        float noise=textureLod(cloud,vec2(dot(vWorld.xy,vec2(0.7071)),vWorld.z-tic*0.35)/112.0,0.0).r;
-        float glow=vLight*across*across*along*near*(0.5+noise)*0.05;
-        glow=floor(glow*32.0+bayer4(ivec2(floor(gl_FragCoord.xy/max(c.fx2.x,1.0)))))/32.0;
-        outColor=vec4(vTint*c.fx.x*transmission,glow);
-        return;
+        discard;
     }
     float soft=saturate((sceneZ-layerZ)/8.0);
     // Suppress sheets edge-on and soften the camera crossing a layer.

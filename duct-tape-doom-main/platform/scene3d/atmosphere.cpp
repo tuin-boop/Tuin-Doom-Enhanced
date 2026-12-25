@@ -3,17 +3,6 @@
 #include "handheld_flashlight.h"
 
 namespace doom3d {
-// Dust scatters sunlight mostly onward: a Henyey-Greenstein lobe (g 0.35,
-// averaging 1 over all directions) brightens beams seen toward the sun, about
-// 1.7x, and dims them from behind, about 0.55x. x, y, z: eye to the point.
-static float sunScatter(float x,float y,float z) {
-    if(!settings.sunScatter)return 1;
-    constexpr float g=0.35f;
-    float distance=std::sqrt(x*x+y*y+z*z);
-    if(distance<1e-3f)return 1;
-    float toward=(x*sunDirection[0]+y*sunDirection[1]+z*sunDirection[2])/distance;
-    return (1-g*g)/std::pow(1+g*g-2*g*toward,1.5f);
-}
 static void lightHaze(const Uniforms &camera) {
     auto halo=[&](const StaticFog &f){
         float radius=std::clamp(f.radius*.18f,12.f,64.f);
@@ -64,13 +53,214 @@ void appendVapor(std::vector<std::array<float,4>> &info){
         auto &m=sectorMist[i];
         if(!m.thick||sectors[i].floorpic==skyflatnum){info.push_back({});continue;}
         auto tint=vaporTint(sectors[i],m);
-        info.push_back({tint[0],tint[1],tint[2],std::min(78.f,ceilZ(&sectors[i])-floorZ(&sectors[i]))});
+        // Negative height tags self-lit vapor in the existing fog pass.
+        // Doom II's cracked red lava is named SLIME09 through SLIME12.
+        int flat=sectors[i].floorpic;
+        const char *name=lumpinfo[firstflat+flat].name;
+        bool red=!strncmp(name,"SLIME09",8)||!strncmp(name,"SLIME10",8)||
+                 !strncmp(name,"SLIME11",8)||!strncmp(name,"SLIME12",8);
+        bool green=liquidLook(flat)==LIQUID_LOOK_THICK&&
+                   m.color[1]>1.2f*std::max(m.color[0],m.color[2]);
+        bool luminous=red||green||liquidLook(flat)==LIQUID_LOOK_HOT;
+        if(red)tint={1.f,.105f,.045f};
+        float height=std::clamp(ceilZ(&sectors[i])-floorZ(&sectors[i]),0.f,78.f);
+        info.push_back({tint[0],tint[1],tint[2],luminous?-height:height});
     }
 }
-// Sunbeam ribbons: each baked shaft as a quad turned about its axis to face
-// the eye, drawn additively after the world without writing depth; mist.frag
-// softens its edges, ends and contact with geometry. Shafts over a floor that
-// has since moved are skipped.
+// A screen rectangle bounds the projection of the volume. The shader
+// intersects the actual prism or cone, including when the eye is inside.
+bool localVolume(const Uniforms &camera,int sector,float x,float y,float z,float nx,float ny,
+                 float reach,float width,float height,float strength,const std::array<float,3> &color,bool strip){
+    if(reach<4||width<3||strength<.02f)return false;
+    bool lamp=height<0;
+    float left=1,right=-1,bottom=1,top=-1;
+    bool behind=false;
+    for(int i=0;i<8;i++){
+        float t=(i&1)?reach:0,w=(i&2)?width:-width,h=(i&4)?height:-height;
+        float dx=x-camera.eye[0]+(lamp?w:nx*t-ny*w);
+        float dy=y-camera.eye[1]+(lamp?((i&4)?-height:height):ny*t+nx*w);
+        float dz=z-camera.eye[2]+(lamp?-t:h);
+        auto dot=[&](const float *a){return dx*a[0]+dy*a[1]+dz*a[2];};
+        float depth=dot(camera.forward);
+        if(depth<=0){behind=true;continue;}
+        float u=dot(camera.right)*camera.projection[0]/depth,v=dot(camera.up)*camera.projection[1]/depth;
+        left=std::min(left,u);right=std::max(right,u);
+        bottom=std::min(bottom,v);top=std::max(top,v);
+    }
+    if(left==1&&right==-1)return false;
+    if(behind){left=bottom=-1;right=top=1;}
+    if(left>=right||bottom>=top)return false;
+    auto channel=[](float f){return unsigned(std::clamp(f,0.f,1.f)*255+.5f);};
+    unsigned tint=channel(color[0])|(channel(color[1])<<8)|(channel(color[2])<<16)|(channel(strength)<<24);
+    auto corner=[&](float u,float v){
+        Vertex out{u,v,0,nx,ny,reach,MODE_SCREEN|MODE_SUNBEAM,x,y,z};
+        out.sunU=width;out.sunV=height;out.statics=strip?1u:0u;
+        out.lightMask[0]=tint;out.lightMask[1]=unsigned(sector);
+        return out;
+    };
+    quad(shaftVertices,corner(left,top),corner(right,top),corner(right,bottom),corner(left,bottom));
+    return true;
+}
+static void lampVolumes(const Uniforms &camera){
+    int count=0;
+    auto emit=[&](float x,float y,float z,float radius,float strength,const std::array<float,3>& color){
+        float dist=std::hypot(x-camera.eye[0],y-camera.eye[1]);
+        if(dist>800||radius<48||strength<.03f)return;
+        int cx=int(std::floor((x-mapOrigin[0])/mapCell)),cy=int(std::floor((y-mapOrigin[1])/mapCell));
+        if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)return;
+        int id=seamCells[size_t(cy)*mapWidth+cx].own;
+        if(id==noSector)return;
+        z=std::min(z,ceilZ(&sectors[id]));
+        float reach=std::min({z-floorZ(&sectors[id]),radius*.8f,192.f});
+        if(reach<16)return;
+        strength*=std::clamp((800-dist)/200,0.f,1.f);
+        // Freestanding lights radiate around the bulb, including above it.
+        float size=std::clamp(radius*.15f,16.f,36.f);
+        std::array<float,3> halo=color;
+        for(auto &c:halo)c=.23f+.77f*c;
+        if(localVolume(camera,id,x,y,z+size,-1,0,2*size,size,-size,.86f*strength,halo))++count;
+    };
+    // Use the live, unmerged ceiling samples in both lighting modes.
+    // The point-light bake also contains monitors and floors, and loses
+    // the footprint when it folds a whole bank of lamps into one point.
+    struct Panel {int id;float x,y,w,h,dist;const SurfaceLight *tile;};
+    static std::vector<Panel> panels;
+    panels.clear();
+    for(size_t i=0;i<surfaceLights.size();){
+        const auto &p=surfaceLights[i++];
+        if(p.key[0]!=0||p.facing!=1||p.strength*p.shine<.03f)continue;
+        int id=p.key[1];
+        // flatSamples is ordered by sector, then texture column and row.
+        // Join complete adjacent columns only, preserving shot-out holes.
+        size_t rows=1,cols=1;
+        auto matches=[&](size_t k,size_t col,size_t row){
+            if(k>=surfaceLights.size())return false;
+            const auto &key=surfaceLights[k].key;
+            return key[0]==0&&key[1]==id&&key[2]==1&&
+                   key[3]==p.key[3]+int(col)&&key[4]==p.key[4]+int(row);
+        };
+        while(matches(i,0,rows)){++rows;++i;}
+        while(matches(i,cols,0)){
+            size_t j=1;
+            while(j<rows&&matches(i+j,cols,j))++j;
+            if(j!=rows||matches(i+j,cols,j))break;
+            i+=rows;++cols;
+        }
+        const auto &image=lumpImage(firstflat+flattranslation[sectors[id].ceilingpic],true);
+        float w=.5f*image.width*cols,h=.5f*image.height*rows;
+        float x=image.width*p.key[3]+w,y=-image.height*p.key[4]-h;
+        float dist=std::hypot(std::max(0.f,std::abs(camera.eye[0]-x)-w),
+                              std::max(0.f,std::abs(camera.eye[1]-y)-h));
+        if(dist<800)panels.push_back({id,x,y,w,h,dist,&p});
+    }
+    std::stable_sort(panels.begin(),panels.end(),[](const Panel &a,const Panel &b){return a.dist<b.dist;});
+    size_t nextPanel=0;
+    auto drawPanels=[&](float distance,int budget){
+      while(count<budget&&nextPanel<panels.size()&&panels[nextPanel].dist<=distance){
+        const auto &panel=panels[nextPanel++];
+        const auto &p=*panel.tile;
+        const auto *sector=&sectors[panel.id];
+        float z=ceilZ(sector),reach=std::min({z-floorZ(sector),p.radius*.8f,192.f});
+        float strength=p.strength*p.shine*std::clamp((800-panel.dist)/200,0.f,1.f);
+        // A bank can span several independent prisms. Reduce each
+        // contribution before the shader saturates the integrated light.
+        float coverage=0;
+        for(const auto &other:panels){
+            if(std::abs(other.tile->z-p.z)>=16)continue;
+            float dx=std::max(0.f,std::abs(panel.x-other.x)-panel.w-other.w);
+            float dy=std::max(0.f,std::abs(panel.y-other.y)-panel.h-other.h);
+            coverage+=other.w*other.h/1024.f*std::clamp(1.f-(dx+dy)/96.f,0.f,1.f);
+            if(coverage>=24)break;
+        }
+        strength=std::min(1.f,strength*1.35f)/(1.f+.23f*std::max(0.f,coverage-4.f));
+        float spread=.32f*reach;
+        if(localVolume(camera,panel.id,panel.x,panel.y,z,panel.w,panel.h,reach,
+                       panel.w+spread,-(panel.h+spread),strength,p.color))++count;
+      }
+    };
+    // Wall fixtures project out along the actual linedef normal. Use
+    // the live tile list so a broken strip stops scattering immediately.
+    enum class Fixture {Strip,Key,Switch,Monitor};
+    struct Strip {const SurfaceLight *p;float distance;Fixture fixture;};
+    static std::vector<Strip> strips;
+    strips.clear();
+    for(const auto &p:surfaceLights){
+        if(p.key[0]!=1||p.strength*p.shine<.03f)continue;
+        float distance=std::hypot(p.x-camera.eye[0],p.y-camera.eye[1]);
+        if(distance>=480)continue;
+        const auto &side=sides[lines[p.key[1]].sidenum[p.key[2]]];
+        int tex=p.key[5]==1?side.toptexture:p.key[5]==2?side.bottomtexture:side.midtexture;
+        if(tex<=0)continue;
+        char name[9];R_TextureName(texturetranslation[tex],name);
+        if(Game_ScreenTexture(name,false)&&!wallImage(texturetranslation[tex]).screens.empty()){
+            if(distance<320)strips.push_back({&p,distance,Fixture::Monitor});
+            continue;
+        }
+        if(doom_emissive_kind(name,false)!=DOOM_EMISSIVE_LAMP)continue;
+        strips.push_back({&p,distance,!strncmp(name,"DOOR",4)?Fixture::Key:Fixture::Strip});
+    }
+    // Both switch states bypass the static bake. Follow the live indicator.
+    for(const auto &p:switchLights){
+        float distance=std::hypot(p.x-camera.eye[0],p.y-camera.eye[1]);
+        if(p.key[0]==1&&distance<320)strips.push_back({&p,distance,Fixture::Switch});
+    }
+    std::sort(strips.begin(),strips.end(),[](const Strip &a,const Strip &b){return a.distance<b.distance;});
+    for(const auto &strip:strips){
+        // Merge the distance-sorted queues, reserving two slots for
+        // standing lamps before spending any spare budget on ceiling banks.
+        drawPanels(strip.distance,8);
+        if(count>=8)break;
+        const auto &p=*strip.p;
+        const auto &line=lines[p.key[1]];
+        float len=std::hypot(units(line.dx),units(line.dy));
+        if(len<1)continue;
+        float sign=p.key[2]?-1.f:1.f;
+        float nx=sign*units(line.dy)/len,ny=-sign*units(line.dx)/len;
+        if((camera.eye[0]-p.x)*nx+(camera.eye[1]-p.y)*ny<0)continue;
+        int id=int(sides[line.sidenum[p.key[2]]].sector-sectors);
+        float gain=p.strength*p.shine*std::clamp((480-strip.distance)/160,0.f,1.f);
+        float w=std::min(len*.5f,32.f);
+        auto tint=p.color;
+        if(tint[2]>.9f&&std::max(tint[0],tint[1])<.25f)tint={.23f,.38f,1.f};
+        if(strip.fixture==Fixture::Monitor){
+            // A shallow pool of tinted air just in front of the picture tube.
+            gain=std::min(.34f,gain*1.6f)*std::clamp((320-strip.distance)/96,0.f,1.f);
+            if(localVolume(camera,id,p.x-nx*DOOM_PANEL_OFFSET,p.y-ny*DOOM_PANEL_OFFSET,p.z,
+                           nx,ny,40.f,std::min(w+8.f,36.f),std::clamp(p.extent,10.f,24.f),gain,tint,true))++count;
+            continue;
+        }
+        if(strip.fixture==Fixture::Switch){
+            float size=10.f+p.extent*.6f;
+            gain*=std::clamp((320-strip.distance)/96,0.f,1.f);
+            if(localVolume(camera,id,p.x-nx*DOOM_PANEL_OFFSET,p.y-ny*DOOM_PANEL_OFFSET,p.z,
+                           nx,ny,32.f,size,size,gain,tint,true))++count;
+            continue;
+        }
+        // Short walls often show only the upper part of a 128-unit
+        // strip. Its full-texture centroid can land down by the floor.
+        float z=p.z,h=std::clamp(p.extent,12.f,64.f);
+        if(!line.backsector&&len<=32){
+            float bottom=floorZ(&sectors[id]),top=ceilZ(&sectors[id]);
+            if(top-bottom<=128){z=(bottom+top)*.5f;h=(top-bottom)*.5f;}
+        }
+        if(h>=3&&localVolume(camera,id,p.x-nx*DOOM_PANEL_OFFSET,p.y-ny*DOOM_PANEL_OFFSET,z,
+                       nx,ny,strip.fixture==Fixture::Key?60.f:80.f,w+24,h,gain*1.5f,tint,true))++count;
+    }
+    drawPanels(800,8);
+    if(bakeOnlyActive){
+        for(int i=0;i<firstWindowSource&&i<int(bakeSources.size())&&count<10;++i){
+            if(bakeSourceKeys[i][0]!=0)continue; // merged surface, handled above
+            const auto &p=bakeSources[i];
+            emit(p.x,p.y,p.z,p.radius,p.strength*groupFlicker(sourceGroups[i]),{p.color[0],p.color[1],p.color[2]});
+        }
+    }else for(unsigned i=0;i<flashes.count&&count<10;++i){
+        const auto &p=flashes.lights[i];
+        if(lightKinds[i]!=I_RENDER3D_LIGHT_DECORATION)continue;
+        if(p.direction[3]<0||fogOnly[i])continue;
+        emit(p.position[0],p.position[1],p.position[2],p.position[3],p.strength,{p.color[0],p.color[1],p.color[2]});
+    }
+    drawPanels(800,10);
+}
 void buildShafts(const Uniforms &camera) {
     shaftVertices.clear();
     if(!handheldFlashlightBeam.empty()&&(handheldFlashlightBeam.front().mode==MODE_SCREEN||handheldFlashlightBeam.front().mode==MODE_SUNBEAM))
@@ -88,29 +278,16 @@ void buildShafts(const Uniforms &camera) {
             }
         }
     }
-    if(!settings.sunShafts||!settings.sun||sunLevel<=0||camera.effects[2]!=0)return;
-    const float *d=sunDirection,*eye=camera.eye;
-    for(const SunShaft &s:sunShafts) {
-        if(std::fabs(floorZ(&sectors[s.sector])-s.z)>1)continue;
-        float half=s.length*0.5f,mid[3]={s.x+d[0]*half-eye[0],s.y+d[1]*half-eye[1],s.z+d[2]*half-eye[2]};
-        float distance=std::sqrt(mid[0]*mid[0]+mid[1]*mid[1]+mid[2]*mid[2]);
-        if(distance>1600||mid[0]*camera.forward[0]+mid[1]*camera.forward[1]+mid[2]*camera.forward[2]<-half)continue;
-        float side[3]={d[1]*mid[2]-d[2]*mid[1],d[2]*mid[0]-d[0]*mid[2],d[0]*mid[1]-d[1]*mid[0]};
-        float across=std::sqrt(side[0]*side[0]+side[1]*side[1]+side[2]*side[2]);
-        if(across<1e-3f)continue;
-        // Seen down the axis a ribbon turns edge-on, so it fades out.
-        float facing=std::min(1.0f,across/distance*2.5f),far=std::clamp((1600-distance)/500,0.0f,1.0f);
-        float alpha=s.strength*facing*far;
-        if(alpha<0.02f)continue;
-        for(float &c:side)c*=14/across;
-        auto vertex=[&](float u,float v) {
-            float t=v*s.length,x=s.x+d[0]*t+side[0]*u,y=s.y+d[1]*t+side[1]*u,z=s.z+d[2]*t+side[2]*u;
-            Vertex out={x,y,z,u,v,alpha*sunScatter(x-eye[0],y-eye[1],z-eye[2]),MODE_SUNBEAM};
-            if(settings.quakeVrRoomFog){out.sunU=4;out.light*=.12f;}
-            out.red=sunTint[0];out.green=sunTint[1];out.blue=sunTint[2];
-            return out;
-        };
-        quad(shaftVertices,vertex(-1,0),vertex(1,0),vertex(1,1),vertex(-1,1));
+    if(!seamTexture||camera.effects[2]!=0)return;
+    if(settings.volumetricDoor)doorwayVolumes(camera);
+    if(settings.volumetricLamps)lampVolumes(camera);
+    if(settings.volumetricSun&&sunLevel>0&&contactTexture){
+        for(Point p:{Point{-1,-1},Point{3,-1},Point{-1,3}}){
+            Vertex v{p.x,p.y,0,sunDirection[0],sunDirection[1],sunDirection[2],MODE_SCREEN|MODE_SUNBEAM,
+                     sunTint[0]*sunLevel,sunTint[1]*sunLevel,sunTint[2]*sunLevel};
+            v.sunU=2;v.sunV=float(settings.sunScatter);v.lightMask[1]=unsigned(numsectors);
+            shaftVertices.push_back(v);
+        }
     }
 }
 void buildMist(const Uniforms &camera) {
@@ -201,7 +378,7 @@ void buildHeat(const Uniforms &camera) {
 void buildDust(const Uniforms &camera) {
     if(!settings.dust||camera.effects[2]!=0||seamCells.empty())return;
     const Flash *beam=flashlightOn&&flashes.count&&flashes.lights[0].direction[3]>0?&flashes.lights[0]:nullptr;
-    bool sun=settings.sun&&sunLevel>0&&!contactCells.empty();
+    bool sun=(settings.sun||settings.volumetricSun)&&sunLevel>0&&!contactCells.empty();
     float focal=std::max(1.f,camera.fx2[0]*100.f*camera.projection[1]);
     // A denser, independent field of fine grains only inside the flashlight.
     auto field=[&](bool fine){

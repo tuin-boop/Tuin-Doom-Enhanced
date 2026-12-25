@@ -6,6 +6,17 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 25, 2026   BUILD 2026.12.25.3",
+        "VOLUMETRIC LIGHTING",
+        "Sunlight, doorway light and artificial lights work independently of fog. Standard and Explosive 2.0 enable all three. Find them in F4 under Advanced options, Atmosphere, Air.",
+        "LAMPS AND SCREENS",
+        "Wide fixtures spread light across their width. Dense banks cast less glare. Key strips, switches and monitors cast a softer glow close to the wall.",
+        "LIQUID LAB",
+        "Load LiquidLab.wad with Doom II and start MAP01. Follow the pools to the ceiling lights, 40 working buttons and computer gallery.",
+        "TALLY INPUT",
+        "Quick left clicks now advance the tally with a controller connected.",
+        "SKY FIXES",
+        "Outdoor walls stay visible beside low sky edges. Sunlight follows one direction. Authored episodes and Legacy atmospheric fog start off.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.2",
         "SIGIL AND SIGIL II",
         "Select Ultimate Doom and add either episode or both. SIGIL II now appears under New Game even when SIGIL is absent. The launcher keeps the correct IWAD selected for both episodes.",
@@ -126,11 +137,17 @@ static void patchNotesKey(int key){
 static void drawPatchNotes(unsigned *pixels){
     image=pixels;loadFont();preparePatchNotes();fill(0,0,width,height,0xf008080b);
     doomHomeText("LATEST CHANGES",40,22,3,0xffff5438);
-    doomHomeText("TUIN ENGINE - LATEST BUILD",40,62,1,0xffd5bd98);
+    doomHomeText("CYAN = TUIN FEATURES",40,62,1,tuinColor);
     fill(40,84,560,1,0xff6a2424);
     for(int row=0;row<patchNotesVisible;++row){int at=patchNotesScroll+row;if(at>=int(patchNotesRows.size()))break;
         const auto &line=patchNotesRows[at];bool heading=line.rfind("DECEMBER",0)==0||line.rfind("LATEST:",0)==0;
-        doomHomeText(line,40,100+row*16,1,heading?0xffff7560:0xffe6e1d8);
+        bool tuin=line=="VOLUMETRIC LIGHTING"||line=="LAMPS AND SCREENS"||line=="LIQUID LAB"||
+            line=="TALLY INPUT"||line=="SKY FIXES"||line=="GAME PICKER"||line=="CAMPAIGN SAVES"||
+            line=="PSX-STYLE FILTER"||line=="DESTRUCTION 2.0"||line=="NETMODE RESPAWN FIX"||
+            line=="DRYING TOXIC WASTE"||line=="BARREL EXPLOSIONS"||line=="CONTROLLER TALLY CONFIRM"||
+            line=="ULTRA-VIOLENCE II"||line=="CREDITS AND LICENCES"||line=="PARTICLES AND CONTACT SHADING"||
+            line.find("DOOR SHIELDS")!=std::string::npos||line.find("OPTIONS AND SMOOTHER DESTRUCTION")!=std::string::npos;
+        doomHomeText(line,40,100+row*16,1,tuin?tuinColor:heading?0xffff7560:0xffe6e1d8);
     }
     fill(40,347,560,1,0xff6a2424);
     doomHomeText("ARROWS / PGUP / PGDN / WHEEL: SCROLL",40,359,1,0xffc7ba9b);

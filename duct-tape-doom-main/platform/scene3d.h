@@ -91,7 +91,7 @@ struct Settings {
     float fov=90;
     float flashlightTintGain=1;
     float flashlightSway=100;
-    int emissive=1, fog=1, palette=0;
+    int emissive=1, fog=0, palette=0;
     int voxelModels=1,voxelEyes=1;
     int monsterScanner=0;
     int pda=1; // Optional first-hit monster identification panel.
@@ -157,7 +157,7 @@ struct Settings {
     int softParticles=1,litParticles=1,dynamicAO=1;
     int dust=1; // Drifting specks in room light, sunbeams and the flashlight beam.
     int embers=1; // A few sparks rising from flames, blown along by the game's wind.
-    int authored=1; // Authored episodes (Game_Mood): hand-picked looks for the game's own maps (DOOM's E1 night in the rain); off: the derived look everywhere.
+    int authored=0; // Authored episodes (Game_Mood): hand-picked looks for the game's own maps (DOOM's E1 night in the rain); off: the derived look everywhere.
     int weather=1; // Rain under the sky: 0 never, 1 where an authored episode has it, 2 always.
     int wornPlates=1; // Plain metal plates (Game_WornPlate) show years of use: grime in the seams, dull blotches, scuffs near the floor.
     int windowStreaks=1; // Dark rain runs down the outside walls below windows, rusty on metal; inside too once rain blows through a broken one.
@@ -180,7 +180,7 @@ struct Settings {
     int glowEdges=1; // Walls meeting nukage, slime or lava take the strip the game paints on its edge textures.
     int shoreRipples=1; // Liquids ripple a little where they meet walls, each in its own way.
     int sunDisc=1; // A faint sun in the sky where the baked sunlight comes from.
-    int sunShafts=1; // Soft sunbeams slanting down through ceiling holes and windows, with the dust motes in them.
+    int volumetricSun=1,volumetricDoor=1,volumetricLamps=1;
     int sunScatter=1; // Sunbeams glow brighter seen toward the sun and fainter from behind it.
     int glossyScreens=1; // Monitor glass found in computer textures bulges, refracts the screen behind it and catches light.
     int liveReadouts=1; // The LED readouts painted into computer textures change their cells now and then (doom_screen_readouts).
@@ -301,7 +301,7 @@ extern std::vector<Vertex> rubbleEmissionVertices;
 // Liquid crests (splash rings, shore ripples): brighten what is under them by
 // one plus their color (crestPipeline).
 extern std::vector<Vertex> crestVertices;
-// Sunbeam ribbons, drawn additively in the mist pass.
+// Depth-clipped light volumes drawn additively in the mist pass.
 extern std::vector<Vertex> shaftVertices;
 // Sky ceilings and sky walls, drawn into depth with the sky shader.
 extern std::vector<Vertex> skyVertices;

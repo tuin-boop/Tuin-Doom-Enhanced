@@ -65,7 +65,10 @@ void main() {
         if(uiCoverage(vUV)<.01&&uiCoverage(snapped)<.01)sceneUV=snapped;else chunky=false;
     }
     vec4 color=chunky?texelFetch(image,clamp(ivec2(sceneUV*vec2(textureSize(image,0))),ivec2(0),textureSize(image,0)-1),0):textureLod(image,vUV,0.0);
-    if(c.style.z>.5&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
+    // 253 marks a sky receiver, 254 an enhanced liquid. Both are
+    // outside the heat-haze range. Test before any photo or heat effects.
+    bool sky=abs(color.a*255.-253.)<.5;
+    if(c.style.z>.5&&!sky&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
     if(photo.x>0.5&&photo.y>0.0){
         float z=photoZ(vUV),coc=clamp(abs(z-photo.z)/max(z,1.0)*photo.y*5.0,0.0,12.0);
         vec3 sum=color.rgb;float total=1.0;
@@ -103,18 +106,27 @@ void main() {
         vec3 glow=textureLod(bloom,sceneUV,0.0).rgb*(1.0-coverage)*0.8;
         color.rgb=1.0-(1.0-color.rgb)*exp(-glow);
     }
-    // Detailed skies and enhanced liquids keep continuous cloud and haze gradients. They
-    // are marked with alpha 254/255, below the heat-haze threshold; solid
-    // world surfaces retain their palette option and ordinary alpha.
-    bool continuousColor=color.a>0.995&&color.a<0.998;
-    if((c.materials.w>0.0&&!continuousColor)||(retro&&chunky)) color.rgb=texelFetch(paletteLUT,ivec3(round(saturate(color.rgb)*31.0)),0).rgb;
+    // Detailed skies and enhanced liquids keep continuous cloud and haze gradients.
+    // Retain the palette for classic skies.
+    bool continuousColor=(sky&&c.skyLayers.w>0.)||(color.a>0.995&&color.a<0.998);
+    if((c.materials.w>0.0&&!continuousColor)||(retro&&chunky)){
+        vec3 src=saturate(color.rgb);
+        vec3 nearest=texelFetch(paletteLUT,ivec3(round(src*31.0)),0).rgb;
+        // A missing blue-grey ramp can turn a shaft into a hard silhouette.
+        // Keep close palette matches, easing out only large blue errors.
+        if(!(retro&&chunky)){
+            float blue=smoothstep(.01,.07,src.b-max(src.r,src.g));
+            float error=smoothstep(.035,.105,distance(src,nearest));
+            nearest=mix(nearest,src,blue*error);
+        }
+        color.rgb=nearest;
+    }
     if(hsvAdjust.x>.5&&uiCoverage(vUV)<.01){
         // GZDoom's scene shader excludes HUD/menu layers. Use drawable pixel
         // coordinates (bottom-up like gl_FragCoord in the supplied shader).
         vec2 pixel=floor(vec2(gl_FragCoord.x,hsvPattern.w-gl_FragCoord.y)/max(1.,floor(hsvPattern.x)));
         color.rgb=clamp(hsvd_colround(pixel,vec4(clamp(color.rgb,0.,1.),1.)).rgb,0.,1.);
     }
-    if(c.style.z>.5&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
     if(photo.x>0.5){
         float l=dot(color.rgb,vec3(.2126,.7152,.0722));
         if(photo.w==1.0)color.rgb=vec3(l);

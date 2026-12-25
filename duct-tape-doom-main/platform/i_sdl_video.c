@@ -446,6 +446,19 @@ void I_TestControllerGestureInput(void){
     }
     for(int tick=0;tick<12;++tick)WI_Ticker();if(gameaction!=ga_worlddone)I_Error("Controller A did not advance through tally");
     sampleGamepad(false);D_ProcessEvents();G_BuildTiccmd(&command);if(command.buttons&BT_USE)I_Error("Focus loss left tally A held");
+    SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_SOUTH,false);SDL_UpdateJoysticks();
+    gameaction=ga_nothing;WI_Start(&tally);
+    for(int press=0;press<3 && gameaction==ga_nothing;++press){
+        post(ev_mouse,1,0,0);post(ev_mouse,0,0,0);
+        sampleGamepad(true);D_ProcessEvents();G_BuildTiccmd(&command);players[consoleplayer].cmd=command;
+        if(!(command.buttons&BT_ATTACK))I_Error("Short mouse click lost with gamepad attached");
+        WI_Ticker();
+        G_BuildTiccmd(&command);players[consoleplayer].cmd=command;
+        if(command.buttons&BT_ATTACK)I_Error("Tally mouse click stuck");
+        WI_Ticker();
+    }
+    for(int tick=0;tick<12;++tick)WI_Ticker();
+    if(gameaction!=ga_worlddone)I_Error("Mouse did not advance tally with controller attached");
     gamestate=oldState;gameaction=oldAction;menuactive=oldMenu;paused=oldPause;
     SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_SOUTH,false);SDL_UpdateJoysticks();
     puts("PASS controller tally: real A/South input, count completion, release-between-presses, next-stage advance and focus cleanup");

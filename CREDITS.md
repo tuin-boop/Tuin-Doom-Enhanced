@@ -8,6 +8,10 @@ Press **F7 on the title/menu screen** for the embedded credits and licence viewe
 - **Robert Heidenreich and Duct-Tape DOOM/DERP contributors** — original engine, renderer and its lighting, reflections, environment and audio foundations. Required attribution: **Duct-Tape DOOM — https://github.com/robongrui/duct-tape-doom**. The original GPL-3.0 notice and attribution term are retained.
 - **id Software** — original DOOM engine source, GPL-2.0-or-later, used here under GPL-3.0. Original game data retains its own rights and is supplied externally.
 
+## Tuin lighting and test maps
+
+Tuin / tuin-boop designed and tested the volumetric lighting and Liquid Lab galleries with implementation assistance from OpenAI Codex. The work includes directional sunlight, light through opening doors, fixture sizing, light balancing for lamp banks, and local glow for key markers, switches and monitors. Liquid Lab uses artwork from the player's Doom II IWAD.
+
 ## Tuin feature development
 
 **Tuin / tuin-boop, with OpenAI Codex implementation assistance** — Destruction 2.0 and its engine integration: wall/floor excavation, material interiors and resistance, cumulative door damage, physical debris, support/collapse behavior, crater clipping and performance work that spreads builds/clipping over frames and reuses unchanged sections. This credit also covers the Tuin-specific door shields and the integration of surface-wrapping cosmetic impacts.

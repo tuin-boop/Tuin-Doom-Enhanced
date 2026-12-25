@@ -441,7 +441,7 @@ static void startLevel() {
 static bool levelPending() {return levelSerial!=r_levelserial||floors.empty();}
 bool bakesPending() {
     return (settings.bakedLights&&lightBakeKey!=lightBakeInputs())||(settings.bounce&&bounceKey!=bounceInputs())||
-        ((settings.skyLight||settings.bakedAO)&&ambientKey!=bakeThingsKey)||(settings.lightFlow&&flowKey!=flowInputs())||(settings.sun&&!sunBaked);
+        ((settings.skyLight||settings.bakedAO)&&ambientKey!=bakeThingsKey)||(settings.lightFlow&&flowKey!=flowInputs())||((settings.sun||settings.volumetricSun)&&!sunBaked);
 }
 bool loadPending() {return worldPending&&(levelPending()||settings.thingShadows!=bakeThingsKey||bakesPending());}
 // What this frame builds and bakes, for the loading bar. A new level resets
@@ -449,7 +449,7 @@ bool loadPending() {return worldPending&&(levelPending()||settings.thingShadows!
 static void planStages(bool level) {
     bool lights=settings.bakedLights&&(level||lightBakeKey!=lightBakeInputs());
     planLoading(LoadStage::Map,level);planLoading(LoadStage::Textures,level);
-    planLoading(LoadStage::Sun,settings.sun&&(level||!sunBaked));
+    planLoading(LoadStage::Sun,(settings.sun||settings.volumetricSun)&&(level||!sunBaked));
     planLoading(LoadStage::Lights,lights);
     planLoading(LoadStage::Grid,settings.bakedLights&&settings.gridSpriteLight&&(lights||staticSerial!=lightBakeSerial));
     planLoading(LoadStage::Bounce,settings.bounce&&(level||lights||bounceKey!=bounceInputs()));
@@ -632,10 +632,11 @@ FrameView prepareFrame(int w,int h) {
         if(!level)planStages(false);
         relightMovingSectors();
         stamp(0);
-        if(settings.sun&&!sunBaked)bakeSun();
-        bool sun=settings.sun&&sunLevel>0;
+        if((settings.sun||settings.volumetricSun)&&!sunBaked)bakeSun();
+        // Keep the sky and shafts on one sun even without surface shadows.
+        bool sun=(settings.sun||settings.volumetricSun)&&sunLevel>0;
         for(int c=0;c<3;++c)camera.sun[c]=sun?sunTint[c]:0;
-        camera.sun[3]=sun?sunLevel:0;
+        camera.sun[3]=settings.sun&&sun?sunLevel:0;
         camera.fx2[2]=sunYaw;camera.fx2[3]=sun&&settings.sunDisc?sunGlow:0;
         // outdoor: shade, sun gain, sky color share, the sun disc's height (Game_Sun).
         game_sun game;Game_Sun(&game);

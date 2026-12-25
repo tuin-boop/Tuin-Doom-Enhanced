@@ -188,6 +188,8 @@ void main() {
     vec4 fog=fogAlong(c.eye.xyz+ray*2000.0);
     color.rgb=(color.rgb*fog.a+fog.rgb)*c.fx.x;
     // Mirror pass (world.frag): the sky is far, but stays a faint reflection.
-    color.a=(c.water.z==0.0&&c.water.w>0.0)?0.35:(c.skyLayers.w>0.0?254.0/255.0:1.0);
+    // Sky portals write real depth to hide geometry. Reserve alpha 253
+    // for them so contact AO ignores the invisible portal edges.
+    color.a=(c.water.z==0.0&&c.water.w>0.0)?0.35:253.0/255.0;
     outColor=color;
 }

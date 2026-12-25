@@ -501,12 +501,13 @@ static void drawMistPass(SDL_GPUCommandBuffer *render,SDL_GPURenderPass *pass,co
     SDL_PushGPUFragmentUniformData(render,0,&camera,sizeof(camera));
     SDL_GPUTextureSamplerBinding mist[]={{gpu(cloudTexture),linearRepeat},{msaa?sceneDepth:depthTexture,nearestClamp},
         {seamTexture?gpu(seamTexture):dummySeam,nearestClamp},
-        {flatLightTexture?gpu(flatLightTexture):dummyBake,linearClamp}};
+        {flatLightTexture?gpu(flatLightTexture):dummyBake,linearClamp},
+        {contactTexture?gpu(contactTexture):dummyContact,linearClamp}};
     bindMistSectors(pass);
-    SDL_BindGPUFragmentSamplers(pass,0,mist,4);
+    SDL_BindGPUFragmentSamplers(pass,0,mist,5);
     drawVertices(pass,mistVertices);
     if(!shaftVertices.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass,shaftPipeline);bindMistSectors(pass);SDL_BindGPUFragmentSamplers(pass,0,mist,4);
+        SDL_BindGPUGraphicsPipeline(pass,shaftPipeline);bindMistSectors(pass);SDL_BindGPUFragmentSamplers(pass,0,mist,5);
         drawVertices(pass,shaftVertices);
     }
 }

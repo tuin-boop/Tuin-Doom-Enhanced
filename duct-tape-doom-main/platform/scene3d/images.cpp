@@ -279,6 +279,17 @@ static std::vector<byte> emissionMask(const char *name,bool flat,int w,int h,con
     int kind=Game_GlowKind(name,flat);
     for(size_t i=0;i<mask.size();++i)
         mask[i]=doom_emissive_pixel(kind,palette+pixels[2*i]*3,pixels[2*i+1]);
+    // The blue key lamps in particular sit below the generic bright
+    // strip threshold. Pick up their colored lenses, leaving metal dark.
+    if(!flat&&kind==DOOM_EMISSIVE_LAMP&&!strncmp(name,"DOOR",4)){
+        for(size_t i=0;i<mask.size();++i){
+            if(!pixels[2*i+1])continue;
+            const byte *rgb=palette+pixels[2*i]*3;
+            int r=rgb[0],g=rgb[1],b=rgb[2];
+            int lens=std::max({r-2*std::max(g,b),b-2*std::max(r,g),std::min(r,g)-2*b});
+            if(lens>32)mask[i]=std::max(mask[i],byte(std::min(255,(lens-32)*4)));
+        }
+    }
     if(!flat && doom_switch_texture(name)) {
         char companion[9];strcpy(companion,name);
         companion[2]=name[2]=='1'?'2':'1';
@@ -362,6 +373,13 @@ Image &wallImage(int index) {
     int next;bool animated=P_PicAnimationNext(true,index,&next)>0;
     Image &image=speckledPanel(images.emplace(index,upload(w,h,pixels.data(),0,0,glowing?mask.data():nullptr,nullptr,
         glass.empty()?nullptr:glass.data(),true)).first->second,name,false);
+    // Key strips come in pairs. Keep the lamp face bright while
+    // softening the spill and retaining the WAD's dominant hue.
+    if(Game_GlowKind(name,false)==DOOM_EMISSIVE_LAMP&&!strncmp(name,"DOOR",4)&&image.emissionWeight>0){
+        auto &c=image.emissionColor;
+        for(float &channel:c)channel=.18f+.82f*channel;
+        image.emissionWeight=std::clamp(image.emissionWeight,.45f,.65f);
+    }
     image.switchIndicator=doom_switch_texture(name);
     if(image.leaded)return withLeadedRelief(withGlassFrame(image,frame));
     return withRelief(withGlassFrame(image,frame),image.opaque&&!animated?wallTiles:nullptr);

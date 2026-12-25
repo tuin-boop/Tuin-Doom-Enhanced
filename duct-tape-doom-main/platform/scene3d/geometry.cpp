@@ -441,6 +441,47 @@ static const std::vector<float> &skyTops(float fraction) {
             for(int r=0;r<(sf.rotate?8:1);++r)skyTop[i]=std::max(skyTop[i],z+units(spritetopoffset[sf.lump[r]])+1);
         }
     }
+    // A low sky strip beside a taller exterior wall can cut off the
+    // wall before the sightline reaches it. Move the sky mask up to
+    // the adjoining wall's height. wallGeometry closes the gap above
+    // the low perimeter with sky, leaving the actual walls unchanged.
+    static int boundaryLevel=-1;
+    static std::vector<std::pair<int,int>> corners;
+    if(boundaryLevel!=r_levelserial){
+        boundaryLevel=r_levelserial;
+        corners.clear();
+        std::vector<std::vector<int>> ends(numvertexes);
+        for(int i=0;i<numlines;++i){
+            const line_t &wall=lines[i];
+            if(wall.backsector||!wall.frontsector||wall.sidenum[0]<0||
+               sides[wall.sidenum[0]].midtexture<=0)continue;
+            for(auto *v:{wall.v1,wall.v2})
+                ends[v-vertexes].push_back(int(wall.frontsector-sectors));
+        }
+        for(int i=0;i<numlines;++i){
+            const line_t &edge=lines[i];
+            if(!edge.frontsector||!edge.backsector||edge.frontsector==edge.backsector)continue;
+            int a=int(edge.frontsector-sectors),b=int(edge.backsector-sectors);
+            for(auto *v:{edge.v1,edge.v2}){
+                const auto &walls=ends[v-vertexes];
+                if(std::find(walls.begin(),walls.end(),a)==walls.end()||
+                   std::find(walls.begin(),walls.end(),b)==walls.end())continue;
+                corners.emplace_back(a,b);
+                break;
+            }
+        }
+    }
+    // Heights may change with lifts and doors. Use only actual ceilings
+    // so the adjustment cannot propagate across a chain of sky sectors.
+    for(const auto &corner:corners){
+        int a=corner.first,b=corner.second;
+        if(sectors[a].ceilingheight>sectors[b].ceilingheight)std::swap(a,b);
+        const sector_t &low=sectors[a],&high=sectors[b];
+        if(low.ceilingpic!=skyflatnum||high.ceilingpic!=skyflatnum||
+           low.floorheight!=high.floorheight||low.ceilingheight<=low.floorheight||
+           low.ceilingheight==high.ceilingheight)continue;
+        skyTop[a]=std::max(skyTop[a],ceilZ(&high));
+    }
     return skyTop;
 }
 // Floors and ceilings, batched per flat; sky flats go into skyVertices.

@@ -223,7 +223,7 @@ vec3 litTower(vec3 color,float y,float fromTop,int ring,vec3 p,vec3 o,ivec2 size
     vec2 at=vec2(aroundU(p.xy,size),y);
     vec4 baked=lightBlend(at,0,size)*1.5,snowBake=lightBlend(at,1,size);
     vec2 light=ring==0?baked.rg:baked.ba,snowAt=ring==0?snowBake.rg:snowBake.ba;
-    float on=(ring==0?0.85:0.5)*saturate(c.sun.w*1.5);
+    float on=(ring==0?0.85:0.5)*sunOn();
     vec3 skyTint=mix(vec3(1.0),c.fx.yzw/max(max(c.fx.y,c.fx.z),max(c.fx.w,1e-3)),0.3);
     vec3 sunTint=mix(vec3(1.0),c.sun.rgb/max(max(c.sun.r,c.sun.g),max(c.sun.b,1e-3)),0.6);
     vec3 lit=mix(light.y*skyTint,0.45*light.y*skyTint+0.95*light.x*(1.0-0.65*towerShadow(p))*sunTint,on);   // the deck's shadows sliding over (sky/clouds.glsl)

@@ -6,9 +6,13 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [volumetric lighting update](docs/changes/RELEASE-2026-12-25.3.md) adds sunlight, doorway shafts and localized lamp and monitor glow. Try the expanded [Liquid Lab](test-maps/LiquidLab.wad) on Doom II MAP01. Follow the pools to the ceiling fixtures, switch hall and computer gallery. Cyan highlights mark Tuin additions in F4 options, F6 patch notes and F7 credits.
+
 The [SIGIL II and atmosphere update](docs/changes/RELEASE-2026-12-25.2.md) fixes episode selection for SIGIL II and adds three independent graphics options. Select Ultimate Doom and add either SIGIL episode or both.
 
 The [game picker and campaign saves update](docs/changes/RELEASE-2026-12-25.1.md) adds a classic startup menu, separate save slots for each campaign and an optional PSX-style filter. **Older shared saves stay on disk and no longer appear in the launcher's games.**
+
+Under **F4 > Advanced options > Atmosphere > Air**, try **Volumetric sunlight**, **Volumetric doorway light** and **Volumetric artificial lights**. Standard and 2.0 enable all three by default. Each works independently with all fog disabled. Sunlight replaces the old sunbeam strips and uses the sun visibility map even with Sun shadows off. Authored episodes start off. Enabling them can hide the sun during storms. Doorway light needs a brighter room on the other side. Lamps cast soft colored cones.
 
 Under **F4 > Advanced options > Atmosphere > Particles and contact shading**, enable **Soft particles** for softer intersections with walls and floors, **Lit particles** for smoke and spray that react to room lights and the flashlight, or **Dynamic ambient occlusion** for contact shading from visible surfaces. New profiles, Standard and Explosive 2.0 enable all three. Classic switches them off. Each option works independently with Destruction 2.0 disabled. Dynamic ambient occlusion uses screen depth, so details outside the view cannot contribute.
 

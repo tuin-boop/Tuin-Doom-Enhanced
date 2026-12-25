@@ -104,4 +104,4 @@ vec3 weatherTinted(vec3 cloud) {
     return mix(cloud,c.fallColor.rgb*(0.4+dot(cloud,vec3(0.299,0.587,0.114))),0.6);
 }
 // A low sun on what stands in the air: how strongly, what the weather lets by.
-float lowLight() {return lowSun()*saturate(c.sun.w*1.5)*(1.0-0.9*volumeWeather().y);}
+float lowLight() {return lowSun()*sunOn()*(1.0-0.9*volumeWeather().y);}

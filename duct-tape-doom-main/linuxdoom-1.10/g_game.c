@@ -296,6 +296,7 @@ boolean         gamekeydown[NUMKEYS];
 int             turnheld;				// for accelerative turning
 
 boolean		mousearray[4];
+static boolean tallyClick;
 boolean*	mousebuttons = &mousearray[1];		// allow [-1]
 
 // mouse values are used once
@@ -470,6 +471,11 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	dclicks = 0;
     }
 
+    // Physical left click confirms independently of weapon/tool bindings.
+    if (gamestate==GS_INTERMISSION && !menuactive && !paused && (tallyClick || mousebuttons[0]))
+        cmd->buttons |= BT_ATTACK;
+    tallyClick=false;
+
     // chainsaw overrides
     for (i=0 ; i<NUMWEAPONS-1 ; i++)
 	if (key_weapon[i]&&gamekeydown[key_weapon[i]])
@@ -635,6 +641,7 @@ void G_DoLoadLevel (void)
     joyxmove = joyymove = 0;
     mousex = mousey = 0;
     sendpause = sendsave = paused = false;
+    tallyClick=false;
     memset (mousearray, 0, sizeof(mousearray));
     memset (joyarray, 0, sizeof(joyarray));
 }
@@ -716,6 +723,10 @@ boolean G_Responder (event_t* ev)
 	return false;   // always let key up events filter down
 
       case ev_mouse:
+        // Keep a short press even if SDL delivers both edges in one tic.
+        if (gamestate==GS_INTERMISSION && !menuactive && !paused &&
+            (ev->data1&1) && !mousebuttons[0])
+            tallyClick=true;
 	mousebuttons[0] = ev->data1 & 1;
 	mousebuttons[1] = ev->data1 & 2;
 	mousebuttons[2] = ev->data1 & 4;

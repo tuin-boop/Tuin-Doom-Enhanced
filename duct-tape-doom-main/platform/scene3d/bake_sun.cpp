@@ -17,7 +17,6 @@ float sunElevation=40*doomPi/180,sunDiscElevation=40*doomPi/180,sunShade=0.3f,su
 // enclosed it is: indoor lines lead into non-sky sectors.
 struct SkyOpening { float edge=0; std::vector<std::pair<const sector_t*,float>> indoor; };
 static std::vector<int> skyOpeningOf;static std::vector<SkyOpening> skyOpenings;
-std::vector<SunShaft> sunShafts;
 
 std::vector<char> beamAir;
 // Sun shadows, baked once per level into the contact map's blue channel and
@@ -29,7 +28,7 @@ std::vector<char> beamAir;
 // suns left walled courtyards wholly in shade.
 // Rays see the sector heights in bakeMap.
 static float enclosure(const sector_t *sector,float *light=nullptr);
-static void bakeShafts();
+static void classifyDust();
 static void findSkyOpenings();
 // A floor cell's sun visibility (0-255), or -1 for void and sky floors.
 int sunCell(const BakeMap &map,size_t i,const float direction[3]) {
@@ -144,22 +143,13 @@ void bakeSun() {
     for(int c=0;c<3;++c)sunDirection[c]=direction[c];
     // Hidden by the episode's mood: no sunlight, only its direction (which
     // way the rain blows) is kept.
-    if(levelMood().sun)bakeShafts();else sunShafts.clear();
+    if(levelMood().sun)classifyDust();else beamAir.clear();
     sunLevel=levelMood().sun?level:0;
-    fprintf(stderr,"3D sun: yaw %.0f degrees, %.0f up, %zu sunlit cells, %zu sunbeams, %zu wall strips in %dx%d, baked in %.0f ms.\n",
-        yaw*180/doomPi,elevation*180/doomPi,lit.load(),sunShafts.size(),bakeOrder.size(),atlasWidth,atlasHeight,(SDL_GetTicksNS()-start)/1e6);
+    fprintf(stderr,"3D sun: yaw %.0f degrees, %.0f up, %zu sunlit cells, %zu wall strips in %dx%d, baked in %.0f ms.\n",
+        yaw*180/doomPi,elevation*180/doomPi,lit.load(),bakeOrder.size(),atlasWidth,atlasHeight,(SDL_GetTicksNS()-start)/1e6);
 }
-// Sunbeams: about one per 24 units of sunlit floor in beam air (beamAir),
-// jittered within its block so the beams never line up in rows. Each runs
-// from the floor back toward the sun, sampled on the map grid, while it stays
-// in beam air; it ends a little past the point where it leaves through a sky
-// ceiling or a window into open sky.
-// Beams belong to dusty air lit through a narrow gap, so a beam fades where
-// the light floods in instead: where the opening onto open ground it leaves
-// through (a window, or the edge of a cave mouth or overhang) is wider than
-// 128 units, gone at 320.
-static void bakeShafts() {
-    sunShafts.clear();
+// Classify enclosed sky openings for the dust pass.
+static void classifyDust() {
     if(skyOpeningOf.size()!=(size_t)numsectors)findSkyOpenings();
     std::vector<double> openingArea(skyOpenings.size());
     for(size_t i=0;i<seamCells.size();++i) {
@@ -170,63 +160,6 @@ static void bakeShafts() {
     indoor.assign(numsectors,0);
     for(int i=0;i<numsectors;++i)
         indoor[i]=sectors[i].ceilingpic!=skyflatnum||(enclosure(&sectors[i])>0.5f&&openingArea[skyOpeningOf[i]]<=400*400);
-    // Openings onto open ground: lines with beam air on one side and open sky
-    // on the other, through a gap at least 24 high, joined into chains where
-    // they share a vertex. A chain's length is how wide the opening is.
-    auto opensOut=[&](const line_t &line) {
-        if(!line.frontsector||!line.backsector)return false;
-        int f=(int)(line.frontsector-sectors),k=(int)(line.backsector-sectors);
-        if(indoor[f]==indoor[k]||!bakeMap.sectors[indoor[f]?k:f].sky)return false;
-        return std::min(bakeMap.sectors[f].ceiling,bakeMap.sectors[k].ceiling)-std::max(bakeMap.sectors[f].floor,bakeMap.sectors[k].floor)>=24;
-    };
-    std::vector<int> root(numvertexes);
-    for(int v=0;v<numvertexes;++v)root[v]=v;
-    auto chainOf=[&](int v) {while(root[v]!=v)v=root[v]=root[root[v]];return v;};
-    for(int i=0;i<numlines;++i)if(opensOut(lines[i]))root[chainOf((int)(lines[i].v1-vertexes))]=chainOf((int)(lines[i].v2-vertexes));
-    std::vector<float> chainLength(numvertexes);
-    for(int i=0;i<numlines;++i)if(opensOut(lines[i]))chainLength[chainOf((int)(lines[i].v1-vertexes))]+=std::hypot(units(lines[i].dx),units(lines[i].dy));
-    // The width of the opening a beam leaves through from sector last into
-    // open sector out near (x,y): the chain of the nearest line between them.
-    auto openingWidth=[&](int last,int out,float x,float y) {
-        float best=INFINITY,width=0;
-        const sector_t &from=sectors[last];
-        for(int i=0;i<from.linecount;++i) {
-            const line_t &line=*from.lines[i];
-            if(!opensOut(line)||(line.frontsector-sectors!=out&&line.backsector-sectors!=out))continue;
-            float ax=units(line.v1->x),ay=units(line.v1->y),dx=units(line.dx),dy=units(line.dy);
-            float u=std::clamp(((x-ax)*dx+(y-ay)*dy)/std::max(dx*dx+dy*dy,1e-6f),0.0f,1.0f);
-            float distance=std::hypot(ax+dx*u-x,ay+dy*u-y);
-            if(distance<best) {best=distance;width=chainLength[chainOf((int)(line.v1-vertexes))];}
-        }
-        return width;
-    };
-    int block=std::max(1,(int)std::lround(24/mapCell));
-    for(int by=0;by<mapHeight;by+=block)for(int bx=0;bx<mapWidth;bx+=block) {
-        int x=std::min(mapWidth-1,bx+(int)(hashUnit(bx,by,0x5a17u)*block)),y=std::min(mapHeight-1,by+(int)(hashUnit(bx,by,0x5a18u)*block));
-        size_t i=(size_t)y*mapWidth+x;int sector=seamCells[i].own;
-        if(sector==noSector||!indoor[sector]||sectors[sector].floorpic==skyflatnum)continue;
-        float visible=contactCells[4*i+2]/255.0f;
-        if(visible<0.5f)continue;
-        float px=mapOrigin[0]+(x+0.5f)*mapCell,py=mapOrigin[1]+(y+0.5f)*mapCell,pz=bakeMap.sectors[sector].floor;
-        float length=0,width=0;bool left=false;int last=sector;
-        for(float t=4;t<1024;t+=4) {
-            float qx=px+sunDirection[0]*t,qy=py+sunDirection[1]*t,qz=pz+sunDirection[2]*t;
-            int cx=(int)std::floor((qx-mapOrigin[0])/mapCell),cy=(int)std::floor((qy-mapOrigin[1])/mapCell);
-            if(cx<0||cy<0||cx>=mapWidth||cy>=mapHeight)break;
-            int at=seamCells[(size_t)cy*mapWidth+cx].own;
-            if(at==noSector||qz<bakeMap.sectors[at].floor)break;
-            if(!indoor[at]||qz>bakeMap.sectors[at].ceiling) {
-                left=bakeMap.sectors[at].sky;
-                if(!indoor[at])width=openingWidth(last,at,qx,qy);
-                break;
-            }
-            length=t;last=at;
-        }
-        if(!left||length<24)continue;
-        float wide=std::clamp((width-128)/192,0.0f,1.0f),contrast=1-wide*wide*(3-2*wide);
-        if(contrast<0.05f)continue;
-        sunShafts.push_back({px,py,pz,length+24,visible*contrast,sector});
-    }
 }
 static void findSkyOpenings() {
     skyOpeningOf.assign(numsectors,-1);skyOpenings.clear();
@@ -308,6 +241,6 @@ float seamLightAt(float x,float y,const sector_t *sector,float fallback) {
     if(cell.own!=own||cell.neighbor==noSector)return fallback;
     return fallback+(lighting(&sectors[cell.neighbor])-fallback)*(cell.weight&255)/510.0f;
 }
-void sunNewLevel() {sunBaked=false;skyOpeningOf.clear();skyOpenings.clear();sunShafts.clear();beamAir.clear();}
+void sunNewLevel() {sunBaked=false;skyOpeningOf.clear();skyOpenings.clear();beamAir.clear();}
 void sunShutdown() {sunNewLevel();sunLevel=0;}
 } // namespace doom3d

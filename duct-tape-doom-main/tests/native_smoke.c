@@ -2369,6 +2369,74 @@ void I_TestFrame(void)
         puts("PASS controller gestures: virtual Xbox LT, trigger release, keyboard mixing, focus loss, LB cycling, remapping, disabled mode, saved binding and Use+LT inspection");
         I_Quit();return;
     }
+    // Matched E1M1 renders for the three atmospheric light switches.
+    if(getenv("DOOM_TEST_SWITCH_LAB")){
+        static int frames;
+        static line_t *panel;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frames==1){
+            mobj_t *m=players[0].mo;
+            int tested=0;
+            for(int i=0;i<numlines;++i){
+                line_t *line=&lines[i];
+                if(line->special!=138||line->tag!=32000)continue;
+                side_t *side=&sides[line->sidenum[0]];
+                int before=side->midtexture;
+                char name[9];R_TextureName(before,name);
+                if(!strcmp(name,"SW1COMP"))panel=line;
+                P_UseSpecialLine(m,line,0);
+                if(side->midtexture==before)I_Error("Switch %s did not activate",name);
+                for(int t=0;t<TICRATE;++t)P_UpdateSpecials();
+                if(side->midtexture!=before)I_Error("Switch %s did not reset",name);
+                ++tested;
+            }
+            if(tested!=40||!panel)I_Error("Expected all 40 LiquidLab buttons");
+            P_UnsetThingPosition(m);
+            m->x=panel->v1->x-96*FRACUNIT;m->y=(panel->v1->y+panel->v2->y)/2;
+            P_SetThingPosition(m);m->angle=0;
+            m->z=m->floorz=m->subsector->sector->floorheight;
+            m->ceilingz=m->subsector->sector->ceilingheight;
+            players[0].viewz=m->z+41*FRACUNIT;
+        }
+        if(frames==4)I_Render3DScreenshotTo("before.png");
+        if(frames==7)P_UseSpecialLine(players[0].mo,panel,0);
+        if(frames==9)I_Render3DScreenshotTo("after.png");
+        if(frames==11||frames==15){
+            mobj_t *m=players[0].mo;
+            P_UnsetThingPosition(m);
+            m->x=-48*FRACUNIT;m->y=(frames==11?5824:6000)*FRACUNIT;
+            P_SetThingPosition(m);m->angle=frames==11?ANG180:ANG90;
+            m->z=m->floorz=m->subsector->sector->floorheight;
+            m->ceilingz=m->subsector->sector->ceilingheight;
+            players[0].viewz=m->z+41*FRACUNIT;
+        }
+        if(frames==13)I_Render3DScreenshotTo("monitor.png");
+        if(frames==17)I_Render3DScreenshotTo("gallery.png");
+        if(frames==19){printf("PASS 40 LiquidLab switch pairs and monitor views\n");I_Quit();}
+        return;
+    }
+    if(getenv("DOOM_TEST_VOLUME_VIEW")){
+        static int frames;
+        if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;
+        if(++frames==1){
+            int view=atoi(getenv("DOOM_TEST_VOLUME_VIEW"));
+            if(numsectors<86||view<0||view>4)I_Error("Expected volume fixture");
+            int x[]={1640,704,-500,464,1104},y[]={-2456,-3232,-3380,-608,385};
+            mobj_t *m=players[0].mo;
+            P_UnsetThingPosition(m);m->x=x[view]*FRACUNIT;m->y=y[view]*FRACUNIT;P_SetThingPosition(m);
+            m->z=m->floorz=m->subsector->sector->floorheight;
+            m->ceilingz=m->subsector->sector->ceilingheight;
+            players[0].viewz=m->z+41*FRACUNIT;
+            m->angle=view==2?0:ANG180;
+            if(!view){
+                int h=getenv("DOOM_TEST_VOLUME_HEIGHT")?atoi(getenv("DOOM_TEST_VOLUME_HEIGHT")):68;
+                sectors[26].ceilingheight=h*FRACUNIT;
+            }
+        }
+        if(frames==10)I_Render3DScreenshotTo("volumes.png");
+        if(frames>10)I_Quit();
+        return;
+    }
     if(getenv("DOOM_TEST_LTP")){
         static int frames;
         extern void I_TestLiquidView(const char *);

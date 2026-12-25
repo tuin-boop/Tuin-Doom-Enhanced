@@ -85,7 +85,6 @@ constexpr uint16_t noSector=0xFFFF;
 struct SeamCell { uint16_t own=noSector,neighbor=noSector,weight=0,flow=noSector; };
 // Sunbeams (bakeShafts): from a sunlit indoor floor point (x,y,z) back toward
 // the sun for length units, until the ray leaves the building.
-struct SunShaft { float x,y,z,length,strength; int sector; };
 // Walls: one strip per linedef side (index line*2+side) in an RGBA8 atlas
 // (rgb baked light at half scale, a sun), columns along the side from its
 // first drawn vertex at a, rows up from low to the highest ceiling its
@@ -241,12 +240,11 @@ std::array<float,3> torchColor();
 void findGlassWindows();
 void addGlassLight(const BakeMap &map,int sector,float x,float y,float z,const float normal[3],float out[3]);
 void glassLightShutdown();
-extern std::vector<SunShaft> sunShafts;
-// Sectors whose air sunbeams and sunlit dust show in (bakeShafts): under a
-// ceiling, or in a sky opening that is enclosed and at most 400x400 units in
-// area, a ceiling hole or a walled pocket the light drops into. A courtyard
-// or open ground, however walled in, is plain daylight with no beams in it.
+// Enclosed rooms where sunlight catches dust.
 extern std::vector<char> beamAir;
+void doorwayVolumes(const Uniforms &camera);
+bool localVolume(const Uniforms &camera,int sector,float x,float y,float z,float nx,float ny,
+                 float reach,float width,float height,float strength,const std::array<float,3> &color,bool strip=false);
 int sunCell(const BakeMap &map,size_t i,const float direction[3]);
 void sunStrip(const BakeMap &map,const BakeStrip &strip,const float direction[3]);
 void bakeSun();
@@ -371,7 +369,7 @@ void buildLightWords();
 
 // surface_lights.cpp
 void clearSurfaceLights();
-extern std::vector<SurfaceLight> surfaceLights;
+extern std::vector<SurfaceLight> surfaceLights, switchLights;
 extern float surfaceEye[3];
 extern SurfaceLightSelection surfaceSelection;
 extern uint64_t surfaceLightTime;

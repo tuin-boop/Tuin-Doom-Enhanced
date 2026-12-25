@@ -49,7 +49,7 @@ float cloudValue(vec2 p,uint seed) {
     return mix(mix(a,b,f.x),mix(d,e,f.x),f.y)/65535.0;
 }
 vec3 sunDir() {return vec3(cos(c.fx2.z)*cos(c.outdoor.w),sin(c.fx2.z)*cos(c.outdoor.w),sin(c.outdoor.w));}
-float sunOn() {return saturate(c.sun.w*1.5);}   // falls under overcast (scene.cpp's overcast)
+float sunOn() {return saturate(c.sun.w>0.?c.sun.w*1.5:c.fx2.w);}   // falls under overcast (scene.cpp's overcast)
 float lowSun() {return 1.0-smoothstep(0.08,0.45,c.outdoor.w);}
 // How much of the sky is cloud: a third on a clear day, most of it while it
 // rains, snows or ash falls, nearly all of it in fog, less in a sandstorm

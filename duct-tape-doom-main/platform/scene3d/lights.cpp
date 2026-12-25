@@ -451,8 +451,8 @@ void findDoors() {
         doorPortals.push_back(std::move(door));
     }
 }
-static void doorSpill(const Uniforms &camera) {
-    if(!settings.doorLight)return;
+static void doorLighting(const Uniforms &camera,bool volume) {
+    int drawn=0;
     struct Spill { float x,y,z,radius,strength,distance;std::array<float,3> color; };
     std::vector<Spill> spills;
     for(const auto &door:doorPortals) {
@@ -481,6 +481,15 @@ static void doorSpill(const Uniforms &camera) {
                 float peak=std::max({average[0],average[1],average[2],0.01f});
                 for(int c=0;c<3;++c)color[c]=0.5f+0.5f*average[c]/peak;
             }
+            if(volume){
+                float low=std::max({floorZ(&sector),floorZ(&sectors[bright]),floorZ(&sectors[dark])});
+                float high=std::min({ceilZ(&sector),ceilZ(&sectors[bright]),ceilZ(&sectors[dark])});
+                if(high-low<2||distance>960)continue;
+                float gain=difference*1.65f*std::clamp((high-low)/24.f,0.f,1.f)*std::clamp((960-distance)/200,0.f,1.f);
+                if(localVolume(camera,dark,ax+ex*.5f,ay+ey*.5f,(low+high)*.5f,nx,ny,
+                               std::clamp(len*1.6f,64.f,224.f),len*.5f,(high-low)*.5f,gain,color)&&++drawn>=6)return;
+                continue;
+            }
             spills.push_back({x,y,floorZ(&sector)+std::min(open,96.0f)*0.55f,std::clamp(len*2+96,128.0f,288.0f),difference*fraction*1.8f,distance,color});
         }
     }
@@ -490,6 +499,9 @@ static void doorSpill(const Uniforms &camera) {
         appendLight(s.x,s.y,s.z,s.radius,s.strength,s.color,nullptr,0.75f);
     }
 }
+static void doorSpill(const Uniforms &camera){if(settings.doorLight)doorLighting(camera,false);}
+void doorwayVolumes(const Uniforms &camera){doorLighting(camera,true);}
+
 
 void selectFogLights(const Uniforms &camera) {
     fogLights={};if(!settings.fog||settings.quakeVrRoomFog)return; // Local glow moves to the depth-aware shaft pass.
