@@ -201,7 +201,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 choice("blood_style","Blood style",&s.bloodStyle,{"Tuin Engine","TuinBlood"},{0,1},"TuinBlood adds wet reflections, wall drips, impact splashes, gib trails and blood spray from nearby barrel blasts.",[](const Settings &d){return d.blood!=0;}),
                 check("barrel_corpse_gibs","Explosions gib nearby corpses",&s.barrelCorpseGibs,"Rocket and barrel explosions turn nearby dead monsters and fallen marine decorations into gibs when blast damage reaches 25 or more. Walls block the blast. Does not add kills or item drops. Local single player only; off by default."),
                 check("blood_spray","Blood spray and trails",&s.bloodSpray,"Flying blood droplets and corpse smears. Cosmetic only."),
-                check("blood_shine","Wet blood shine",&s.bloodShine,"Fresh blood on the floor glints in a brighter palette red under dynamic lights, then dries matte.",
+                check("blood_shine","Wet blood shine",&s.bloodShine,"Fresh blood glints in its own color under dynamic lights, then dries matte.",
                     [](const Settings &d){return d.blood!=0;}),
                 check("varied_deaths","Varied deaths",&s.deathDirector,
                     "No two monsters die alike: the death frames keep their order but take new timing each kill (a snap, a "

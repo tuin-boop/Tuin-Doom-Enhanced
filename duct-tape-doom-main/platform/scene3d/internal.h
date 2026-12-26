@@ -437,7 +437,7 @@ void buildEmbers(const Uniforms &camera);
 // impacts.cpp
 void dropOldLevelImpacts();
 struct BloodWall { int line,side,section;float along,dz,born,size,stretch;int variant;bool flip;int drips;float dripU[2],dripLength[2]; };
-void drawRedWallSplash(const BloodWall &mark,const Uniforms &camera,float wash);
+void drawBloodWallSplash(const BloodWall &mark,const Uniforms &camera,float wash);
 Image &floorSplashMask(int variant);
 void toxicBarrelSplash(float x,float y,float z);
 void toxicReflection(const Uniforms &camera);

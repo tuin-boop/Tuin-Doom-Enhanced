@@ -280,16 +280,8 @@ bool retroBloodBinding(int key,SurfaceBinding &binding){
     if(packed<0||packed/128>=numflats)return false;
     int variant=packed%128;
     if(variant%32<12||variant%32>=24||variant/32>2)return false;
-    binding={variant<32?&floorSplashMask(variant):&bloodImage(variant),&lumpImage(firstflat+flattranslation[packed/128],true),0};
+    binding={&floorSplashMask(variant),&lumpImage(firstflat+flattranslation[packed/128],true),0};
     return true;
-}
-static float retroSplatDrawHeight(const Uniforms &camera,float x,float y,float top,float height){
-    float depth=(x-camera.eye[0])*camera.forward[0]+(y-camera.eye[1])*camera.forward[1]+(top-camera.eye[2])*camera.forward[2];
-    float focal=std::max(1.f,std::abs(camera.projection[1])*100.f);
-    // Doom Retro's inclusive column endpoints retain at least one source
-    // pixel. Preserve those raster steps instead of shrinking to a hairline.
-    float pixelWorld=std::max(.001f,depth)/focal;
-    return (std::floor(height/pixelWorld)+1)*pixelWorld;
 }
 static int retroSplatColor(const Uniforms &camera,const sector_t &sector,float x,float y,int tint){
     // Doom Retro uses 128 light levels / 384 scale slots, not vanilla's
@@ -301,21 +293,6 @@ static int retroSplatColor(const Uniforms &camera,const sector_t &sector,float x
     int scale=std::clamp(int(16*focal/depth),0,383);
     int level=std::clamp(start-scale/2,0,31);
     return colormaps[level*256+bloodTintIndex(186,tint)];
-}
-static std::array<Point,4> retroSplatCorners(const Uniforms &camera,float x,float y,float floor,float width,float height){
-    float z=floor+std::min(decalLift(x,y,camera),std::max(.001f,(camera.eye[2]-floor)*.1f));
-    float top=floor+std::min(1.f,std::max(.001f,(camera.eye[2]-floor)*.5f));
-    float drawHeight=retroSplatDrawHeight(camera,x,y,top,height);
-    auto corner=[&](float u,float v){
-        float sx=x+camera.right[0]*(u-width*.5f)-camera.up[0]*v;
-        float sy=y+camera.right[1]*(u-width*.5f)-camera.up[1]*v;
-        float sz=top-camera.up[2]*v;
-        float t=(z-camera.eye[2])/(sz-camera.eye[2]);
-        return Point{camera.eye[0]+(sx-camera.eye[0])*t,camera.eye[1]+(sy-camera.eye[1])*t};
-    };
-    // Face the full camera, including look pitch, before projecting onto
-    // the floor. A yaw-only billboard collapses when looking down.
-    return {corner(0,drawHeight),corner(width,drawHeight),corner(width,0),corner(0,0)};
 }
 // Reject only when every corner lies outside the same camera plane.
 // This includes steep look angles and close-up splats crossing the near plane.
@@ -372,43 +349,25 @@ void retroBloodReflection(const Uniforms &camera){
 static void flatRetroBlood(int variant,int sectorIndex,float x,float y,const Uniforms &camera,float wet=0){
     const sector_t &sector=sectors[sectorIndex];const Image &image=bloodImage(variant);
     float floor=floorZ(&sector);if(camera.eye[2]<=floor+.002f)return;
-    // Keep red puddles fixed on the floor, including when looking straight down.
-    bool puddle=variant<32;
+    // All pigments share the same world-space coverage.
     float radius=2.5f+.78f*image.width;
-    std::array<Point,4> square;
-    if(puddle)square={Point{x-radius,y-radius},Point{x+radius,y-radius},Point{x+radius,y+radius},Point{x-radius,y+radius}};
-    else square=retroSplatCorners(camera,x,y,floor,float(image.width),float(image.height));
+    std::array<Point,4> square={Point{x-radius,y-radius},Point{x+radius,y-radius},Point{x+radius,y+radius},Point{x-radius,y+radius}};
     float lift=std::min(decalLift(x,y,camera),std::max(.001f,(camera.eye[2]-floor)*.1f)),z=floor+lift;
     if(!bloodQuadVisible(square,z,camera))return;
     float minx=square[0].x,maxx=minx,miny=square[0].y,maxy=miny;
     for(Point p:square){minx=std::min(minx,p.x);maxx=std::max(maxx,p.x);miny=std::min(miny,p.y);maxy=std::max(maxy,p.y);}
     int color=retroSplatColor(camera,sector,x,y,variant/32);
     int key=bloodKeyBase+128+sector.floorpic*128+variant;
-    const Image &mask=puddle?floorSplashMask(variant):image;
+    const Image &mask=floorSplashMask(variant);
     if(!images.count(key))images.emplace(key,mask);
     auto &out=batches[key];
-    // Invert the eye-ray projection to recover the original sprite UVs
-    // for vertices introduced by clipping at a sector edge.
-    float top=floor+std::min(1.f,std::max(.001f,(camera.eye[2]-floor)*.5f));
-    float drawHeight=retroSplatDrawHeight(camera,x,y,top,float(image.height));
     float light=lighting(&sector);
-    float origin=(x-camera.eye[0])*camera.forward[0]+(y-camera.eye[1])*camera.forward[1]+(top-camera.eye[2])*camera.forward[2];
     for(int leaf:sectorFloors[sectorIndex]) {
         if(!roomVisibility.leaf.empty()&&!roomVisibility.leaf[leaf])continue;
         const auto &b=floorBounds[leaf];if(b[2]<minx||b[0]>maxx||b[3]<miny||b[1]>maxy)continue;
         auto vertex=[&](Point p){
-            float u,v;
-            if(puddle){
-                u=(.5f+(p.x-x)/ (2*radius))*mask.width;
-                v=(.5f-(p.y-y)/ (2*radius))*mask.height;
-            }else{
-                float px=p.x-camera.eye[0],py=p.y-camera.eye[1],pz=z-camera.eye[2];
-                float den=px*camera.forward[0]+py*camera.forward[1]+pz*camera.forward[2];
-                float t=std::abs(den)>.0001f?origin/den:1;
-                float sx=camera.eye[0]+px*t-x,sy=camera.eye[1]+py*t-y,sz=camera.eye[2]+pz*t-top;
-                u=sx*camera.right[0]+sy*camera.right[1]+sz*camera.right[2]+image.width*.5f;
-                v=-(sx*camera.up[0]+sy*camera.up[1]+sz*camera.up[2])*image.height/drawHeight;
-            }
+            float u=(.5f+(p.x-x)/(2*radius))*mask.width;
+            float v=(.5f-(p.y-y)/(2*radius))*mask.height;
             Vertex result={p.x,p.y,z,u,v,light,MODE_BLOOD|MODE_SPRITE|MODE_RELIT|sectorMode(&sector)};
             if(wet>0&&reflectionActive&&std::abs(floor-reflectionPlane)<.5f){
                 result.mode|=MODE_MIRROR_FLOOR;
@@ -545,11 +504,11 @@ void buildBlood(const Uniforms &camera) {
     bloodWalls.erase(std::remove_if(bloodWalls.begin(),bloodWalls.end(),[&](const BloodWall &d){return now-d.born>180;}),bloodWalls.end());
     for(const auto &d:bloodWalls) {
         if(now<d.born||roomVisibility.hidden(int(sides[lines[d.line].sidenum[d.side]].sector-sectors)))continue;
-        if(settings.bloodStyle==1&&d.variant<32){
+        if(settings.bloodStyle==1){
             float age=now-d.born,dark=1,spread;
             auto front=sides[lines[d.line].sidenum[d.side]].sector;
             float wash=rainWash(settings.weather&&rainNow>.01f&&front->ceilingpic==skyflatnum,age,dark,spread);
-            if(wash>=0)drawRedWallSplash(d,camera,wash);
+            if(wash>=0)drawBloodWallSplash(d,camera,wash);
             continue;
         }
         WallSpan span;if(!wallSpan(lines[d.line],d.side,d.section,span))continue;
@@ -773,6 +732,9 @@ extern "C" void I_TestRetroBloodView(){
                 printf("PASS TuinBlood rear wall: %zu splats\n",bloodWalls.size());
                 flashlightOn=true;flashlightHeadlamp=true;pitch=0;return;
             }
+            mobj_t source=player;source.type=MT_POSSESSED;
+            if(const char *tint=getenv("DOOM_TEST_SPLAT_TINT"))source.type=!strcmp(tint,"blue")?MT_HEAD:MT_BRUISER;
+            BloodSourceScope pigment(&source);
             const char *testAge=getenv("DOOM_TEST_WALL_AGE");
             float age=testAge?float(atof(testAge)):4.f;
             for(int n=-1;n<=1;++n)bloodWallSplat(hit,x+dx*hit.t-dy*n*16,y+dy*hit.t+dx*n*16,z+n*4,13,1,gameSeconds()-age,BLOOD_SPLAT,true);
@@ -807,16 +769,17 @@ extern "C" void I_TestRetroBloodParticles(mobj_t *target){
         camera.up[0]=-std::cos(a)*std::sin(look);camera.up[1]=-std::sin(a)*std::sin(look);camera.up[2]=std::cos(look);
         camera.projection[1]=1.333333f;camera.fx2[0]=4;
         float x=std::cos(a)*distance,y=std::sin(a)*distance;
-        auto corners=retroSplatCorners(camera,x,y,0,7,2);float z=decalLift(x,y,camera);
-        auto project=[&](Point p){float dx=p.x,dy=p.y,dz=z-41;float d=dx*camera.forward[0]+dy*camera.forward[1]+dz*camera.forward[2];return (dx*camera.up[0]+dy*camera.up[1]+dz*camera.up[2])/d;};
-        float pixelHeight=std::abs(project(corners[0])-project(corners[3]))*camera.projection[1]*100;
-        require(std::isfinite(pixelHeight)&&pixelHeight>=.999f,"Retro splat collapsed when distant or looking down");
         sector_t sector{};sector.lightlevel=144;
         int shade=retroSplatColor(camera,sector,x,y,0);
         const byte *pal=(const byte*)W_CacheLumpName((char*)"PLAYPAL",PU_CACHE);
         require(pal[shade*3]>pal[shade*3+1]*2&&pal[shade*3]>pal[shade*3+2]*2,"Distant Retro blood lost its red hue");
     }
     for(int variant=12;variant<24;++variant){
+        for(int tint=0;tint<3;tint++){
+            SurfaceBinding binding{};
+            require(retroBloodBinding(bloodKeyBase+128+target->subsector->sector->floorpic*128+variant+32*tint,binding)&&
+                    binding.image==&floorSplashMask(variant),"TuinBlood pigment mask mismatch");
+        }
         const auto &image=bloodImage(variant);int opaque=0,clear=0;
         for(size_t p=1;p<image.pixels.size();p+=2){opaque+=image.pixels[p]!=0;clear+=image.pixels[p]==0;}
         require(image.width>0&&image.height>0&&opaque&&(variant<15||clear),"Retro original BLD2 mask failed to decode");

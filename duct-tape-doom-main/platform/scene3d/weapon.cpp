@@ -20,6 +20,7 @@ extern "C" {
 #include "d_items.h"
 int P_FluidShotDamage(void);
 #include "p_fluid.h"
+#include "p_local.h"
 #include "p_berserk.h"
 #include "i_sound.h"
 }
@@ -129,7 +130,7 @@ void snapshotWeaponPositions() {
         fluidAnimation.availableRockets(player.ammo[am_misl]);
         fluidAnimation.input(fluidAlt&&!handheldFlashlightEquipped(),fluidReload&&!handheldFlashlightEquipped(),ready,fluidUse&&!handheldFlashlightEquipped());
         fluidAnimation.movement(player.cmd.angleturn,tourpitch,units(player.bob),units(player.mo->momz),player.mo->z>player.mo->floorz,player.cmd.forwardmove||player.cmd.sidemove,leveltime);
-        fluidAnimation.tick(weaponType);
+        fluidAnimation.tick(weaponType,P_ShotgunNoPump(&player));
         if(weaponType==wp_fist&&fluidAnimation.attackActive()&&P_TimedBerserkActive(&player)&&((-player.powers[pw_strength])&1)==0)fluidAnimation.tick(weaponType);
         const auto state=player.psprites[ps_weapon].state;
         int switchPhase=state==&states[weaponinfo[weaponType].upstate]?1:

@@ -38,7 +38,17 @@ gain*=smokeDuration;
 if(w==1||w==2)heatEvents.push_back({w,w==1?6:17,gain});
 else heat=std::min((w==4?35.f:w==8?105.f:525.f)*smokeDuration,heat+gain);
 if(w==3){int barrel=int(std::floor(spin/60));if(hotBarrels.size()<3)hotBarrels.push_back(barrel);else hotBarrels[0]=barrel;}}if(auxAction!=7&&auxAction!=8){auxAction=0;auxAge=-1;gesture.reset();}reloadBuffer=0;manualReload=false;ssgCatchAge=-1;bfgIdle=false;if(w==6){charging=false;age=25;bfg();motion.set(pose);return;}age=0;power=std::clamp(strength,0.f,1.f);if(w!=3)pose={};frame='A';if(w==1){pose.pivotX=random(secondGrip?.35f:0,.5f);pose.pivotY=random(0,secondGrip?.3f:.4f);rotation=(pose.pivotX-.5f)*power;pistol();}else if(w==2){pose.pivotX=.5f;pose.pivotY=.5f;shotgun();}else if(w==3)chaingun();else if(w==4)rocket();else if(w==5){muzzle=-1.5f;plasma();}else if(w==8)superShotgun();else if(w==0)fist();else if(w==7){sawHold=10;chainsaw();}emitFireSmoke();motion.set(pose,w!=1&&w!=2);}
-void Weapons::tick(int w){if(weapon!=w)switchWeapon(w);
+void Weapons::tick(int w,bool skipPump){if(weapon!=w)switchWeapon(w);
+    // Shotgun ages 0..9 cover the flash and recoil. Stop before pump frame B.
+    if(w==2&&skipPump){
+        altHeld=reloadHeld=false;
+        if(manualReload||age>=9){
+            age=shotgunCatchAge=-1;
+            manualReload=false;
+            pose={};
+            frame='A';
+        }
+    }
     // The hand flick drives opposite to the motor. Latch its direction so
     // releasing right-click coasts without suddenly reversing again.
     if(w==3){

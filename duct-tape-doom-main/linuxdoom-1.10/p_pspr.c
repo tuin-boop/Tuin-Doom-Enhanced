@@ -279,6 +279,12 @@ boolean P_CheckAmmo (player_t* player)
 //
 // P_FireWeapon.
 //
+boolean P_ShotgunNoPump (const player_t *player)
+{
+    return player->readyweapon == wp_shotgun && (player->cheats & CF_TUINSHOTTY)
+        && P_DebugAllowed() && !arcade_active && !RunReplay_Playing();
+}
+
 static int romeroAlt[MAXPLAYERS];
 static int flashlightWeaponBlocked(player_t *player) {
     return player==&players[consoleplayer]&&!netgame&&!demoplayback&&!demorecording&&
@@ -1013,7 +1019,14 @@ void P_MovePsprites (player_t* player)
 	    {
 		psp->tics--;
 		if (!psp->tics)
-		    P_SetPsprite (player, i, psp->state->nextstate);
+		    {
+                        statenum_t next = psp->state->nextstate;
+                        // Keep the firing frame and A_ReFire's ammo and switch checks.
+                        if (i == ps_weapon && next >= S_SGUN3 && next <= S_SGUN8
+                            && P_ShotgunNoPump(player))
+                            next = S_SGUN9;
+                        P_SetPsprite (player, i, next);
+                    }
 	    }				
 	}
     }

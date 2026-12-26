@@ -255,6 +255,21 @@ int main(){try{
         check(split&&shells&&catchHand&&load==1&&close==1,"SSG catch fidget or sound sequence missing");
         check(c.layers(1).size()==1&&c.layers(1)[0].sprite=="SH12A0","SSG catch did not settle");
     }
+    {
+        doomfluid::Weapons gun;
+        gun.reset(2);
+        for(int tic=0;tic<60;++tic){
+            if(tic==0||tic==10)gun.shot(2);
+            gun.input(false,tic>35);
+            gun.tick(2,true);
+            bool readyFrame=false;
+            for(const auto &layer:gun.layers(1))
+                if(layer.sprite=="SH1GA0")readyFrame=true;
+            check(readyFrame,"tuinshotty entered a pump frame");
+            for(const auto &sound:gun.takeSounds())
+                check(sound.find("ShotgunPump")==std::string::npos,"tuinshotty played a pump sound");
+        }
+    }
     for(bool reload:{false,true}){
         doomfluid::Weapons shotgun;shotgun.reset(2);bool caught=false;int down=0,up=0,catchSound=0;
         for(int tic=0;tic<160;++tic){

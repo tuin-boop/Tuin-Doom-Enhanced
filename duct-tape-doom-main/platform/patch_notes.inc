@@ -7,6 +7,13 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 26, 2026   BUILD 2026.12.26",
+        "*KEYCARD LIGHTING",
+        "Narrow red, blue and yellow door bars now cast light from their visible height. This keeps the glow around the bars and reduces bright patches on the ceiling.",
+        "*COLORED BLOOD",
+        "Blue and green TuinBlood splashes now use the same detailed floor and wall patterns as red blood. Fresh splashes glint in their own color with Wet Blood Shine enabled.",
+        "*TUINSHOTTY",
+        "Type tuinshotty in the console to skip the regular shotgun pump. Hold fire for rapid shots. Each shot uses one shell. Type it again to restore the pump. The super shotgun is unchanged.",
         "DECEMBER 25, 2026   BUILD 2026.12.25.5",
         "*FLOORS AND CEILINGS",
         "Fixed gray gaps where visible floors and ceilings could disappear, including in E1M1. The engine still skips hidden rooms.",

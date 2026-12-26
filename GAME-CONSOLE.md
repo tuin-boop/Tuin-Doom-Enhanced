@@ -12,6 +12,7 @@ Commands are case-insensitive:
 | `noclip` / `idclip` | Toggle walking through walls |
 | `notarget` | Toggle monsters ignoring the player |
 | `fly` / `idfly` | Toggle flight |
+| `tuinshotty` | Toggle rapid fire without pumping the regular shotgun. Each shot still costs one shell. |
 | `johnromeroboomstick` | Give and equip the super shotgun, with at least 20 shells |
 | `johnromerogod` | Toggle Romero rockets |
 | `help` / `commands` | Show every command |

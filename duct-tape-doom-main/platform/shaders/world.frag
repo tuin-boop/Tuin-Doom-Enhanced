@@ -283,9 +283,8 @@ void main() {
         float exposure=saturate(roomLight[channel]);
         float base=(.75*paint[channel]+.5*dot(floorPaint,vec3(.299,.587,.114)))*exposure;
         base+=.24*beam;
-        float value=round(saturate(base+dot(shine,vec3(.299,.587,.114)))*31.0)/31.0;
-        vec3 hue=tint==1u?vec3(.07,.10,1.0):tint==2u?vec3(.40,1.0,.30):vec3(1.0,.055,.095);
-        if(tint==0u){
+        vec3 hue=tint==1u?vec3(.07,.10,1.0):tint==2u?vec3(.32,1.0,.28):vec3(1.0,.055,.095);
+        {
             // World-space grain stays continuous across overlapping masks.
             ivec2 cell=ivec2(floor(vWorld.xy));
             float grain=float(tileHash(cell,173u)&255u)/255.0;
@@ -296,9 +295,12 @@ void main() {
             float grazing=1.0-abs(normalize(c.eye.xyz-vWorld).z);
             float glint=wet*smoothstep(.70,1.0,grain)*(.08*grazing*exposure+.32*beam)*(.4+.6*pool);
             vec3 reflected=shine/(1.0+.55*shine);
-            vec3 gloss=reflected*vec3(1.20,.69,.65)+glint*vec3(1.0,.62,.56);
-            outColor=vec4(body*hue+min(gloss,vec3(.55,.38,.35)),1.0);
-        }else outColor=vec4(value*hue,1.0);
+            vec3 spec=vec3(1.20,.69,.65),spark=vec3(1.0,.62,.56),limit=vec3(.55,.38,.35);
+            if(tint==1u){spec=spec.bgr;spark=spark.bgr;limit=limit.bgr;}
+            if(tint==2u){spec=spec.grb;spark=spark.grb;limit=limit.grb;}
+            vec3 gloss=reflected*spec+glint*spark;
+            outColor=vec4(body*hue+min(gloss,limit),1.0);
+        }
 #if !defined(REFLECT)&&!defined(CUTOUT)&&!defined(COVERAGE)
         gl_FragDepth=gl_FragCoord.z;
 #endif

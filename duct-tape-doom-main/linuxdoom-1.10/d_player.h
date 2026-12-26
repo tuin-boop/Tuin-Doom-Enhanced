@@ -74,7 +74,8 @@ typedef enum
     CF_GODMODE		= 2,
     // Not really a cheat, just a debug aid.
     CF_NOMOMENTUM	= 4,
-    CF_ROMERO = 8
+    CF_ROMERO = 8,
+    CF_TUINSHOTTY = 16
 
 } cheat_t;
 

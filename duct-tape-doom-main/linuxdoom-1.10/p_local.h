@@ -90,6 +90,7 @@ void P_DropWeapon (player_t* player);
 void	P_PlayerThink (player_t* player);
 boolean P_UseResponsiveMovement (void);
 boolean P_DebugAllowed (void);
+boolean P_ShotgunNoPump (const player_t *player);
 boolean P_SuperShotgunAvailable(void);
 boolean P_Flying (void);
 boolean P_Unseen (mobj_t* mo);

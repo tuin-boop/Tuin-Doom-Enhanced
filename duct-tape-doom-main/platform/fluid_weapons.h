@@ -141,7 +141,7 @@ public:
     void actorAge(int value){sourceActorAge=value;}
     void availableRockets(int count){rocketAmmo=count;}
     void ammoEmpty(bool empty){if(weapon==1)emptyPistol=empty;}
-    void tick(int weapon);
+    void tick(int weapon, bool skipPump=false);
     std::vector<Layer> layers(float fraction, bool bareHands=true) const;
     std::vector<std::string> takeSounds();
     std::vector<GestureSound> takeGestureSounds(){auto out=std::move(gestureSounds);gestureSounds.clear();return out;}

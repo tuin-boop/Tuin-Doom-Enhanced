@@ -74,7 +74,8 @@ void surfaceLight(SectorLit lit,bool mapped,vec3 normal,vec3 screenNormal,bool g
     bool wet=blood&&vTint.r>0.0;
     vec3 wetColor=wet?texelFetch(paletteLUT,ivec3(round(saturate(color.rgb*1.8+0.04)*31.0)),0).rgb:vec3(0);
     if(toxic&&vTint.r>0.0){
-        vec3 highlightTint=color.r>color.g?vec3(1,.48,.40):vec3(.85,1,.62);
+        vec3 highlightTint=color.b>max(color.r,color.g)?vec3(.40,.55,1):
+                           color.r>color.g?vec3(1,.48,.40):vec3(.85,1,.62);
         wetColor=mix(wetColor,highlightTint,.65);
         vec2 st=clamp(floor(vUV),vec2(1),vec2(62));
         ivec2 p=ivec2(st);

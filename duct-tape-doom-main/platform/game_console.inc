@@ -12,6 +12,7 @@ static const ConsoleCommand consoleCommands[]={
     {"fly","idfly","Toggle flight"},
     {"kamehameha","kamehameha","BFG destruction test: timed charge, beam and explosion"},
     {"netmode",nullptr,"Local respawns and recoverable backpacks; netmode on/off"},
+    {"tuinshotty",nullptr,"Toggle pump-free firing for the regular shotgun"},
     {"johnromeroboomstick","johnromeroboomstick","Give and equip the super shotgun"},
     {"johnromerogod","johnromerogod","Toggle Romero rockets"},
     {"iddqd","iddqd","Same as god"},{"idkfa","idkfa","Same as giveall"},
@@ -80,6 +81,13 @@ void consoleExecute(std::string input){
         return;
     }
     if(players[consoleplayer].health<=0){consoleLog("Load a game or respawn first.");return;}
+    if(name=="tuinshotty"){
+        if(RunReplay_Playing()){consoleLog("Cannot change shotgun cheats during replay.");return;}
+        auto &player=players[consoleplayer];
+        player.cheats^=CF_TUINSHOTTY;
+        consoleLog((player.cheats&CF_TUINSHOTTY)?"TUINSHOTTY ON":"TUINSHOTTY OFF");
+        return;
+    }
     event_t key={ev_keydown,0,0,0};ST_Responder(&key);
     for(const char *p=command->cheat;*p;++p){key.data1=*p;ST_Responder(&key);}
     key.data1=0;ST_Responder(&key);

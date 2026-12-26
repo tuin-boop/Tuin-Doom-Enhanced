@@ -279,11 +279,11 @@ void lampGlow(std::vector<Vertex> &out,size_t first,const sector_t *sector,const
     unsigned alpha=(unsigned)std::lround(shine*255);
     for(size_t n=first;n<out.size();++n)out[n].lampTint=(out[n].lampTint&0xFFFFFFu)|alpha<<24;
 }
-static void surfaceLight(const SurfaceLightKey &key,int sector,float x,float y,float z,const Image &image,int facing,float radius=224,float extent=0) {
+static void surfaceLight(const SurfaceLightKey &key,int sector,float x,float y,float z,const Image &image,int facing,float radius=224,float extent=0,float gain=1) {
     if(!settings.emissive || image.emissionWeight==0 || tileDark(key)) return;
     // Lamps too dim to light stay listed (strength 0), and so do lamps
     // switched off: shots still find them.
-    SurfaceLight light={key,x,y,z,radius,1.65f*image.emissionWeight*materialEmissionGain(image)*lampLevel(sector),image.emissionColor,facing,extent};
+    SurfaceLight light={key,x,y,z,radius,gain*1.65f*image.emissionWeight*materialEmissionGain(image)*lampLevel(sector),image.emissionColor,facing,extent};
     // A saturated blue ceiling can flood the whole surface below it.
     // Soften the emitted light only; keep the lamp texture intact.
     if(key[0]==0&&facing==1&&light.color[2]>.9f&&
@@ -438,7 +438,11 @@ void wallLights(const line_t &line,int side,Point a,Point b,float bottom,float t
     float u=units(sides[line.sidenum[side]].textureoffset),len=std::hypot(b.x-a.x,b.y-a.y);
     if(image.emissionWeight<=0||len<=0)return;
     char name[9];R_TextureName(texturetranslation[tex],name);
-    float radius=!strncmp(name,"DOOR",4)&&Game_GlowKind(name,false)==DOOM_EMISSIVE_LAMP?104.f:224.f;
+    bool keyLamp=!strncmp(name,"DOOR",4)&&Game_GlowKind(name,false)==DOOM_EMISSIVE_LAMP;
+    // A sliding bar can have lit trim on all four faces. Treat each narrow
+    // face as one strip and scale the spill by the exposed panel area.
+    bool bar=keyLamp&&line.backsector&&len<=32&&top-bottom<=128;
+    float radius=bar?48.f+len:(keyLamp?104.f:224.f);
     float nx=(b.y-a.y)/len,ny=-(b.x-a.x)/len;
     int facing=2+((int)std::lround(std::atan2(ny,nx)/(float)(M_PI/4))+8)%8;
     int firstU=(int)std::ceil((u-image.emissionU)/image.width);
@@ -448,7 +452,7 @@ void wallLights(const line_t &line,int side,Point a,Point b,float bottom,float t
     int stepV=std::max(1,64/image.height);
     // A clipped strip may contain glowing pixels without containing the whole
     // texture's emission centroid. Place a light at the visible glow instead.
-    if((firstU>lastU||firstV>lastV)&&!image.emission.empty()){
+    if((bar||firstU>lastU||firstV>lastV)&&!image.emission.empty()){
         if(wallEmissionIntegrals.size()!=size_t(numlines))wallEmissionIntegrals.resize(numlines);
         auto &cached=wallEmissionIntegrals[&line-lines][side*4+span];
         std::array<float,4> bounds={u,len,anchor-top,anchor-bottom};
@@ -472,8 +476,13 @@ void wallLights(const line_t &line,int side,Point a,Point b,float bottom,float t
         double weight=cached.weight,centerU=cached.centerU,centerV=cached.centerV;
         if(weight>0){
             float t=std::clamp(float(centerU/weight-u)/len,0.f,1.f),z=std::clamp(float(anchor-centerV/weight),bottom,top);
+            float gain=1;
+            if(bar){
+                z=(top+bottom)*.5f;
+                gain=(len/32.f)*std::min(1.f,(top-bottom)/64.f);
+            }
             surfaceLight({1,(int)(&line-lines),side,firstU,firstV,span},int(sides[line.sidenum[side]].sector-sectors),
-                a.x+(b.x-a.x)*t+nx*DOOM_PANEL_OFFSET,a.y+(b.y-a.y)*t+ny*DOOM_PANEL_OFFSET,z,image,facing,radius,std::min(top-z,z-bottom));
+                a.x+(b.x-a.x)*t+nx*DOOM_PANEL_OFFSET,a.y+(b.y-a.y)*t+ny*DOOM_PANEL_OFFSET,z,image,facing,radius,std::min(top-z,z-bottom),gain);
         }
         return;
     }

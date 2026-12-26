@@ -244,6 +244,11 @@ static void lampVolumes(const Uniforms &camera){
         // Short walls often show only the upper part of a 128-unit
         // strip. Its full-texture centroid can land down by the floor.
         float z=p.z,h=std::clamp(p.extent,12.f,64.f);
+        if(strip.fixture==Fixture::Key&&line.backsector&&len<=32){
+            // Follow the moving strip without expanding a sliver back to 12 units.
+            h=p.extent;
+            gain*=1.8f; // Keep scattering visible with the reduced surface spill.
+        }
         if(!line.backsector&&len<=32){
             float bottom=floorZ(&sectors[id]),top=ceilZ(&sectors[id]);
             if(top-bottom<=128){z=(bottom+top)*.5f;h=(top-bottom)*.5f;}
