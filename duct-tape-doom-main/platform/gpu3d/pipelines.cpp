@@ -29,7 +29,7 @@ static SDL_GPUShader *shader(const ShaderCode &code,SDL_GPUShaderStage stage,Uin
 #define VERTEX_SHADER(name,uniforms) shader(SHADER_CODE(name),SDL_GPU_SHADERSTAGE_VERTEX,0,0,uniforms)
 #define FRAGMENT_SHADER(name,samplers,storage,uniforms) shader(SHADER_CODE(name),SDL_GPU_SHADERSTAGE_FRAGMENT,samplers,storage,uniforms)
 // heatBlend writes only alpha, keeping the lowest (hottest) value.
-enum Blend { opaqueBlend, alphaBlend, heatBlend, addBlend, mirrorBlend, depthBlend, brightenBlend, modulateBlend };
+enum Blend { opaqueBlend, alphaBlend, foregroundBlend, heatBlend, addBlend, mirrorBlend, depthBlend, brightenBlend, modulateBlend };
 enum Depth { noDepth, depthWrite, depthTest, depthAlways, depthOnly };
 // Geometry pipelines read the 64-byte Vertex; screen and sky passes have no vertex input.
 static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUShader *vertex,SDL_GPUShader *fragment,Blend blend,Depth depth,
@@ -54,10 +54,12 @@ static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUShader *vertex,SDL_GPUShader *fr
     info.multisample_state.sample_count=samples;
     SDL_GPUColorTargetDescription target={};
     target.format=color;
-    if(blend==alphaBlend) {
+    if(blend==alphaBlend||blend==foregroundBlend) {
         auto &b=target.blend_state;b.enable_blend=true;
         b.src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA;b.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        b.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;b.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        // Opaque weapon pixels clear scene alpha so depth effects cannot project through them.
+        b.src_alpha_blendfactor=blend==foregroundBlend?SDL_GPU_BLENDFACTOR_ZERO:SDL_GPU_BLENDFACTOR_ONE;
+        b.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         b.color_blend_op=b.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
     } else if(blend==modulateBlend) {
         // QuakeVR marks: dst * (encoded RGB + 1 - alpha).
@@ -114,7 +116,7 @@ bool createPipelines() {
     SDL_GPUShader *particle=FRAGMENT_SHADER(particle_frag,0,0,0),*solid=FRAGMENT_SHADER(solid_frag,0,0,0),*hud=FRAGMENT_SHADER(hud_frag,1,0,0);
     SDL_GPUShader *heat=FRAGMENT_SHADER(heat_frag,0,0,0),*glass=FRAGMENT_SHADER(glass_frag,4,1,4);
     SDL_GPUShader *emission=FRAGMENT_SHADER(emission_frag,5,1,2),*blur=FRAGMENT_SHADER(blur_frag,1,0,1);
-    SDL_GPUShader *mist=FRAGMENT_SHADER(mist_frag,5,1,1),*present=FRAGMENT_SHADER(present_frag,6,0,3),*depth=FRAGMENT_SHADER(depth_frag,1,0,0);
+    SDL_GPUShader *mist=FRAGMENT_SHADER(mist_frag,5,1,1),*present=FRAGMENT_SHADER(present_frag,7,0,3),*depth=FRAGMENT_SHADER(depth_frag,1,0,0);
     SDL_GPUShader *paint=FRAGMENT_SHADER(paint_frag,1,0,0);
     SDL_GPUShader *smoke=FRAGMENT_SHADER(smoke_frag,2,0,1);
     const auto color=SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,glow=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
@@ -136,16 +138,16 @@ bool createPipelines() {
     crestPipeline=pipeline(wv,particle,brightenBlend,depthTest,msaa,color);
     heatPipeline=pipeline(wv,heat,heatBlend,depthTest,msaa,color);
     glassPipeline=pipeline(wv,glass,alphaBlend,depthTest,msaa,color);
-    weaponPipeline=pipeline(wv,world,alphaBlend,depthAlways,msaa,color);
+    weaponPipeline=pipeline(wv,world,foregroundBlend,depthAlways,msaa,color);
     weaponAddPipeline=pipeline(wv,world,addBlend,depthAlways,msaa,color);
-    hudPipeline=pipeline(wv,hud,alphaBlend,depthAlways,msaa,color);
+    hudPipeline=pipeline(wv,hud,mirrorBlend,depthAlways,msaa,color);
     solidPipeline=pipeline(wv,solid,alphaBlend,depthAlways,msaa,color);
     // After the mist, overlays continue in a pass without a depth target.
     mistPipeline=pipeline(wv,mist,alphaBlend,noDepth,msaa,color);
     shaftPipeline=pipeline(wv,mist,addBlend,noDepth,msaa,color);
-    overlayWeaponPipeline=pipeline(wv,world,alphaBlend,noDepth,msaa,color);
+    overlayWeaponPipeline=pipeline(wv,world,foregroundBlend,noDepth,msaa,color);
     overlayWeaponAddPipeline=pipeline(wv,world,addBlend,noDepth,msaa,color);
-    overlayHudPipeline=pipeline(wv,hud,alphaBlend,noDepth,msaa,color);
+    overlayHudPipeline=pipeline(wv,hud,mirrorBlend,noDepth,msaa,color);
     overlaySolidPipeline=pipeline(wv,solid,alphaBlend,noDepth,msaa,color);
     reflectOpaquePipeline=pipeline(rv,opaque,opaqueBlend,depthWrite,one,color);
     reflectPrepassPipeline=pipeline(rv,solid,depthBlend,depthWrite,one,color);

@@ -744,7 +744,8 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
     float bossScale=P_BossActorScale(thing);
     bool self=thing==players[displayplayer].mo&&!director_view_active;
     if(thing->type==MT_BLOOD&&settings.bloodStyle==1&&settings.blood&&settings.bloodSpray)return;
-    if((self&&!mirror)||thing->sprite<0||thing->sprite>=numsprites) return;
+    bool body=self&&!preview&&firstPersonBody(camera);
+    if((self&&!mirror&&!body)||thing->sprite<0||thing->sprite>=numsprites) return;
     if(customGunPuff(thing)||liquidProjectileHidden(thing)||quakeRocketImpactHidden(thing))return;
     // QuakeVR replaces the player rocket blast, including voxel replacements.
     // The flying rocket and its gameplay actor remain intact.
@@ -880,6 +881,12 @@ static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,c
             {x+rx*right,y+ry*right,bottom,u1,(float)image.height,light,m},{x+rx*left,y+ry*left,bottom,u0,(float)image.height,light,m});
         finish(vertices,first);
     };
+    if(body){
+        // Only the main view gets a cropped model. Keep the mirror pose intact.
+        float bodyLight=roomLightAt(x,y,&sectors[i],lighting(&sectors[i]));
+        drawVoxel(batches,*thing,SPR_PLAY,0,death.facing,x,y,z,bodyLight,
+                  baked,packedStaticDirection(statics),packedLampTint(statics,bodyLight),camera,true);
+    }
     if(!self)emit(preview?*preview:batches,rotation,camera.right[0],camera.right[1],!preview);
     if(mirror)emit(mirrorBatches,rotationFrom(mirror->eye),mirror->right[0],mirror->right[1],false);
 }
@@ -1050,7 +1057,7 @@ void geometry(const Uniforms &camera,float fraction) {
     static std::vector<ThingLighting> lightingJobs;lightingJobs.clear();
     for(int i=0;i<numsectors;++i) for(mobj_t *thing=sectors[i].thinglist;thing;thing=thing->snext) {
         bool inFront=mirrored&&glassMirrorPlane[0]*units(thing->x)+glassMirrorPlane[1]*units(thing->y)>glassMirrorPlane[3];
-        if((thing==players[displayplayer].mo&&!inFront&&!director_view_active)||thing->sprite<0||thing->sprite>=numsprites||
+        if((thing==players[displayplayer].mo&&!inFront&&!director_view_active&&!firstPersonBody(camera))||thing->sprite<0||thing->sprite>=numsprites||
             (thing->frame&FF_FRAMEMASK)>=sprites[thing->sprite].numframes)continue;
         ThingLighting item{};item.thing=thing;item.sector=i;item.mirrored=inFront;
         interpolatedPosition(*thing,fraction,item.x,item.y,item.z);

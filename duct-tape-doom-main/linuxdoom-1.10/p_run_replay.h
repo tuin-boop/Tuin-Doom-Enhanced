@@ -34,6 +34,9 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes);
 extern int p_runaux;
 /* Recorded alongside input; old replays have this bit clear. */
 #define RUN_AUX_FLASHLIGHT_TOOL 8
+/* Older runs only saved the checkpoint cheat flag and used 10-tic shots. */
+#define RUN_AUX_SHOTTY_STATE 16
+#define RUN_AUX_SHOTTY_ON 32
 extern void (*R_RunReplayView)(float pitch,int flashlight);
 extern int (*R_RunReplayLight)(void);
 extern void (*R_FlashlightPutAway)(void);

@@ -11,6 +11,7 @@ layout(set=2,binding=4) uniform sampler2D photoDepth;
 layout(std140,set=3,binding=2) uniform Photo { vec4 photo; vec4 shutter; vec4 hsvAdjust; vec4 hsvBands; vec4 hsvPattern; };
 #include "hsv_dither.glsl"
 layout(set=2,binding=5) uniform sampler2D retroHud;
+layout(set=2,binding=6) uniform sampler2D helmet;
 layout(location=0) out vec4 outColor;
 // Preserve all UI at native overlay resolution, including animated HUDs.
 float uiCoverage(vec2 at){
@@ -68,7 +69,14 @@ void main() {
     // 253 marks a sky receiver, 254 an enhanced liquid. Both are
     // outside the heat-haze range. Test before any photo or heat effects.
     bool sky=abs(color.a*255.-253.)<.5;
-    if(c.style.z>.5&&!sky&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
+    // Weapon silhouettes clear alpha. The moving metal rim covers the world
+    // independently, while glass scratches still receive scene lighting.
+    bool foreground=color.a<.004;
+    if(shutter.y>.5){
+        vec2 lens=(sceneUV*2.-1.-vec2(shutter.z,-shutter.w))/2.08;
+        foreground=foreground||textureLod(helmet,lens,0.).a>.5;
+    }
+    if(!foreground&&c.style.z>.5&&!sky&&uiCoverage(vUV)<.01)color.rgb*=contactAO(sceneUV);
     if(photo.x>0.5&&photo.y>0.0){
         float z=photoZ(vUV),coc=clamp(abs(z-photo.z)/max(z,1.0)*photo.y*5.0,0.0,12.0);
         vec3 sum=color.rgb;float total=1.0;
@@ -82,16 +90,16 @@ void main() {
     // slide sideways by whole Doom pixels at the tic rate, like an old
     // raster wobble; samples outside the hot area (weapon, HUD) are kept.
     float heat=1.0-color.a;
-    if(heat>0.01&&c.fx2.x>0.0) {
+    if(!foreground&&heat>0.01&&c.fx2.x>0.0&&uiCoverage(vUV)<.01) {
         vec2 size=vec2(textureSize(image,0));
         float row=floor(vUV.y*size.y/c.fx2.x),tic=floor(c.fog.w*35.0);
         float shift=round(heat*(1.4*sin(row*0.83+tic*0.61)+0.7*sin(row*0.29-tic*0.37)));
         if(shift!=0.0) {
             vec4 moved=textureLod(image,vUV+vec2(shift*c.fx2.x/size.x,0.0),0.0);
-            if(moved.a<0.999) color.rgb=moved.rgb;
+            if(moved.a>.004&&moved.a<0.999) color.rgb=moved.rgb;
         }
     }
-    if(c.materials.y>0.0) {
+    if(!foreground&&c.materials.y>0.0) {
         vec2 uv=(vUV-hudRect.xy)/hudRect.zw;
         float coverage=all(greaterThanEqual(uv,vec2(0)))&&all(lessThanEqual(uv,vec2(1)))?textureLod(hud,vec2(uv.x,uv.y*.5),0.0).a:0.0;
         for(int group=0;group<3;++group) {

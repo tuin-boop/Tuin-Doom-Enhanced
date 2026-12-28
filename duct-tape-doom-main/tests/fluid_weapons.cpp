@@ -259,7 +259,7 @@ int main(){try{
         doomfluid::Weapons gun;
         gun.reset(2);
         for(int tic=0;tic<60;++tic){
-            if(tic==0||tic==10)gun.shot(2);
+            if(tic==0||tic==15)gun.shot(2);
             gun.input(false,tic>35);
             gun.tick(2,true);
             bool readyFrame=false;

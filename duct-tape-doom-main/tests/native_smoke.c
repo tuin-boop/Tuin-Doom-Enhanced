@@ -1206,6 +1206,11 @@ static void clean_run_step(int n) {
         netcmds[0][buf].forwardmove=n<50?20:0;
         netcmds[0][buf].angleturn=n%7==0?400:0;
         netcmds[0][buf].buttons=n>=12&&n%18<9?BT_ATTACK:0;
+        if(getenv("DOOM_TEST_SHOTTY_REPLAY")){
+            if(n==35)players[0].cheats&=~CF_TUINSHOTTY;
+            if(n==85)players[0].cheats|=CF_TUINSHOTTY;
+            netcmds[0][buf].buttons=BT_ATTACK;
+        }
         tourpitch=.2f*sinf(n*.1f);
         P_BulletTimeSet(n>=60&&n<100);
         if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY")){
@@ -1234,9 +1239,21 @@ static void test_clean_run(void) {
     mobj_t *trail=P_SpawnMobj(players[0].mo->x+96*FRACUNIT,players[0].mo->y,players[0].mo->z+48*FRACUNIT,MT_TRACER);
     trail->target=players[0].mo;trail->momx=FRACUNIT;
     extern fixed_t attackrange;attackrange=MELEERANGE;
+    int shotty=getenv("DOOM_TEST_SHOTTY_REPLAY")!=NULL;
+    if(shotty){
+        player_t *p=&players[0];
+        p->cheats|=CF_TUINSHOTTY;
+        p->weaponowned[wp_shotgun]=true;
+        p->readyweapon=wp_shotgun;
+        p->ammo[am_shell]=40;
+        P_SetupPsprites(p);
+    }
     RunReplay_Record();RunReplay_Service();G_DoLoadGame();
     if(attackrange!=0)I_Error("Recording inherited a previous melee attack");
-    for(int i=0;i<150;++i)clean_run_step(i);
+    for(int i=0;i<150;++i){
+        clean_run_step(i);
+        if(shotty&&i==34&&players[0].ammo[am_shell]>38)I_Error("Shotgun replay fixture did not rapid fire");
+    }
     if(!RunReplay_Recording()||RunReplay_Cursor()!=150)I_Error("Clean recorder did not capture 150 ticks: %s",RunReplay_Status());
     P_RewindKey(1);for(int i=0;i<35;++i)P_RewindTicker();P_RewindKey(0);P_RewindTicker();
     size_t kept=RunReplay_Cursor();
@@ -1251,6 +1268,8 @@ static void test_clean_run(void) {
     for(int i=0;i<50;++i)clean_run_step(i+20);
     expected+=RunReplay_Cursor();
     if(!RunReplay_Recording()||gamemap!=2)I_Error("Clean run lost recording at level transition");
+    int finalShells=players[0].ammo[am_shell];
+    int finalCheats=players[0].cheats;
     uint32_t checksum=RunReplay_Checksum();
     RunReplay_Stop();RunReplay_Service();
     char path[1024];snprintf(path,sizeof path,"%s",RunReplay_LastFile());
@@ -1270,6 +1289,8 @@ static void test_clean_run(void) {
         if(!strstr(RunReplay_Status(),"Replay finished"))++playbackTicks;
         clean_run_step(0);if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY")&&R_RunReplayLight)lightModes|=1<<R_RunReplayLight();if(strstr(RunReplay_Status(),"diverged"))I_Error("%s",RunReplay_Status());
     }
+    if(shotty&&(players[0].ammo[am_shell]!=finalShells||players[0].cheats!=finalCheats))
+        I_Error("Shotgun replay changed shell count or cheat flags");
     if(getenv("DOOM_TEST_FLASHLIGHT_REPLAY")&&R_RunReplayLight&&lightModes!=7)I_Error("Replay did not restore off, handheld and headlamp modes");
     if(playbackTicks>=(int)expected-10)I_Error("Clean replay retained bullet-time slowdown");
     if(!strstr(RunReplay_Status(),"Replay finished")||RunReplay_Checksum()!=checksum)I_Error("Clean replay did not finish in identical state: %s",RunReplay_Status());
@@ -2601,6 +2622,13 @@ void I_TestFrame(void)
 
     if(getenv("DOOM_TEST_EXISTING_RUN")){test_existing_run();return;}
     if(getenv("DOOM_TEST_RECORDED_MAP_CASE")){test_recorded_map_case();return;}
+    if(getenv("DOOM_TEST_BODY_VIEW")){
+        static int aimed;
+        if(!aimed&&gamestate==GS_LEVEL&&players[0].mo){
+            I_Render3DLook(atoi(getenv("DOOM_TEST_BODY_VIEW")));aimed=1;
+        }
+        return;
+    }
     if(getenv("DOOM_TEST_RUN_REPLAY")){test_clean_run();return;}
     if(getenv("DOOM_TEST_RUN_REPLAY_LIVE")){test_clean_run_live();return;}
     if(getenv("DOOM_TEST_REWIND")){test_rewind();return;}

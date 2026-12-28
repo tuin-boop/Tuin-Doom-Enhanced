@@ -7,6 +7,15 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 28, 2026   BUILD 2026.12.28",
+        "*STARTUP DIAGNOSTICS",
+        "Use Diagnose Startup beside Play Doom to check game files, add-ons, graphics and recent launches. Copy report lets you share the results. Review filenames before posting.",
+        "Missing add-ons stay listed. The launcher reports picker failures and warns when maps need a different base game. For Master Levels choose Doom II.",
+        "*HELMET VISORS AND VOXEL BODY",
+        "F4 > Display > View > Helmet visor adds bronze or silver frames with subtle movement and ceiling light reflections. First-person body shows your legs when looking down with compatible player voxels. Both options start off.",
+        "World shadows and glow no longer show through solid weapon and visor surfaces.",
+        "*TUINSHOTTY REPLAYS",
+        "Clean runs now record the shotgun cheat state. Held fire uses one shell every 15 game ticks. The super shotgun is unchanged.",
         "DECEMBER 26, 2026   BUILD 2026.12.26",
         "*KEYCARD LIGHTING",
         "Narrow red, blue and yellow door bars now cast light from their visible height. This keeps the glow around the bars and reduces bright patches on the ceiling.",

@@ -13,6 +13,18 @@ function Assert([bool]$Condition, [string]$Message) {
     if (!$Condition) { throw $Message }
     Write-Output "PASS $Message"
 }
+Assert ($null -eq (Invoke-Data 'GameIssue' @($Iwad))) 'base game passes startup checks'
+Assert ((Invoke-Data 'GameIssue' @("$Iwad.not-present")) -match 'missing') 'missing IWAD reported'
+Assert ((Invoke-Data 'ExitReason' @(12)) -match 'Incompatible') 'map mismatch reported'
+Assert ((Invoke-Data 'ExitReason' @(13)) -match 'picker failed') 'picker failure reported'
+$privateLog=[IO.Path]::GetTempFileName()
+try {
+    [IO.File]::WriteAllText($privateLog,"[launcher] Preparation failed: C:\Users\PrivateUser\missing.wad")
+    $summary=Invoke-Data 'LastResult' @($privateLog)
+    Assert ($summary -match 'preparation failed' -and $summary -notmatch 'PrivateUser') 'report omits private log paths'
+    [IO.File]::WriteAllText($privateLog,"[err] Game selection cancelled.`n[launcher] Engine exit code: 0")
+    Assert ((Invoke-Data 'LastResult' @($privateLog)) -match 'cancelled') 'picker cancellation distinguished from failure'
+} finally { [IO.File]::Delete($privateLog) }
 $logoStream=$assembly.GetManifestResourceStream('tuin-engine-logo.png')
 Assert ($null -ne $logoStream) 'Tuin Engine logo embedded'
 Add-Type -AssemblyName System.Drawing

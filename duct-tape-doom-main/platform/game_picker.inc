@@ -253,7 +253,7 @@ static void pickDisk(PickGame *game,SDL_Renderer *renderer,SDL_Texture *texture,
 // Only map-bearing PWADs with an unambiguous layout constrain the picker.
 // A resource pack, a mixed-layout WAD or a failed probe is not evidence
 // that the player chose the wrong game.
-enum { PICK_EPISODE=1, PICK_NUMBERED=2, PICK_INCOMPATIBLE=-2 };
+enum { PICK_EPISODE=1, PICK_NUMBERED=2, PICK_INCOMPATIBLE=-2, PICK_FAILED=-3 };
 static int pickLayout(const char *path,bool addon){
     doom_wad_info info;
     if(!DOOM_ProbeWad(path,&info)||info.game!=DOOM_WAD_DOOM||(addon&&info.is_iwad))return 0;
@@ -306,17 +306,26 @@ static bool pickHint(PickGame *art,Uint32 *page,const char *message){
     return true;
 }
 extern void I_AdoptPickerWindow(SDL_Window *w,Uint32 *page);
+static int pickerFailure(const char *stage){
+    fprintf(stderr,"Startup failure: %s: %s\n",stage,SDL_GetError());
+    return PICK_FAILED;
+}
 static int pickCampaign(char **iwad,int argc,char **argv,int direct){
     PickMusic music={0};
     SDL_AudioStream *fx=NULL;
     PickGame *games=SDL_calloc(4,sizeof(PickGame));
-    if(!games)return -1;
+    if(!games)return pickerFailure("picker memory");
     int count=0,current=0,result=-1;
     for(int i=0;i<(direct?1:4);i++){
         char key[]="TUIN_GAME_0";key[10]+=(char)i;
         char *path=direct?*iwad:(char*)SDL_getenv(key);
         if(!path||!*path)continue;
-        if(!pickOpen(&games[count],i,path)){pickClose(&games[count]);continue;}
+        if(!pickOpen(&games[count],i,path)){
+            fprintf(stderr,"Picker rejected IWAD (check file, PLAYPAL and TITLEPIC): %s\n",path);
+            pickClose(&games[count]);
+            if(direct||!SDL_strcasecmp(path,*iwad)){for(int j=0;j<count;j++)pickClose(&games[j]);SDL_free(games);return PICK_FAILED;}
+            continue;
+        }
         if(!SDL_strcasecmp(path,*iwad))current=count;
         count++;
     }
@@ -327,7 +336,8 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
     SDL_Gamepad *pad=NULL;
     Uint32 *page=SDL_malloc(sizeof(games->title)),*frame=SDL_malloc(sizeof(games->title));
     bool controllers=false;
-    if(!count||!page||!frame)goto done;
+    if(!count){fprintf(stderr,"Startup failure: no readable picker IWAD\n");result=PICK_FAILED;goto done;}
+    if(!page||!frame){result=pickerFailure("picker memory");goto done;}
     int required=pickRequired(argc,argv),suggested=-1;
     bool blocked[4]={false},hint=false;
     if(required){
@@ -351,20 +361,21 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
     int top=115-(count-1)*spacing/2,left[4];
     for(int i=0;i<count;i++)left[i]=pickLabel(art,page,top+i*spacing,games[i].slot);
     skulls=SDL_calloc(2,sizeof(games->title));
-    if(!skulls)goto done;
+    if(!skulls){result=pickerFailure("picker memory");goto done;}
     for(int i=0;i<2;i++)pickPatch(art,skulls+i*320*200,i?"M_SKULL2":"M_SKULL1",20,0,0,0,0,0);
     SDL_WindowFlags flags=SDL_WINDOW_FULLSCREEN|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef DOOM_TEST_REAL_STARTUP
     const char *test=SDL_getenv("TUIN_TEST_PICK");
     if(test)flags=SDL_WINDOW_HIDDEN;
+    if(test&&!strcmp(test,"cancel"))goto cancel;
 #endif
     w=SDL_CreateWindow("Tuin Engine",1280,800,flags);
-    if(!w)goto done;
+    if(!w){result=pickerFailure("picker window");goto done;}
     renderer=SDL_CreateRenderer(w,NULL);
-    if(!renderer)goto done;
+    if(!renderer){result=pickerFailure("picker renderer");goto done;}
     SDL_SetRenderLogicalPresentation(renderer,320,240,SDL_LOGICAL_PRESENTATION_LETTERBOX);
     texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,320,200);
-    if(!texture)goto done;
+    if(!texture){result=pickerFailure("picker texture");goto done;}
     SDL_SetTextureScaleMode(texture,SDL_SCALEMODE_NEAREST);
     if(count==1){
         memset(frame,0,sizeof(games->title));

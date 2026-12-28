@@ -626,7 +626,7 @@ void presetFields(Settings &to,const Settings &from){
     COPY_PRESET(authored);COPY_PRESET(softParticles);COPY_PRESET(litParticles);COPY_PRESET(dynamicAO);
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
     COPY_PRESET(psxStyle);COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
-    COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(hudStyle);
+    COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(voxelBody);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
     COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);COPY_PRESET(barrelToxicWaste);
 #undef COPY_PRESET
@@ -662,7 +662,7 @@ bool matchesPreset(const Settings &a,int mode){
     SAME(volumetricSun);SAME(volumetricDoor);SAME(volumetricLamps);
     SAME(authored);SAME(softParticles);SAME(litParticles);SAME(dynamicAO);
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(psxStyle);SAME(ps2Style);SAME(msaa);
-    SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(hudStyle);
+    SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(voxelBody);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
     SAME(hsvDither);SAME(barrelToxicWaste);
@@ -750,7 +750,7 @@ bool tuinOption(const Option &option){
         "corner_peek","debris_liquids","deeper_digging","destruction2",
         "door_blowout","door_sparks","dynamic_ao","electrical_damage",
         "environment_budget","environment_effects","flashlight_sway","gun_impacts",
-        "hanging_fragments","helmet_face","hidden_machinery","hud_style",
+        "hanging_fragments","helmet_face","hidden_machinery","hud_helmet","hud_style",
         "impact_dents","key_arena","key_door_shield","key_pickup_hands",
         "lag_indicator","lag_threshold","liquid_projectile_impacts","lit_particles",
         "material_rubble","monster_light_blocks","monster_recovery","monster_scanner",
@@ -1425,8 +1425,16 @@ extern "C" int I_TestConsoleControls(){
     p.psprites[ps_weapon].state=&states[S_SGUN2];
     p.psprites[ps_weapon].tics=1;
     p.ammo[am_shell]=3;
-    for(int tic=0;tic<20;++tic)P_MovePsprites(&p);
-    if(p.ammo[am_shell]!=1)return 0;
+    int firstShot=-1,secondShot=-1;
+    for(int tic=0;tic<30;++tic){
+        int shells=p.ammo[am_shell];
+        P_MovePsprites(&p);
+        if(p.ammo[am_shell]<shells){
+            if(firstShot<0)firstShot=tic;
+            else secondShot=tic;
+        }
+    }
+    if(p.ammo[am_shell]!=1||firstShot<0||secondShot-firstShot!=15)return 0;
     if(!advanceShot(wp_supershotgun,S_DSGUN2,S_DSGUN3))return 0;
     command("tuinshotty");
     if(!advanceShot(wp_shotgun,S_SGUN2,S_SGUN3))return 0;

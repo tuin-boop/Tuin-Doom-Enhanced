@@ -104,6 +104,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("widescreen","Widescreen",&s.widescreen,"Show more world at the sides rather than stretching it.")}},
             {"View",{
                 choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen","Classic status bar"},{3,4,5},"Choose the minimal HUD, full widescreen bar or original-width classic bar. Press H during play to cycle through them; rebind Change HUD in Main menu > Controls.",[](const Settings &d){return d.accelerated!=0;}),
+                choice("hud_helmet","Helmet visor",&s.hudHelmet,{"Off","Bronze","Silver"},{0,1,2},"Wear a helmet with faint glass reflections and gentle movement when looking around.",[](const Settings &d){return d.accelerated!=0;}),
                 check("look","Mouse look",&s.look,"Mouse look tilts the camera; combat keeps DOOM's automatic aiming."),
                 check("invert_look","Invert mouse look",&s.invertLook,"Moving the mouse forward tilts the view down, like a flight stick.",
                     [](const Settings &d){return d.look!=0;}),
@@ -300,6 +301,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
         {"Bundled mods",{
             {voxelDetected()?"VoxelDoom detected":"VoxelDoom not loaded",{
                 check("voxel_models","Voxel models",&s.voxelModels,"Load VoxelDoom through the launcher to use Cheello's voxel models. Missing frames use sprites. Uses native animation and lighting; pack scripts are not executed.",[](const Settings &d){return d.accelerated&&voxelDetected();}),
+                check("voxel_body","First-person body",&s.voxelBody,"Look down to see your torso, legs and boots when the voxel pack includes a player model.",[](const Settings &d){return d.accelerated&&voxelDetected()&&d.voxelModels;}),
                 check("voxel_eyes","Voxel glowing eyes",&s.voxelEyes,"Living voxel monsters use detected eye surfaces. Requires Glowing monster eyes and Voxel models.",[](const Settings &d){return d.accelerated&&voxelDetected()&&d.voxelModels&&d.glowingEyes;})}},
             {"Enable / disable",{
                 check("mod_fluid_weapons","FluidWeapons",&s.fluidWeapons,"Toggle weapon animations and Fluid firing behavior. Applies immediately."),

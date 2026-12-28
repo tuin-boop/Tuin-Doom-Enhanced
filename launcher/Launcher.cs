@@ -26,6 +26,11 @@ internal static class Data {
         b.Append('\\',slashes*2);b.Append('"');return b.ToString();
     }
     internal static bool Iwad(string path) {
+        bool unsupported;
+        return InspectIwad(path,out unsupported);
+    }
+    internal static bool InspectIwad(string path,out bool unsupported) {
+        unsupported=false;
         try {
             using(var f=File.OpenRead(path)) using(var r=new BinaryReader(f)) {
                 if(f.Length<12 || Encoding.ASCII.GetString(r.ReadBytes(4))!="IWAD") return false;
@@ -34,6 +39,7 @@ internal static class Data {
                 f.Position=off; bool palette=false, map=false;
                 for(int i=0;i<n;i++) { int p=r.ReadInt32(), size=r.ReadInt32(); string name=Encoding.ASCII.GetString(r.ReadBytes(8)).TrimEnd('\0');
                     if(p<0 || size<0 || (long)p+size>f.Length) return false;
+                    if(name=="TINTTAB"||name=="BEHAVIOR"){unsupported=true;return false;}
                     palette |= name=="PLAYPAL";
                     map |= name=="MAP01" || name=="E1M1";
                 }
@@ -88,7 +94,7 @@ internal static class Data {
     internal static string Arguments(string game,string[] files) {
         var classic=new List<string>();var sounds=new List<string>();string fluid=null,voxels=null,nash=null;bool monsters=false,nashBase=false;
         foreach(string f in files){
-            if(!File.Exists(f))throw new IOException("Missing add-on: "+f);
+            if(!File.Exists(f))throw new IOException("Missing add-on: "+f+"\nRestore it or select it and click Remove.");
             if(VoxelPack(f)){if(voxels!=null)throw new IOException("Choose only one VoxelDoom pack.");voxels=f;continue;}
             int gore=NashPack(f);
             if(gore==1){nashBase=true;continue;}
@@ -186,6 +192,147 @@ internal static class Data {
         bool valid=false;if(File.Exists(path))using(var sha=SHA256.Create())using(var f=File.OpenRead(path))valid=BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")==hash;
         if(!valid)File.WriteAllBytes(path,bytes);
         return path;
+    }
+    internal const string UnsupportedGame="Heretic and Hexen are not supported. Select a Doom IWAD.";
+    internal static string GameIssue(string game) {
+        if(String.IsNullOrEmpty(game))return "No IWAD selected. Use Browse to choose a base game.";
+        if(!File.Exists(game))return "IWAD missing or inaccessible. Browse for the file again.";
+        bool unsupported;
+        if(!InspectIwad(game,out unsupported))return unsupported?UnsupportedGame:"Unreadable or invalid IWAD. Check the original game files.";
+        try{
+            if(!WadHas(game,"TITLEPIC"))return "TITLEPIC missing. This IWAD cannot appear in the game picker.";
+        }catch(IOException){return "IWAD could not be opened.";}catch(UnauthorizedAccessException){return "IWAD access denied.";}
+        return null;
+    }
+    internal static string ExitReason(int code) {
+        switch(code){
+            case 0:return "Exited normally.";
+            case 12:return "Incompatible map and base game. Check the IWAD selection.";
+            case 13:return "Game picker failed. Check the IWAD and graphics with Diagnose Startup.";
+            default:return "Engine exited with code "+code+". Run Diagnose Startup.";
+        }
+    }
+    // Only copy fixed descriptions and numeric exit codes from private logs.
+    internal static string LastResult(string path) {
+        if(!File.Exists(path))return "No log yet.";
+        string stage="Launch began",issue=null;int? code=null;
+        foreach(string line in File.ReadLines(path)){
+            if(line.Contains("[launcher] Preparation failed"))issue="Launcher preparation failed.";
+            if(line.Contains("[launcher] Process failed"))issue="Could not run the engine.";
+            if(line.Contains("Map selection: LOAD DOOM AND DOOM II"))issue="Load Doom and Doom II maps separately.";
+            if(line.Contains("Game selection cancelled."))issue="Game selection cancelled.";
+            if(line.Contains("Picker rejected IWAD"))issue="Picker rejected an IWAD. Check PLAYPAL and TITLEPIC.";
+            if(line.Contains("Map selection: CHOOSE DOOM II"))issue="This map needs Doom II.";
+            if(line.Contains("Map selection: CHOOSE DOOM FOR"))issue="This map needs Doom.";
+            if(line.Contains("Could not initialize SDL"))issue="SDL video initialization failed.";
+            if(line.Contains("Startup failure: picker"))issue="Picker graphics or memory initialization failed.";
+            if(line.Contains("Startup failure: no readable picker IWAD"))issue="No readable base game in the picker.";
+            if(line.Contains("R_InitTextures: Missing patch"))issue="Missing texture patch. Check the IWAD and add-on order.";
+            if(line.Contains("Picker music:"))stage="Game picker";
+            if(line.Contains("W_Init:"))stage="Loading game files";
+            if(line.Contains("GPU resolution:"))stage="Graphics initialized";
+            if(line.Contains("3D loading:"))stage="Map built";
+            const string exit="[launcher] Engine exit code: ";
+            int i=line.IndexOf(exit,StringComparison.Ordinal),n;
+            if(i>=0&&Int32.TryParse(line.Substring(i+exit.Length),out n))code=n;
+        }
+        return stage+". "+(issue==null?"":issue+" ")+(code.HasValue?ExitReason(code.Value):"No exit recorded.");
+    }
+    static string VideoCheck() {
+        var info=new ProcessStartInfo(Engine(),"-tuin-video-check"){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Home};
+        using(var p=Process.Start(info)){
+            if(!p.WaitForExit(15000)){
+                if(!p.HasExited)p.Kill();
+                return "Graphics check timed out after 15 seconds.";
+            }
+            switch(p.ExitCode){
+                case 0:return "Video, picker renderer and accelerated GPU window passed.";
+                case 1:return "SDL video unavailable. Check display drivers.";
+                case 21:case 22:return "Picker window, renderer or texture failed. Check display drivers.";
+                case 23:case 24:return "Picker passed. Accelerated GPU failed. Try Classic software or update graphics drivers.";
+                default:return "Video check failed with code "+p.ExitCode+".";
+            }
+        }
+    }
+    static string WindowsBuild(){
+        // Legacy desktop manifests can make Environment.OSVersion return 6.2.
+        try{
+            using(var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")){
+                if(key!=null&&key.GetValue("CurrentBuildNumber")!=null)
+                    return "Windows build "+key.GetValue("CurrentBuildNumber")+"."+key.GetValue("UBR",0);
+            }
+        }catch(System.Security.SecurityException){}catch(UnauthorizedAccessException){}catch(IOException){}
+        return "Windows build unavailable";
+    }
+    internal static string Diagnose(string game,string[] files,string[] known,bool picker) {
+        var r=new StringBuilder("Tuin Engine startup report\r\n");
+        using(var stamp=Assembly.GetExecutingAssembly().GetManifestResourceStream("doom-engine.sha256"))
+            if(stamp!=null)using(var reader=new StreamReader(stamp))r.AppendLine("Build "+reader.ReadToEnd().Trim().Substring(0,12));
+        r.AppendLine(WindowsBuild()+" | Game picker "+(picker?"enabled":"disabled"));
+        try {
+            string problem=GameIssue(game);
+            bool numbered=problem==null&&WadHas(game,"MAP01");
+            r.AppendLine("Launcher IWAD: "+(problem??(Path.GetFileName(game)+(numbered?" (Doom II layout)":" (Doom episode layout)"))));
+            bool needsDoom=false,needsDoom2=false,invalid=files.Length>18;
+            for(int i=0;i<known.Length;i++){
+                string issue=GameIssue(known[i]);
+                if(issue!=null&&issue!=UnsupportedGame)r.AppendLine("Library IWAD "+(i+1)+" ("+Path.GetFileName(known[i])+"): "+issue);
+            }
+            r.AppendLine("Add-ons in order: "+files.Length);
+            if(files.Length>18)r.AppendLine("Remove add-ons until at most 18 remain.");
+            for(int i=0;i<files.Length;i++){
+                string file=files[i];
+                r.Append((i+1)+". "+Path.GetFileName(file)+" - ");
+                try {
+                    if(!File.Exists(file)){invalid=true;r.AppendLine("Missing. Remove or restore this file.");continue;}
+                    if(Path.GetExtension(file).Equals(".wad",StringComparison.OrdinalIgnoreCase)){
+                        bool mixed;
+                        string map=FirstMap(file,out mixed);
+                        if(mixed){r.AppendLine("Contains both map layouts.");continue;}
+                        if(map!=null){
+                            if(map.StartsWith("MAP"))needsDoom2=true;
+                            else needsDoom=true;
+                        }
+                        r.AppendLine(map==null?"Resource WAD":map+(map.StartsWith("MAP")?" (use Doom II)":" (use Doom)"));
+                    } else r.AppendLine(Pk3Issue(file)==null?"Readable PK3":"Unsupported PK3 features. Try without this add-on.");
+                }catch(Exception){invalid=true;r.AppendLine("Unreadable or damaged file.");}
+            }
+            if(needsDoom&&needsDoom2)r.AppendLine("Conflict: load Doom and Doom II maps separately.");
+            else if(problem==null&&((needsDoom2&&!numbered)||(needsDoom&&numbered))){
+                string needed=needsDoom2?"Doom II":"Doom";
+                var options=picker&&!invalid&&!files.Any(IsSigilEpisode)?Campaigns(game,known):null;
+                if(options!=null&&options[needsDoom2?1:0]!=null)
+                    r.AppendLine("Choose "+needed+" in the startup picker. The launcher selection uses a different map layout.");
+                else r.AppendLine("Change the launcher base game to "+needed+" before playing.");
+            }
+            else if(problem==null&&!invalid)try{BundledArguments(game,files);r.AppendLine("Launcher argument checks passed.");}
+            catch(Exception){r.AppendLine("Launch setup failed. Check missing files, duplicate packs and add-on order.");}
+        }catch(Exception){r.AppendLine("Could not read all game files. Check file permissions.");}
+        try{r.AppendLine("Graphics: "+VideoCheck());}catch(Exception){r.AppendLine("Cannot run graphics check. Check the bundled engine and local file permissions.");}
+        foreach(string log in new[]{"last-game","previous-game"}){
+            try{r.AppendLine(log+": "+LastResult(Path.Combine(Home,log+".log")));}
+            catch(Exception){r.AppendLine(log+": Log unavailable.");}
+        }
+        return r.ToString();
+    }
+    static string FirstMap(string path,out bool mixed){
+        mixed=false;
+        using(var f=File.OpenRead(path))using(var b=new BinaryReader(f)){
+            string id=Encoding.ASCII.GetString(b.ReadBytes(4));
+            int n=b.ReadInt32(),offset=b.ReadInt32();
+            if((id!="IWAD"&&id!="PWAD")||n<1||n>100000||offset<12||offset+n*16L>f.Length)throw new InvalidDataException();
+            f.Position=offset;string first=null;
+            for(int i=0;i<n;i++){
+                int pos=b.ReadInt32(),size=b.ReadInt32();
+                if(size<0||(size>0&&(pos<0||(long)pos+size>f.Length)))throw new InvalidDataException();
+                string name=Encoding.ASCII.GetString(b.ReadBytes(8)).TrimEnd('\0').ToUpperInvariant();
+                if(System.Text.RegularExpressions.Regex.IsMatch(name,@"^(MAP[0-9]{2}|E[0-9]M[0-9])$")){
+                    if(first==null)first=name;
+                    else if(first[0]!=name[0])mixed=true;
+                }
+            }
+            return first;
+        }
     }
     internal static string Engine() {
         string hash;
@@ -310,7 +457,8 @@ internal sealed class Launcher : Form {
         Button("Remove",610,243,108,()=>{int i=mods.SelectedIndex;if(i>=0)mods.Items.RemoveAt(i);});
         Button("Move up",610,282,108,()=>MoveMod(-1)); Button("Move down",610,321,108,()=>MoveMod(1));
         Label("VoxelDoom and NashGore official voxels work together. Use TuinBlood for gibs. PK3 scripts do not run.",20,363,700,45);
-        status.SetBounds(20,421,520,35); status.Text="Ready"; Controls.Add(status);
+        Button("Diagnose Startup",421,417,179,DiagnoseStartup);
+        status.SetBounds(20,411,395,55); status.Text="Ready"; Controls.Add(status);
         play=Button("Play",610,417,108,Play);
         foreach(Control control in Controls)control.Top+=140;
         games.BackColor=mods.BackColor=Color.FromArgb(28,36,31);
@@ -321,9 +469,9 @@ internal sealed class Launcher : Form {
         play.BackColor=Color.FromArgb(116,173,77);play.ForeColor=Color.FromArgb(13,25,14);
         play.FlatAppearance.MouseOverBackColor=Color.FromArgb(149,202,108);
         Controls.Add(new Hero {Left=0,Top=0,Width=740,Height=180});
-        LoadSettings(); FormClosing+=(s,e)=>Save(); if(games.Items.Count==0)status.Text="Choose Browse or Scan for IWADs to get started.";
+        LoadSettings(); FormClosing+=(s,e)=>Save(); if(games.Items.Count==0&&library.Count==0)status.Text="Choose Browse or Scan for IWADs to get started.";
     }
-    void BrowseGame() { using(var d=new OpenFileDialog { Filter="Doom IWAD (*.wad)|*.wad" }) if(d.ShowDialog()==DialogResult.OK) { if(!Data.Iwad(d.FileName)) { MessageBox.Show("Choose a valid Doom / Doom II / Final Doom / Freedoom IWAD."); return; } SelectGame(d.FileName); } }
+    void BrowseGame() { using(var d=new OpenFileDialog { Filter="Doom IWAD (*.wad)|*.wad" }) if(d.ShowDialog()==DialogResult.OK) { string issue=Data.GameIssue(d.FileName);if(issue!=null){MessageBox.Show(issue);return;} SelectGame(d.FileName); } }
     void SelectGame(string path) {
         if(!library.Contains(path,StringComparer.OrdinalIgnoreCase))library.Add(path);
         RefreshGames(path);
@@ -332,19 +480,26 @@ internal sealed class Launcher : Form {
         // Keep alternate paths in the saved library, even when the list is collapsed.
         var comparer=StringComparer.OrdinalIgnoreCase;
         string preferred=library.FirstOrDefault(p=>comparer.Equals(p,selected));
-        if(!File.Exists(preferred))preferred=null;
+        int invalid=0;
+        var valid=library.Where(p=>{
+            string issue=Data.GameIssue(p);
+            if(issue!=null&&issue!=Data.UnsupportedGame)invalid++;
+            return issue==null;
+        }).ToArray();
+        if(!valid.Contains(preferred,comparer))preferred=null;
         games.BeginUpdate();
         try {
             games.Items.Clear();
-            if(duplicates.Checked)games.Items.AddRange(library.Where(File.Exists).ToArray());
-            else foreach(var group in library.GroupBy(Path.GetFileName,comparer)) {
+            if(duplicates.Checked)games.Items.AddRange(valid);
+            else foreach(var group in valid.GroupBy(Path.GetFileName,comparer)) {
                 string path=group.Contains(preferred)?preferred:group.FirstOrDefault(File.Exists);
                 if(path!=null)games.Items.Add(path);
             }
             if(preferred!=null)games.SelectedItem=preferred;
-            else if(games.Items.Count>0)games.SelectedIndex=0;
+            else if(games.Items.Count>0&&String.IsNullOrEmpty(selected))games.SelectedIndex=0;
         } finally {games.EndUpdate();}
         status.Text=games.Items.Count==0?"No IWAD found. Use Browse or Scan folder.":games.Items.Count+" IWAD(s) available.";
+        if(invalid>0)status.Text=invalid+" missing or invalid IWAD(s). Use Diagnose Startup or Browse.";
     }
     async void Scan(string[] roots) {
         if(scanning)return;
@@ -369,7 +524,9 @@ internal sealed class Launcher : Form {
         foreach(var p in files) {
             string ext=Path.GetExtension(p).ToLowerInvariant();
             if((ext!=".wad" && ext!=".pk3") || !File.Exists(p))continue;
-            if(Data.Iwad(p)) { SelectGame(p);continue; }
+            bool unsupported;
+            if(Data.InspectIwad(p,out unsupported)) { SelectGame(p);continue; }
+            if(unsupported){status.Text=Data.UnsupportedGame;continue;}
             if(Data.FluidPack(p)!=0)continue; // Built in; configured in the in-game menu.
             if(!mods.Items.Cast<string>().Contains(p,StringComparer.OrdinalIgnoreCase))mods.Items.Add(Path.GetFullPath(p));
         }
@@ -380,20 +537,62 @@ internal sealed class Launcher : Form {
             pickGame.Checked=(string)x.Element("pickGame")!="0";
             library.AddRange(x.Elements("iwad").Select(e=>e.Value).Where(p=>!String.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase));
             RefreshGames((string)x.Element("selected"));
-            Add(x.Elements("mod").Select(e=>e.Value));
+            var saved=x.Elements("mod").Select(e=>e.Value).Where(p=>!String.IsNullOrWhiteSpace(p)).ToArray();
+            foreach(string path in saved){
+                try{if(File.Exists(path)&&Data.FluidPack(path)!=0)continue;}catch(IOException){}catch(UnauthorizedAccessException){}
+                mods.Items.Add(path);
+            }
+            int missing=Array.FindIndex(saved,p=>!File.Exists(p));
+            if(missing>=0){
+                mods.SelectedItem=saved[missing];
+                status.Text="Missing add-on: "+Path.GetFileName(saved[missing])+". Restore it or click Remove.";
+            }
         } catch {status.Text="Could not restore saved choices.";}
     }
     void Save() { try { Directory.CreateDirectory(Data.Home);new XDocument(new XElement("launcher",new XElement("pickGame",pickGame.Checked?"1":"0"),library.Select(p=>new XElement("iwad",p)),new XElement("selected",games.SelectedItem??""),mods.Items.Cast<string>().Select(p=>new XElement("mod",p)))).Save(settings); } catch(Exception e) { status.Text="Settings not saved: "+e.Message; } }
     void Play(){PlaySession(false);}
+    async void DiagnoseStartup(){
+        string game=games.SelectedItem as string;
+        var files=mods.Items.Cast<string>().ToArray();
+        var known=library.ToArray();bool picker=pickGame.Checked;
+        status.Text="Checking files, recent logs and graphics...";
+        Enabled=false;
+        string report;
+        try { report=await Task.Run(()=>Data.Diagnose(game,files,known,picker)); }
+        catch(Exception e){report="Diagnostic check failed ("+e.GetType().Name+").";}
+        finally { if(!IsDisposed)Enabled=true; }
+        if(IsDisposed)return;
+        status.Text="Startup checks complete.";
+        using(var dialog=new Form {Text="Diagnose Startup",ClientSize=new Size(650,430),StartPosition=FormStartPosition.CenterParent,Font=Font,BackColor=BackColor,ForeColor=ForeColor,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog}){
+            var box=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Text=report,BackColor=mods.BackColor,ForeColor=mods.ForeColor};
+            box.SetBounds(14,14,622,340);
+            var note=new Label {Text="Includes filenames, not folder paths. Review before sharing. Nothing is sent automatically."};
+            note.SetBounds(14,360,622,24);
+            var copy=new Button {Text="Copy report",BackColor=play.BackColor,ForeColor=play.ForeColor};
+            copy.SetBounds(380,387,130,32);
+            copy.Click+=(s,e)=>{try{Clipboard.SetText(report);copy.Text="Copied";}catch{box.Focus();box.SelectAll();note.Text="Clipboard busy. Press Ctrl+C to copy the selected report."; }};
+            var close=new Button {Text="Close",DialogResult=DialogResult.Cancel,BackColor=folder.BackColor};
+            close.SetBounds(520,387,116,32);
+            dialog.Controls.AddRange(new Control[]{box,note,copy,close});dialog.CancelButton=close;
+            dialog.ShowDialog(this);
+        }
+    }
     void PlayLan(){PlaySession(true);}
     async void PlaySession(bool multiplayer) {
         var launchClock=Stopwatch.StartNew();
+        string logPath=Path.Combine(Data.Home,"last-game.log");
+        bool logging=false,prepared=false;
         if(games.SelectedItem==null) { BrowseGame();return; }
         play.Enabled=false;
         foreach(Control control in Controls)control.Enabled=false;
         try {
+            Directory.CreateDirectory(Data.Home);
+            if(File.Exists(logPath))File.Copy(logPath,Path.Combine(Data.Home,"previous-game.log"),true);
+            File.WriteAllText(logPath,DateTime.Now.ToString("s")+" [launcher] Preparing game.\r\n");
+            logging=true;
             string game=(string)games.SelectedItem;
-            if(!Data.Iwad(game))throw new IOException("The selected IWAD is missing or invalid.");
+            string issue=Data.GameIssue(game);
+            if(issue!=null)throw new IOException(issue);
             if(mods.Items.Count>18)throw new IOException("Choose at most 18 add-ons.");
             var files=mods.Items.Cast<string>().ToArray();
             var knownIwads=library.ToArray();
@@ -432,13 +631,20 @@ internal sealed class Launcher : Form {
             start.EnvironmentVariables["TUIN_SCREENSHOTS"]=Data.Screenshots;
             start.EnvironmentVariables["TUIN_LAN_SIGNATURE"]=signature;
             if(multiplayer)try { start.EnvironmentVariables["TUIN_LAN_ADDRESSES"]=String.Join(" / ",System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()).Where(a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork).Select(a=>a.ToString())); } catch(System.Net.Sockets.SocketException) { }
-            string logPath=Path.Combine(Data.Home,"last-game.log");
-            if(File.Exists(logPath))File.Copy(logPath,Path.Combine(Data.Home,"previous-game.log"),true);
-            using(var log=new StreamWriter(logPath,false))
+            prepared=true;
+            using(var log=new StreamWriter(logPath,true))
             using(var p=new Process {StartInfo=start}) {
                 log.AutoFlush=true;
                 object logLock=new object();
-                Action<string,string> record=(source,line)=>{if(line!=null)lock(logLock)log.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" ["+source+"] "+line);};
+                bool logFailed=false;
+                Action<string,string> record=(source,line)=>{
+                    if(line==null)return;
+                    lock(logLock){
+                        if(logFailed)return;
+                        try{log.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" ["+source+"] "+line);}
+                        catch(IOException){logFailed=true;}
+                    }
+                };
                 p.OutputDataReceived+=(s,e)=>record("out",e.Data);
                 p.ErrorDataReceived+=(s,e)=>record("err",e.Data);
                 record("launcher","Preparation took "+launchClock.ElapsedMilliseconds+" ms. Starting engine: "+engine);
@@ -446,9 +652,14 @@ internal sealed class Launcher : Form {
                 status.Text="Game running. Close the game to return here.";
                 await Task.Run(()=>p.WaitForExit());
                 record("launcher","Engine exit code: "+p.ExitCode);
-                status.Text=p.ExitCode==0?"Ready":"Game exited with an error. See last-game.log in launcher data.";
+                status.Text=p.ExitCode==0?(logFailed?"Could not finish saving the game log.":"Ready"):Data.ExitReason(p.ExitCode);
+                if(p.ExitCode!=0&&p.ExitCode!=12&&!IsDisposed)
+                    MessageBox.Show(this,status.Text,"Tuin Engine startup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
-        } catch(Exception e) { MessageBox.Show(this,e.Message,"Cannot start game",MessageBoxButtons.OK,MessageBoxIcon.Information);status.Text="Ready"; }
+        } catch(Exception e) {
+            if(logging)try{File.AppendAllText(logPath,DateTime.Now.ToString("s")+" [launcher] "+(prepared?"Process":"Preparation")+" failed: "+e.Message+"\r\n");}catch(IOException){}catch(UnauthorizedAccessException){}
+            if(!IsDisposed){MessageBox.Show(this,e.Message,"Cannot start game",MessageBoxButtons.OK,MessageBoxIcon.Information);status.Text="Launch failed. Use Diagnose Startup.";}
+        }
         finally {if(!IsDisposed){foreach(Control control in Controls)control.Enabled=true;play.Enabled=true;}}
     }
 }

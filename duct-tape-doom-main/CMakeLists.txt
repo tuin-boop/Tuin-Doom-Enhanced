@@ -883,6 +883,12 @@ if(DOOM_BUILD_SDL)
             # Match the bundled launcher: -fluidmonsters is a boolean switch;
             # only -fluidweapons consumes a PK3 filename.
             set(DOOM_REPLAY_PACKS "${CMAKE_CURRENT_SOURCE_DIR}/../launcher/mods")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shotty-replay-data")
+            add_test(NAME gpu-shotty-replay COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window)
+            set_tests_properties(gpu-shotty-replay PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shotty-replay-data" TIMEOUT 90
+                ENVIRONMENT "DOOM_TEST_RUN_REPLAY=1;DOOM_TEST_SHOTTY_REPLAY=1"
+                PASS_REGULAR_EXPRESSION "PASS clean run:")
             if(EXISTS "${DOOM_REPLAY_PACKS}/FluidWeapons.pk3")
                 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/clean-run-data")
                 add_test(NAME gpu-clean-run-bundled-launcher COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"

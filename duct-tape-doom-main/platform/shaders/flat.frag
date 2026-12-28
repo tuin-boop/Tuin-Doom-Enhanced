@@ -10,7 +10,7 @@ void main() {
 #ifdef SOLID
     outColor=vec4(0.85,1,0.85,0.8);
 #elif defined(HEAT)
-    outColor=vec4(0,0,0,1.0-saturate(vLight));
+    outColor=vec4(0,0,0,max(.012,1.0-saturate(vLight)));
 #else
     if(vMode==32768u){
         float r=dot(vUV,vUV);

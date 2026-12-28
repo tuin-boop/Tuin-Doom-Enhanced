@@ -59,13 +59,13 @@ static void present(SDL_GPUCommandBuffer *command,SDL_GPUTexture *target,const F
         retroHudQuad.empty()?-1.f:(1-retroHudQuad[0].y)*.5f};
     SDL_PushGPUFragmentUniformData(command,0,hudRect,sizeof(hudRect));
     SDL_PushGPUFragmentUniformData(command,1,&view.camera,sizeof(view.camera));
-    float photo[20]={(float)r_photoactive,(float)r_photodof,r_photofocus,(float)r_photostyle,I_PhotoFlash(),0,0,0,
+    float photo[20]={(float)r_photoactive,(float)r_photodof,r_photofocus,(float)r_photostyle,I_PhotoFlash(),visorQuad.empty()?0.f:1.f,visorQuad.empty()?0.f:visorQuad[0].x,visorQuad.empty()?0.f:visorQuad[0].y,
         worldPending?float(settings.hsvDither):0.f,settings.hsvBrightness,settings.hsvSaturation,settings.hsvCurve,
         settings.hsvBrightnessLevels,float(settings.hsvBrightnessDither),settings.hsvColorLevels,float(settings.hsvColorDither),
         settings.hsvDitherScale,float(leveltime),float(outputWidth),float(outputHeight)};
     SDL_PushGPUFragmentUniformData(command,2,photo,sizeof(photo));
-    SDL_GPUTextureSamplerBinding samplers[]={{colorTexture,linearClamp},{bloomTexture,linearClamp},{hudTexture,linearClamp},{paletteLUT,nearestClamp},{sampleCount!=SDL_GPU_SAMPLECOUNT_1?sceneDepth:depthTexture,nearestClamp},{retroHudTexture?gpu(retroHudTexture):hudTexture,nearestClamp}};
-    SDL_BindGPUFragmentSamplers(pass,0,samplers,6);
+    SDL_GPUTextureSamplerBinding samplers[]={{colorTexture,linearClamp},{bloomTexture,linearClamp},{hudTexture,linearClamp},{paletteLUT,nearestClamp},{sampleCount!=SDL_GPU_SAMPLECOUNT_1?sceneDepth:depthTexture,nearestClamp},{retroHudTexture?gpu(retroHudTexture):hudTexture,nearestClamp},{visorQuad.empty()?hudTexture:gpu(visorFrame),linearClamp}};
+    SDL_BindGPUFragmentSamplers(pass,0,samplers,7);
     SDL_DrawGPUPrimitives(pass,3,1,0,0);
     if(!lagQuad.empty()&&lagTexture){
         SDL_BindGPUGraphicsPipeline(pass,settingsPipeline);
@@ -711,7 +711,8 @@ void I_Render3DPresent(const unsigned *pixels,const unsigned *palette) {
     for(auto &v:hud)v.x=(v.x*view.uiWidth+2*view.uiX+view.uiWidth-width)/width;
     std::vector<Vertex> cross;if(!director_view_active&&!pdaActive)cross=crosshairVertices(view.worldW,view.worldH);
     buildRetroWideHud(view.uiWidth,width);
-    std::vector<const std::vector<Vertex>*> transient={&hud,&cross,&retroWideHudQuad,&retroHudQuad};
+    buildVisor(camera,worldPending&&settings.hudHelmet&&gamestate==GS_LEVEL&&!automapactive&&!pdaActive&&!r_photoactive&&!director_view_active);
+    std::vector<const std::vector<Vertex>*> transient={&hud,&cross,&retroWideHudQuad,&retroHudQuad,&visorQuad,&reflectionQuad};
     if(teleporterPreview.active){
         transient.push_back(&teleporterPreview.surface);transient.push_back(&teleporterPreview.rim);
         for(const auto &batch:teleporterPreview.sprites)transient.push_back(&batch.second);

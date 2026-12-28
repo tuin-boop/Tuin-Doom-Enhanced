@@ -172,9 +172,18 @@ float actorVoxelRadius(int sprite,int frame){
  auto extent=[&](int i){return std::max(std::abs(m.pivot[i]),std::abs(float(m.size[i])-m.pivot[i]));};
  return std::hypot(extent(0),extent(1));
 }
-bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sprite,int frame,angle_t facing,float x,float y,float z,float light,const std::array<float,3> &baked,unsigned statics,unsigned tint,const Uniforms &camera) {
+extern "C" int director_view_active;
+bool firstPersonBody(const Uniforms &camera){
+ const auto &player=players[displayplayer];
+ return camera.forward[2]<-.48f && settings.voxelModels && settings.voxelBody &&
+        !director_view_active && !r_photoactive && player.mo && player.health>0 &&
+        player.mo->sprite==SPR_PLAY && !P_TinyActor(player.mo) &&
+        voxelEntries.count("PLAYA")!=0;
+}
+bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sprite,int frame,angle_t facing,float x,float y,float z,float light,const std::array<float,3> &baked,unsigned statics,unsigned tint,const Uniforms &camera,bool body) {
  if(!settings.voxelModels||!voxelDetected()||sprite<0||sprite>=NUMSPRITES)return false;
- std::string key=sprnames[sprite];key+=char('A'+(frame&FF_FRAMEMASK));auto found=voxelEntries.find(key);if(found==voxelEntries.end())return false;
+ std::string key=sprnames[sprite];key+=char('A'+(frame&FF_FRAMEMASK));auto found=voxelEntries.find(key);
+ if(found==voxelEntries.end())return false;
  try {
   Entry &entry=found->second;loadModel(entry);ensureTexture(entry);const auto &m=*entry.model;
   float angle=float(facing*(2.0*doomPi/4294967296.0))+(entry.angle+90)*doomPi/180;
@@ -193,6 +202,47 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   bool full=frame&FF_FULLBRIGHT;if(!full)mode|=MODE_RELIT;
   bool eyes=settings.glowingEyes&&settings.voxelEyes&&(thing.flags&MF_COUNTKILL)&&thing.health>0;
   if(eyes)mode|=MODE_GLOWING_EYES;
+  if(body){
+   // PLAYA is mid-stride. Pair its forward boot with a mirrored copy
+   // so both feet rest on the ground, independent of the attack pose.
+   float eyeHeight=camera.eye[2]-z;
+   float cut=m.pivot[2]-std::min(34.f,eyeHeight*.86f);
+   float speed=std::min(1.f,std::hypot(units(thing.momx),units(thing.momy))/9.f);
+   float phase=gameSeconds()*doomPi*4;
+   float ahead=units(thing.momy)*camera.right[0]-units(thing.momx)*camera.right[1];
+   float sideways=units(thing.momx)*camera.right[0]+units(thing.momy)*camera.right[1];
+   float stride=std::max(1.f,std::hypot(ahead,sideways));
+   for(int side:{-1,1}){
+    float step=side*speed*std::sin(phase);
+    float lift=std::max(0.f,side*speed*std::cos(phase));
+    for(const auto &f:m.faces){
+     int u=(f.axis+1)%3,v=(f.axis+2)%3;
+     auto end=[&](int i){return f.p[i]+(u==i?f.w:v==i?f.h:0);};
+     // Crop at the waist, the symmetry plane and the gap between the legs.
+     // The extended weapon on PLAYA also reaches below the chest.
+     if(end(2)<=cut||end(0)<=m.pivot[0]||end(1)<=m.pivot[1]-1)continue;
+     if(f.p[1]>m.pivot[1]+10&&end(2)<m.pivot[2]-24)continue;
+     Vertex q[4];
+     for(int n=0;n<4;++n){
+      auto p=f.p;
+      p[u]+=(n==1||n==2)?f.w:0;p[v]+=n>=2?f.h:0;
+      p[0]=std::max(p[0],m.pivot[0]);p[1]=std::max(p[1],m.pivot[1]-1);p[2]=std::max(p[2],cut);
+      float height=m.pivot[2]-p[2],foot=std::clamp(1-height/23,0.f,1.f);
+      float toe=p[1]-m.pivot[1];
+      float hip=std::clamp((height-19.f)/4.f,0.f,1.f);
+      float across=side*std::max(0.f,p[0]-m.pivot[0]+foot*(1.2f+.18f*toe)-2.f*hip);
+      float forward=toe-9.5f-.25f*height-std::max(0.f,height-25.f)*1.3f+step*foot*5*ahead/stride;
+      across+=step*foot*3*sideways/stride;
+      q[n]={camera.eye[0]+camera.right[0]*across-camera.right[1]*forward,
+            camera.eye[1]+camera.right[1]*across+camera.right[0]*forward,z+height+lift*foot*2,
+            f.tx+(p[u]-f.p[u]),f.ty+(p[v]-f.p[v]),light,mode};
+      q[n].red=baked[0];q[n].green=baked[1];q[n].blue=baked[2];q[n].statics=statics;q[n].lampTint=tint;
+     }
+     quad(vertices,q[0],q[1],q[2],q[3]);
+    }
+   }
+   return true;
+  }
   float scale=P_BossActorScale(&thing);
   float dx=(camera.eye[0]-x)/scale,dy=(camera.eye[1]-y)/scale;
   const float localEye[3]={cs*dx+sn*dy+m.pivot[0],sn*dx-cs*dy+m.pivot[1],m.pivot[2]-(camera.eye[2]-z)/scale};

@@ -69,7 +69,7 @@ struct Settings {
     int monsterLightBlocks=1,flashRooms=1,gpuBakes=0,doorwayLight=1,soundOutput=0,roomTails=1,farRooms=3;
     int nearMissSounds=1;
     int fullscreen=0;
-    int hudStyle=3,hudFace=1,hudLayout=0;
+    int hudStyle=3,hudFace=1,hudLayout=0,hudHelmet=0;
     float hudScale=100;
     int accelerated=1, widescreen=1, crosshair=1, look=1, retro=0, fps=1, scale=100;
     int controllerAimAssist=1;
@@ -92,7 +92,7 @@ struct Settings {
     float flashlightTintGain=1;
     float flashlightSway=100;
     int emissive=1, fog=0, palette=0;
-    int voxelModels=1,voxelEyes=1;
+    int voxelModels=1,voxelEyes=1,voxelBody=0;
     int monsterScanner=0;
     int pda=1; // Optional first-hit monster identification panel.
     int keyPickupHands=1;

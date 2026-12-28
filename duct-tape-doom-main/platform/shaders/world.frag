@@ -537,6 +537,8 @@ void main() {
         color.a=1.0-smoothstep(16.0,mix(256.0,1024.0,c.eye.w),along);
     }
 #endif
+    // Keep the solid interior of weapon sprites opaque after texture filtering.
+    if(sprite&&(vMode&MODE_SCREEN)!=0u&&(vMode&MODE_FUZZ)==0u&&color.a>.96)color.a=1.;
     if(overlayOpacity) color.a*=clamp(vSun.y,0.0,1.0);
     // Doom Retro's tinttab50 floor splats and tinttab33 blood sprites.
     // Explicit marker keeps the original blood style and other sprites intact.

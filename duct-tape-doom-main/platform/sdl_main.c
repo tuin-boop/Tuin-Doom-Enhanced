@@ -340,6 +340,38 @@ int main(int argc, char **argv)
         fprintf(stderr, "Could not initialize SDL: %s\n", SDL_GetError());
         return 1;
     }
+    // Isolated launcher diagnostic. Never load a level or change a profile.
+    if(argc==2&&!strcmp(argv[1],"-tuin-video-check")){
+        int status=21;
+        SDL_Window *window=SDL_CreateWindow("Tuin diagnostics",320,200,SDL_WINDOW_HIDDEN);
+        if(window){
+            SDL_Renderer *renderer=SDL_CreateRenderer(window,NULL);
+            if(renderer){
+                status=22;
+                SDL_Texture *texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,320,200);
+                if(texture){SDL_DestroyTexture(texture);status=23;}
+                SDL_DestroyRenderer(renderer);
+            }
+            SDL_DestroyWindow(window);
+        }
+        if(status==23){
+            window=SDL_CreateWindow("Tuin GPU check",320,200,SDL_WINDOW_HIDDEN);
+            if(window){
+                SDL_GPUDevice *device=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV|SDL_GPU_SHADERFORMAT_MSL,false,NULL);
+                if(device){
+                    status=24;
+                    if(SDL_ClaimWindowForGPUDevice(device,window)){
+                        SDL_ReleaseWindowFromGPUDevice(device,window);
+                        status=0;
+                    }
+                    SDL_DestroyGPUDevice(device);
+                }
+                SDL_DestroyWindow(window);
+            }
+        }
+        SDL_Quit();
+        return status;
+    }
     absolute_path_args(argc, argv);
     char *doomSupport=NULL;
     int pick=0,iwadArg=0,startDisk=0;
@@ -350,7 +382,11 @@ int main(int argc, char **argv)
     }
     if((pick||startDisk)&&iwadArg){
         int slot=pickCampaign(&argv[iwadArg],argc,argv,!pick);
-        if(slot==PICK_INCOMPATIBLE||(pick&&slot<0)){SDL_Quit();return 0;}
+        if(slot<0){
+            if(slot==-1)fprintf(stderr,"Game selection cancelled.\n");
+            SDL_Quit();
+            return slot==PICK_INCOMPATIBLE?12:slot==PICK_FAILED?13:0;
+        }
         if(pick&&slot==0)doomSupport=(char*)SDL_getenv("TUIN_GAME_SSG");
     }
     const char *base = SDL_GetBasePath();

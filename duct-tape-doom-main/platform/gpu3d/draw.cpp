@@ -304,6 +304,14 @@ void drawOverlays(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,const Fr
     }
     setView(pass,0,view.uiY,width,view.uiHeight,&full);
     SDL_BindGPUGraphicsPipeline(pass,depth?hudPipeline:overlayHudPipeline);
+    if(!visorQuad.empty()){
+        setView(pass,0,0,width,height,&full);
+        SDL_GPUTextureSamplerBinding glass={gpu(visorReflection),linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&glass,1);drawVertices(pass,reflectionQuad);
+        SDL_GPUTextureSamplerBinding frame={gpu(visorFrame),linearClamp};
+        SDL_BindGPUFragmentSamplers(pass,0,&frame,1);drawVertices(pass,visorQuad);
+        setView(pass,0,view.uiY,width,view.uiHeight,&full);
+    }
     if(!retroWideHudQuad.empty()&&retroWideHudTexture){
         SDL_GPUTextureSamplerBinding barImage={gpu(retroWideHudTexture),nearestClamp};
         SDL_BindGPUFragmentSamplers(pass,0,&barImage,1);drawVertices(pass,retroWideHudQuad);

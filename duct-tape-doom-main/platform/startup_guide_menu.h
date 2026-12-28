@@ -92,9 +92,9 @@ void guideMode(){guide.options=!guide.options;guide.sideScroll=0;guideRefresh();
 void guideSave(){settingsChanged();S_StartSound(NULL,Game_MenuSound(GAME_MENU_CHANGE));}
 void guideResetDefaults(){
  guide.pending=nullptr;guide.binding=guide.details=false;
- const int fullscreen=settings.fullscreen,hudStyle=settings.hudStyle,hudFace=settings.hudFace,hudLayout=settings.hudLayout,helmetFace=settings.helmetFace;const float hudScale=settings.hudScale;
+ const int fullscreen=settings.fullscreen,hudHelmet=settings.hudHelmet,hudStyle=settings.hudStyle,hudFace=settings.hudFace,hudLayout=settings.hudLayout,helmetFace=settings.helmetFace;const float hudScale=settings.hudScale;
  settings=Settings{};fitGame(settings);settings.fullscreen=fullscreen;settings.hudScale=hudScale;
- settings.hudStyle=hudStyle;settings.hudFace=hudFace;settings.hudLayout=hudLayout;settings.helmetFace=helmetFace;
+ settings.hudHelmet=hudHelmet;settings.hudStyle=hudStyle;settings.hudFace=hudFace;settings.hudLayout=hudLayout;settings.helmetFace=helmetFace;
  // Emergency recovery uses a quiet baseline, rather than opting back into
  // destruction through the ordinary feature defaults.
  settings.breakableWalls=settings.throughWalls=settings.breachDoors=settings.deeperDig=0;

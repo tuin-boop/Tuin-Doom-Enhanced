@@ -11,8 +11,128 @@ extern int screenblocks,key_hud;
 }
 #endif
 #include "../../assets/doomretro-hud/embedded.h"
+#include "../../assets/helmets/visor.h"
+#include "../../assets/helmets/silver.h"
 extern "C" int ST_FaceIndex(void);
 namespace doom3d {
+GpuTextureRef visorFrame,visorReflection;
+std::vector<Vertex> visorQuad,reflectionQuad;
+namespace {
+int loadedHelmet=0;
+void loadVisor(int style){
+    SDL_Surface *png=SDL_LoadPNG_IO(style==2?SDL_IOFromConstMem(silverPNG,sizeof silverPNG):
+                                             SDL_IOFromConstMem(visorPNG,sizeof visorPNG),true);
+    if(!png)return;
+    SDL_Surface *frame=SDL_ConvertSurface(png,SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(png);
+    if(!frame)return;
+    // Keep antialiasing at the silhouette, seal translucent metal interiors.
+    for(int y=0;y<frame->h;y++)for(int x=0;x<frame->w;x++){
+        auto p=(Uint8*)frame->pixels+y*frame->pitch+4*x;
+        if(p[3]>160)p[3]=255;
+    }
+    // Wear belongs to the lens. Never consume simulation random numbers.
+    unsigned seed=471;
+    auto randomUnit=[&](){seed=1664525u*seed+1013904223u;return (seed>>8)/16777216.f;};
+    auto fleck=[&](int x,int y,int opacity){
+        if(x<0||x>=frame->w||y<0||y>=frame->h)return;
+        auto p=(Uint8*)frame->pixels+y*frame->pitch+4*x;
+        if(p[3]==0){p[0]=186;p[1]=212;p[2]=233;p[3]=Uint8(opacity);}
+    };
+    for(int i=0;i<460;i++){
+        float x=randomUnit()*frame->w,y=randomUnit()*frame->h;
+        if(std::hypot(x/frame->w-.5f,y/frame->h-.5f)<.17f)continue;
+        float a=14+38*randomUnit();
+        fleck(int(x),int(y),int(a));
+        if(i<110)fleck(int(x)+1,int(y),int(a*.6f));
+        if(i>=30)continue;
+        float angle=randomUnit()*6.28f,curve=randomUnit()-.5f;
+        int length=12+int(95*randomUnit());
+        for(int j=1;j<length;j++){
+            float t=float(j)/length;
+            x+=std::cos(angle+t*curve);y+=std::sin(angle+t*curve);
+            fleck(int(x),int(y),int(a*4*t*(1-t)));
+        }
+    }
+    visorFrame=gpuCreateTexture(GpuFormat::RGBA8,frame->w,frame->h,frame->pixels,frame->pitch);
+    SDL_DestroySurface(frame);
+    loadedHelmet=style;
+    if(visorReflection)return;
+    // A soft edge tint and two curved glints slide underneath the metal rim.
+    constexpr int w=512,h=288;
+    std::vector<Uint8> glass(w*h*4);
+    for(int j=0;j<h;j++)for(int i=0;i<w;i++){
+        float x=2.f*i/w-1,y=2.f*j/h-1;
+        float edge=std::min(1.f,x*x+y*y);
+        float s=x+.34f*y+.14f*y*y;
+        auto glint=[](float d){return std::exp(-d*d);};
+        float shine=glint((s+.54f)*10)+.45f*glint((s+.66f)*28)+.75f*glint((s-.66f)*13);
+        auto p=glass.data()+4*(j*w+i);
+        p[0]=Uint8(60+106*shine);p[1]=Uint8(99+91*shine);p[2]=Uint8(124+90*shine);
+        p[3]=Uint8(edge*edge*17+shine*std::sqrt(edge)*(39-22*y));
+    }
+    visorReflection=gpuCreateTexture(GpuFormat::RGBA8,w,h,glass.data(),4*w);
+}
+}
+// Reuse live ceiling emitters, including their flicker and shot-out state.
+static void visorGlints(const Uniforms &camera,float dx,float dy){
+    if(surfaceLights.empty()||!settings.emissive||!numsectors||bakeMap.sectors.size()!=size_t(numsectors))return;
+    int sector=int(R_PointInSubsector(fixed_t(camera.eye[0]*FRACUNIT),fixed_t(camera.eye[1]*FRACUNIT))->sector-sectors);
+    float budget=.24f;
+    for(const auto &p:surfaceLights){
+        if(p.key[0]!=0||p.facing!=1||p.strength*p.shine<.03f)continue;
+        float x=p.x-camera.eye[0],y=p.y-camera.eye[1],z=p.z-camera.eye[2];
+        float r2=x*x+y*y;
+        if(z<2||z>200||r2>=112*112)continue;
+        float len=std::sqrt(r2+z*z);
+        float ray[3]={x/len,y/len,z/len};
+        float weight=1-r2/(112*112);
+        float a=std::min(budget,.16f*weight*weight*std::min(1.f,p.strength*2)*p.shine*std::clamp((200-z)/110,0.f,1.f));
+        if(a<.003f||!traceRay(bakeMap,sector,camera.eye[0],camera.eye[1],camera.eye[2],ray,len-.5f,SkyCeiling::open))continue;
+        float side=x*camera.right[0]+y*camera.right[1];
+        float ahead=x*camera.forward[0]+y*camera.forward[1];
+        float cx=dx+.009f*side,cy=dy+.37f+.004f*ahead-.17f*camera.forward[2];
+        auto v=[&](float u,float t){
+            return Vertex{cx+.42f*(2*u-1),cy+.16f*(1-2*t),0,u,t,-a,MODE_SCREEN,
+                .28f+.72f*p.color[0],.28f+.72f*p.color[1],.28f+.72f*p.color[2]};
+        };
+        quad(reflectionQuad,v(0,0),v(1,0),v(1,1),v(0,1));
+        budget-=a;
+        if(budget<.003f)break;
+    }
+}
+static void buildVisorAt(const Uniforms &camera,bool visible,uint64_t now){
+    static uint64_t last=0;
+    static unsigned level=0;
+    static float previous[3],dx=0,dy=0;
+    visorQuad.clear();reflectionQuad.clear();
+    if(!visible){last=0;return;}
+    int style=settings.hudHelmet==2?2:1;
+    if(!visorFrame||!visorReflection||loadedHelmet!=style)loadVisor(style);
+    if(!visorFrame||!visorReflection)return;
+    float dt=float(now-last)*1e-9f;
+    auto dotPrevious=[&](const float *v){return previous[0]*v[0]+previous[1]*v[1]+previous[2]*v[2];};
+    if(!last||level!=r_levelserial||dt>.2f||dotPrevious(camera.forward)<.75f){
+        dx=dy=0;
+    }else{
+        // A damped response to actual view rotation, with no idle oscillation.
+        float decay=std::exp(-dt/.085f);
+        dx=std::clamp(dx*decay+.055f*dotPrevious(camera.right),-.016f,.016f);
+        dy=std::clamp(dy*decay+.085f*dotPrevious(camera.up),-.024f,.024f);
+    }
+    std::copy_n(camera.forward,3,previous);last=now;level=r_levelserial;
+    auto layer=[](std::vector<Vertex> &out,float x,float y,float zoom){
+        auto v=[](float x,float y,float u,float t){return Vertex{x,y,0,u,t,1.f,MODE_SCREEN};};
+        quad(out,v(x-zoom,y+zoom,0,0),v(x+zoom,y+zoom,1,0),
+                 v(x+zoom,y-zoom,1,1),v(x-zoom,y-zoom,0,1));
+    };
+    layer(reflectionQuad,dx*2+.09f*camera.forward[1],dy*2+.08f*camera.forward[2],1.15f);
+    visorGlints(camera,dx,dy);
+    layer(visorQuad,dx,dy,1.04f);
+}
+void buildVisor(const Uniforms &camera,bool visible){
+    buildVisorAt(camera,visible,SDL_GetTicksNS());
+}
 bool retroWideHudVisible=false,retroHudVisible=false;
 GpuTextureRef retroHudTexture;
 std::vector<Vertex> retroHudQuad;
@@ -216,7 +336,47 @@ void buildRetroWideHud(float uiWidth,int screenWidth){
 extern "C" int I_TestRetroHUD(){
  using namespace doom3d;
  auto saved=settings;auto player=players[displayplayer];auto &p=players[displayplayer];
- Settings legacy;readOption(legacy,"hud_style",2);finishReading(legacy);
+ Settings legacy;
+ if(legacy.hudHelmet||legacy.voxelBody)I_Error("Experimental first-person options must start off");
+ readOption(legacy,"hud_helmet",2);readOption(legacy,"hud_style",2);finishReading(legacy);
+ if(legacy.hudHelmet!=2)I_Error("Helmet setting did not load");
+ {
+ Uniforms look{};
+ look.forward[0]=1;look.right[1]=-1;look.up[2]=1;
+ buildVisorAt(look,false,0);
+ buildVisorAt(look,true,1000000000);
+ if(visorQuad.size()!=6||reflectionQuad.size()<6)I_Error("Visor layers missing");
+ float rest=visorQuad.front().x;
+ look.forward[0]=std::cos(.2f);look.forward[1]=-std::sin(.2f);
+ look.right[0]=look.forward[1];look.right[1]=-look.forward[0];
+ buildVisorAt(look,true,1016000000);
+ float offset=visorQuad.front().x-rest;
+ if(offset>=0||offset<-.0161f)I_Error("Visor did not trail turn");
+ buildVisorAt(look,true,1116000000);
+ float settled=visorQuad.front().x-rest;
+ if(settled>=0||std::abs(settled)>.4f*std::abs(offset))I_Error("Visor failed to settle");
+ buildVisorAt(look,false,1116000000);
+ if(!visorQuad.empty()||!reflectionQuad.empty())I_Error("Disabled visor still visible");
+ buildVisorAt(look,true,1132000000);
+ if(visorQuad.front().x!=rest)I_Error("Visor retained stale movement");
+ buildVisorAt(look,false,1132000000);
+ // Place the eye beneath a live ceiling sample, then extinguish it.
+ auto savedLights=surfaceLights;
+ for(const auto &lamp:savedLights){
+    if(lamp.key[0]||lamp.facing!=1||lamp.strength*lamp.shine<.03f)continue;
+    look.eye[0]=lamp.x;look.eye[1]=lamp.y;look.eye[2]=lamp.z-24;
+    surfaceLights={lamp};
+    visorGlints(look,0,0);
+    if(reflectionQuad.empty())continue;
+    if(reflectionQuad.size()!=6||reflectionQuad.front().light>=0)I_Error("Visor glint missing");
+    reflectionQuad.clear();surfaceLights.front().shine=0;
+    visorGlints(look,0,0);
+    if(!reflectionQuad.empty())I_Error("Extinguished lamp reflected on visor");
+    fprintf(stderr,"PASS visor ceiling reflection and lamp shutoff\n");
+    break;
+ }
+ surfaceLights=std::move(savedLights);
+ }
  if(legacy.hudStyle!=3)I_Error("Old HUD setting did not migrate to minimal");
  bool catalogue=false;
  for(auto &tab:optionTabs(legacy))for(auto &section:tab.sections)for(auto &option:section.options){
