@@ -7,6 +7,10 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 29, 2026   BUILD 2026.12.29.1",
+        "*SAFE MODE RENDERING FIXES",
+        "Fixed a low-detail crash when drawing sprites and masked walls. Weapons and muzzle flashes remain visible, and floors and ceilings draw within the view.",
+        "The classic detail toggle now takes effect during play. The window title identifies Safe Mode.",
         "DECEMBER 29, 2026   BUILD 2026.12.29",
         "*SAFE MODE",
         "Click Safe Mode next to Diagnose Startup if the game fails to open. The picker and game use software rendering in a window for this session. Your game and add-ons stay selected.",

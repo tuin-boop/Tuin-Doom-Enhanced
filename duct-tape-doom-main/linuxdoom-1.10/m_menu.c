@@ -1243,17 +1243,8 @@ void M_ChangeDetail(int choice)
     choice = 0;
     detailLevel = 1 - detailLevel;
 
-    // FIXME - does not work. Remove anyway?
-    fprintf( stderr, "M_ChangeDetail: low detail mode n.a.\n");
-
-    return;
-    
-    /*R_SetViewSize (screenblocks, detailLevel);
-
-    if (!detailLevel)
-	players[consoleplayer].message = DEH_String (DETAILHI);
-    else
-	players[consoleplayer].message = DEH_String (DETAILLO);*/
+    R_SetViewSize (screenblocks, detailLevel);
+    players[consoleplayer].message = detailLevel ? DETAILLO : DETAILHI;
 }
 
 

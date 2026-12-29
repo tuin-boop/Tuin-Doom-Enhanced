@@ -540,7 +540,7 @@ void I_InitGraphics(void)
     // Render checks draw off screen: no window comes up over the user's work
     if (M_CheckParm("-rendercheck")) flags |= SDL_WINDOW_HIDDEN;
     char title[128];
-    snprintf(title, sizeof(title), "%s â€” Esc: menu Â· F11: fullscreen Â· Cmd-Q: quit", Game_Title());
+    snprintf(title, sizeof(title), "%s%s - Esc: menu | F11: fullscreen", Game_Title(), safeMode?" - Safe Mode":"");
     if(window)SDL_SetWindowTitle(window,title);
     else window = SDL_CreateWindow(title, width, height, flags);
     if (!window)
@@ -981,7 +981,13 @@ void I_FinishUpdate(void)
     SDL_RenderTexture(renderer, texture, NULL, NULL);
     SDL_RenderPresent(renderer);
 #ifdef DOOM_TEST_REAL_STARTUP
-    if(SDL_getenv("TUIN_TEST_SAFE")&&gamestate==GS_LEVEL&&leveltime>=10){
+    if(SDL_getenv("TUIN_TEST_SAFE")&&gamestate==GS_LEVEL&&leveltime>=(SDL_getenv("TUIN_TEST_SAFE_PLAY")?420:70)){
+        const char *capture=SDL_getenv("TUIN_TEST_SAFE_CAPTURE");
+        if(capture){
+            SDL_Surface *frame=SDL_CreateSurfaceFrom(SCREENWIDTH,SCREENHEIGHT,SDL_PIXELFORMAT_ARGB8888,pixels,SCREENWIDTH*4);
+            if(!frame||!SDL_SavePNG(frame,capture))I_Error("Safe Mode capture failed");
+            SDL_DestroySurface(frame);
+        }
         if(SDL_strcmp(SDL_GetRendererName(renderer),"software")||(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN))
             I_Error("Expected windowed software rendering");
         fprintf(stderr,"PASS Safe Mode rendered a level in software\n");

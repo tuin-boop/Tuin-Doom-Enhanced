@@ -2317,7 +2317,28 @@ void I_TestFrame(void)
         if(!SV_CheckSightRouting())I_Error("Solid sight routing fixture not ready");I_Quit();return;
     }
 #ifdef DOOM_TEST_REAL_STARTUP
-    if(getenv("TUIN_TEST_SAFE"))return;
+    if(getenv("TUIN_TEST_SAFE")){
+        if(getenv("TUIN_TEST_SAFE_PLAY")&&gamestate==GS_LEVEL&&players[0].mo){
+            extern boolean gamekeydown[];
+            extern int key_right,key_fire,key_up;
+            static int ammo=-1;
+            static angle_t facing;
+            static boolean turned;
+            player_t *p=&players[0];
+            if(ammo<0){
+                ammo=p->ammo[am_clip];facing=p->mo->angle;
+                p->cheats|=CF_GODMODE;
+                R_SetViewSize(11,1);
+            }
+            if(facing!=p->mo->angle)turned=true;
+            gamekeydown[key_up]=leveltime<70;
+            gamekeydown[key_fire]=leveltime>=35;
+            gamekeydown[key_right]=leveltime>=70;
+            if(leveltime>=420&&(!turned||p->ammo[am_clip]>=ammo||!detailshift))
+                I_Error("Safe Mode low-detail gameplay did not turn and fire");
+        }
+        return;
+    }
     const char *matrix=getenv("TUIN_TEST_MATRIX");
     if(matrix && (*matrix=='w'||*matrix=='r')){
         static int step,phase;
