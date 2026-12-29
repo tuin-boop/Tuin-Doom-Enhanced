@@ -17,6 +17,10 @@ Assert ($null -eq (Invoke-Data 'GameIssue' @($Iwad))) 'base game passes startup 
 Assert ((Invoke-Data 'GameIssue' @("$Iwad.not-present")) -match 'missing') 'missing IWAD reported'
 Assert ((Invoke-Data 'ExitReason' @(12)) -match 'Incompatible') 'map mismatch reported'
 Assert ((Invoke-Data 'ExitReason' @(13)) -match 'picker failed') 'picker failure reported'
+$safeArgs=Invoke-Data 'DisplayArguments' @('profile folder\graphics.cfg',$true)
+$playArgs=Invoke-Data 'DisplayArguments' @('profile folder\graphics.cfg',$false)
+Assert ($safeArgs -eq ' -graphics "profile folder\graphics.cfg" -safemode') 'Safe Mode requests windowed software rendering'
+Assert ($playArgs -eq ' -graphics "profile folder\graphics.cfg" -fullscreen') 'normal Play keeps the original display arguments'
 $privateLog=[IO.Path]::GetTempFileName()
 try {
     [IO.File]::WriteAllText($privateLog,"[launcher] Preparation failed: C:\Users\PrivateUser\missing.wad")

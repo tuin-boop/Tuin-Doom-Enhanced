@@ -526,14 +526,15 @@ void I_InitGraphics(void)
 {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
         I_Error("Could not initialize graphics: %s", SDL_GetError());
-    int width = 1280, height = 800;
+    boolean safeMode=M_CheckParm("-safemode")!=0;
+    int width = safeMode?960:1280, height = safeMode?600:800;
     int arg = M_CheckParm("-width");
     if (arg && arg + 1 < myargc) width = atoi(myargv[arg + 1]);
     arg = M_CheckParm("-height");
     if (arg && arg + 1 < myargc) height = atoi(myargv[arg + 1]);
     if (width < 320 || width > 8192 || height < 240 || height > 8192)
         I_Error("Window dimensions must be between 320x240 and 8192x8192");
-    boolean startFullscreen=M_CheckParm("-fullscreen")!=0;
+    boolean startFullscreen=!safeMode&&M_CheckParm("-fullscreen")!=0;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if(startFullscreen)flags|=SDL_WINDOW_FULLSCREEN;
     // Render checks draw off screen: no window comes up over the user's work
@@ -559,7 +560,8 @@ void I_InitGraphics(void)
     SDL_SetWindowMinimumSize(window, 320, 240);
     fprintf(stderr,"Startup: controller initialization took %.1f ms.\n",(SDL_GetTicksNS()-controllerInitStart)/1e6);fflush(stderr);
 #ifdef DOOM_RENDER3D
-    accel = I_Render3DInit(window);
+    // Safe Mode must bypass device creation, including the GPU-backed classic view.
+    accel = !safeMode && I_Render3DInit(window);
     {extern int lan_styled;lan_styled=accel;}
 #endif
     if (
@@ -570,9 +572,10 @@ void I_InitGraphics(void)
 #endif
     )
     {
-        renderer = SDL_CreateRenderer(window, NULL);
+        renderer = SDL_CreateRenderer(window, safeMode?"software":NULL);
         if (!renderer) I_Error("Could not create renderer: %s", SDL_GetError());
         SDL_SetRenderLogicalPresentation(renderer, 320, 240, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        if(safeMode)fprintf(stderr,"Safe Mode: classic renderer using %s.\n",SDL_GetRendererName(renderer));
         SDL_SetRenderVSync(renderer, 1);
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
                                    SDL_TEXTUREACCESS_STREAMING, SCREENWIDTH, SCREENHEIGHT);
@@ -977,6 +980,14 @@ void I_FinishUpdate(void)
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, NULL, NULL);
     SDL_RenderPresent(renderer);
+#ifdef DOOM_TEST_REAL_STARTUP
+    if(SDL_getenv("TUIN_TEST_SAFE")&&gamestate==GS_LEVEL&&leveltime>=10){
+        if(SDL_strcmp(SDL_GetRendererName(renderer),"software")||(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN))
+            I_Error("Expected windowed software rendering");
+        fprintf(stderr,"PASS Safe Mode rendered a level in software\n");
+        I_Quit();
+    }
+#endif
 }
 void I_ReadScreen(byte *screen)
 {

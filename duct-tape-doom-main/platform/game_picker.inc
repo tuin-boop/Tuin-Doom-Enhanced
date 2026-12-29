@@ -363,15 +363,17 @@ static int pickCampaign(char **iwad,int argc,char **argv,int direct){
     skulls=SDL_calloc(2,sizeof(games->title));
     if(!skulls){result=pickerFailure("picker memory");goto done;}
     for(int i=0;i<2;i++)pickPatch(art,skulls+i*320*200,i?"M_SKULL2":"M_SKULL1",20,0,0,0,0,0);
-    SDL_WindowFlags flags=SDL_WINDOW_FULLSCREEN|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    bool safe=false;
+    for(int i=1;i<argc;i++)if(!SDL_strcasecmp(argv[i],"-safemode"))safe=true;
+    SDL_WindowFlags flags=safe?SDL_WINDOW_RESIZABLE:SDL_WINDOW_FULLSCREEN|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef DOOM_TEST_REAL_STARTUP
     const char *test=SDL_getenv("TUIN_TEST_PICK");
     if(test)flags=SDL_WINDOW_HIDDEN;
     if(test&&!strcmp(test,"cancel"))goto cancel;
 #endif
-    w=SDL_CreateWindow("Tuin Engine",1280,800,flags);
+    w=SDL_CreateWindow("Tuin Engine",safe?960:1280,safe?600:800,flags);
     if(!w){result=pickerFailure("picker window");goto done;}
-    renderer=SDL_CreateRenderer(w,NULL);
+    renderer=SDL_CreateRenderer(w,safe?"software":NULL);
     if(!renderer){result=pickerFailure("picker renderer");goto done;}
     SDL_SetRenderLogicalPresentation(renderer,320,240,SDL_LOGICAL_PRESENTATION_LETTERBOX);
     texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,320,200);

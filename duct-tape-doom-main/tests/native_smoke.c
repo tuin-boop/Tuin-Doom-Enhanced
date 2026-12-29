@@ -2317,6 +2317,7 @@ void I_TestFrame(void)
         if(!SV_CheckSightRouting())I_Error("Solid sight routing fixture not ready");I_Quit();return;
     }
 #ifdef DOOM_TEST_REAL_STARTUP
+    if(getenv("TUIN_TEST_SAFE"))return;
     const char *matrix=getenv("TUIN_TEST_MATRIX");
     if(matrix && (*matrix=='w'||*matrix=='r')){
         static int step,phase;

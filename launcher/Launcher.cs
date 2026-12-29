@@ -220,6 +220,7 @@ internal static class Data {
             if(line.Contains("[launcher] Preparation failed"))issue="Launcher preparation failed.";
             if(line.Contains("[launcher] Process failed"))issue="Could not run the engine.";
             if(line.Contains("Map selection: LOAD DOOM AND DOOM II"))issue="Load Doom and Doom II maps separately.";
+            if(line.Contains("Safe Mode: classic renderer"))stage="Safe Mode (software)";
             if(line.Contains("Game selection cancelled."))issue="Game selection cancelled.";
             if(line.Contains("Picker rejected IWAD"))issue="Picker rejected an IWAD. Check PLAYPAL and TITLEPIC.";
             if(line.Contains("Map selection: CHOOSE DOOM II"))issue="This map needs Doom II.";
@@ -238,6 +239,9 @@ internal static class Data {
         }
         return stage+". "+(issue==null?"":issue+" ")+(code.HasValue?ExitReason(code.Value):"No exit recorded.");
     }
+    internal static string DisplayArguments(string graphics,bool safeMode) {
+        return " -graphics "+Quote(graphics)+(safeMode?" -safemode":" -fullscreen");
+    }
     static string VideoCheck() {
         var info=new ProcessStartInfo(Engine(),"-tuin-video-check"){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Home};
         using(var p=Process.Start(info)){
@@ -248,8 +252,8 @@ internal static class Data {
             switch(p.ExitCode){
                 case 0:return "Video, picker renderer and accelerated GPU window passed.";
                 case 1:return "SDL video unavailable. Check display drivers.";
-                case 21:case 22:return "Picker window, renderer or texture failed. Check display drivers.";
-                case 23:case 24:return "Picker passed. Accelerated GPU failed. Try Classic software or update graphics drivers.";
+                case 21:case 22:return "Picker graphics failed. Try Safe Mode in the launcher.";
+                case 23:case 24:return "Picker passed. Accelerated GPU failed. Click Safe Mode in the launcher or update graphics drivers.";
                 default:return "Video check failed with code "+p.ExitCode+".";
             }
         }
@@ -457,8 +461,13 @@ internal sealed class Launcher : Form {
         Button("Remove",610,243,108,()=>{int i=mods.SelectedIndex;if(i>=0)mods.Items.RemoveAt(i);});
         Button("Move up",610,282,108,()=>MoveMod(-1)); Button("Move down",610,321,108,()=>MoveMod(1));
         Label("VoxelDoom and NashGore official voxels work together. Use TuinBlood for gibs. PK3 scripts do not run.",20,363,700,45);
+        var safe=Button("Safe Mode",294,417,117,()=>PlaySession(false,true));
+        safe.AccessibleDescription="Launch once in a window with classic software rendering. Keep the current game and add-ons.";
+        var help=new ToolTip();
+        help.SetToolTip(safe,safe.AccessibleDescription);
+        Disposed+=(s,e)=>help.Dispose();
         Button("Diagnose Startup",421,417,179,DiagnoseStartup);
-        status.SetBounds(20,411,395,55); status.Text="Ready"; Controls.Add(status);
+        status.SetBounds(20,406,265,60); status.Text="Ready"; Controls.Add(status);
         play=Button("Play",610,417,108,Play);
         foreach(Control control in Controls)control.Top+=140;
         games.BackColor=mods.BackColor=Color.FromArgb(28,36,31);
@@ -578,7 +587,7 @@ internal sealed class Launcher : Form {
         }
     }
     void PlayLan(){PlaySession(true);}
-    async void PlaySession(bool multiplayer) {
+    async void PlaySession(bool multiplayer,bool safeMode=false) {
         var launchClock=Stopwatch.StartNew();
         string logPath=Path.Combine(Data.Home,"last-game.log");
         bool logging=false,prepared=false;
@@ -619,8 +628,8 @@ internal sealed class Launcher : Form {
             string graphics=Path.Combine(profile,"graphics.cfg");
             if(!File.Exists(graphics))File.Copy(Data.BundledResource("graphics.cfg"),graphics);
             if(!multiplayer)args+=" -campaignsaves -startupdisk";
-            args+=" -graphics "+Data.Quote(graphics)+" -fullscreen";
-            Save();status.Text="Starting Tuin Engine...";
+            args+=Data.DisplayArguments(graphics,safeMode);
+            Save();status.Text=safeMode?"Starting Safe Mode...":"Starting Tuin Engine...";
             var start=new ProcessStartInfo(engine,args) { WorkingDirectory=Data.Home,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
             if(campaigns!=null){
                 args+=" -pickgame";
@@ -649,7 +658,7 @@ internal sealed class Launcher : Form {
                 p.ErrorDataReceived+=(s,e)=>record("err",e.Data);
                 record("launcher","Preparation took "+launchClock.ElapsedMilliseconds+" ms. Starting engine: "+engine);
                 p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();
-                status.Text="Game running. Close the game to return here.";
+                status.Text=safeMode?"Safe Mode running in a window. Close the game to return here.":"Game running. Close the game to return here.";
                 await Task.Run(()=>p.WaitForExit());
                 record("launcher","Engine exit code: "+p.ExitCode);
                 status.Text=p.ExitCode==0?(logFailed?"Could not finish saving the game log.":"Ready"):Data.ExitReason(p.ExitCode);
