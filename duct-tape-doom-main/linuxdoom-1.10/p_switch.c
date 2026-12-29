@@ -41,6 +41,7 @@ rcsid[] = "$Id: p_switch.c,v 1.3 1997/01/28 22:08:29 b1 Exp $";
 // State.
 #include "doomstat.h"
 #include "r_state.h"
+#include "r_main.h"
 
 
 //
@@ -269,6 +270,50 @@ P_ChangeSwitchTexture
 
 
 //
+// Both the renderer and the Use action resolve the same entry.
+int P_ArenaButton(const line_t *line,const char **name)
+{
+    static const struct {int type;const char *name;} buttons[]={
+        {MT_SHOTGUY,"SHOTGUNNER"},{MT_CHAINGUY,"CHAINGUNNER"},{MT_SHADOWS,"SPECTRE"},
+        {MT_SKULL,"LOST SOUL"},{MT_KNIGHT,"HELL KNIGHT"},{MT_BRUISER,"BARON OF HELL"},
+        {MT_UNDEAD,"REVENANT"},{MT_FATSO,"MANCUBUS"},{MT_BABY,"ARACHNOTRON"},
+        {MT_PAIN,"PAIN ELEMENTAL"},{MT_VILE,"ARCH-VILE"},{MT_CYBORG,"CYBERDEMON"},
+        {MT_SPIDER,"SPIDER MASTERMIND"},{MT_POSSESSED,"ZOMBIEMAN"},{MT_TROOP,"IMP"},
+        {MT_SERGEANT,"PINKY"},{MT_HEAD,"CACODEMON"}
+    };
+    unsigned i=line->special-27000;
+    if(!p_attackarena || i>=sizeof(buttons)/sizeof(buttons[0]))return -1;
+    if(name)*name=buttons[i].name;
+    return buttons[i].type;
+}
+
+static void SpawnArenaMonster(player_t *player,line_t *line,int type)
+{
+    static const int pads[][2]={{160,0},{120,208},{120,-208},{-64,0},{-64,208},{-64,-208}};
+    for(unsigned i=0;i<sizeof(pads)/sizeof(pads[0]);i++){
+        fixed_t x=pads[i][0]*FRACUNIT,y=pads[i][1]*FRACUNIT;
+        mobj_t probe={0};
+        probe.type=type;probe.info=&mobjinfo[type];probe.flags=probe.info->flags;
+        probe.radius=probe.info->radius;probe.height=probe.info->height;
+        probe.x=x;probe.y=y;probe.z=R_PointInSubsector(x,y)->sector->floorheight;
+        if(!P_CheckPosition(&probe,x,y) || tmceilingz-tmfloorz<probe.height)continue;
+        mobj_t *m=P_SpawnMobj(x,y,tmfloorz,type);
+        m->angle=R_PointToAngle2(x,y,player->mo->x,player->mo->y);
+        m->target=player->mo;
+        m->spawnpoint.x=pads[i][0];m->spawnpoint.y=pads[i][1];
+        m->spawnpoint.type=m->info->doomednum;
+        if(m->flags&MF_COUNTKILL)++totalkills;
+        S_StartSound(P_SpawnMobj(x,y,m->z,MT_TFOG),sfx_telept);
+        P_ChangeSwitchTexture(line,1);
+        const char *name;
+        P_ArenaButton(line,&name);
+        player->message=(char*)name;
+        return;
+    }
+    player->message="SPAWN PADS BLOCKED";
+    S_StartSound(player->mo,sfx_oof);
+}
+
 // P_UseSpecialLine
 // Called when a thing uses a special line.
 // Only the front sides of lines are usable.
@@ -320,6 +365,11 @@ P_UseSpecialLine
     }
 
     
+    int arenaType=P_ArenaButton(line,NULL);
+    if(arenaType>=0){
+        SpawnArenaMonster(thing->player,line,arenaType);
+        return true;
+    }
     // do something  
     switch (line->special)
     {

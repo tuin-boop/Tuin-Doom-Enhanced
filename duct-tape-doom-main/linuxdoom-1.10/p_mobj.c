@@ -114,7 +114,8 @@ P_SetMobjState
 	// Modified handling.
 	// Call action functions when the state is set
 	if (st->action.acp1 && !P_FluidChase(mobj,st->action.acp1))		
-	    st->action.acp1(mobj);	
+	    st->action.acp1(mobj);
+        if(p_adaptiveai && mobj->state==st && (mobj->flags&MF_COUNTKILL || mobj->type==MT_SKULL)) P_AdaptiveAttackFrame(mobj,state);
 	
 	state = st->nextstate;
     } while (!mobj->tics);
@@ -544,6 +545,7 @@ void P_MobjThinker (mobj_t* mobj)
     if(P_RomeroTick(mobj))return;
     if(SV_Active()){SV_Refresh(mobj);SV_Missile(mobj);}else P_GlobalDigRefreshHeights(mobj);
     if(mobj->type==MT_ROCKET&&mobj->threshold==ROMERO_STUCK)return;
+    if(p_adaptiveai) P_AdaptiveThink(mobj);
     P_TacticsTick(mobj);
     P_FluidTick(mobj);
     // momentum movement
@@ -1011,8 +1013,87 @@ P_SpawnBlood
 // Moves the missile forward a bit
 //  and possibly explodes it right there.
 //
+// Local muzzle positions in VoxelDoom v2.4 map units. Positive lateral
+// offsets point to the actor's left. Keep the replay bit order stable.
+int (*R_VoxelFramePresent)(const char *key);
+// Only valid inside the synchronous muzzle callback.
+int p_flashPort;
+static const struct {int type;const char *frame;int forward,left,height;} sockets[]={
+    {MT_FATSO,"FATTH",28,32,23}, {MT_UNDEAD,"SKELK",17,14,57},
+    {MT_BABY,"BSPIG",24,0,20}, {MT_TROOP,"TROOG",42,5,39},
+    {MT_BRUISER,"BOSSG",26,12,56}, {MT_KNIGHT,"BOS2G",23,18,56},
+    {MT_HEAD,"HEADD",32,0,24}, {MT_PAIN,"PAINF",33,0,25},
+    {MT_POSSESSED,"POSSF",25,-8,35}, {MT_SHOTGUY,"SPOSF",31,-7,35},
+    {MT_CHAINGUY,"CPOSF",29,-12,30}, {MT_SPIDER,"SPIDG",25,0,43},
+    {MT_WOLFSS,"SSWVG",22,-3,32}
+};
+int P_MuzzleMask(void){
+    int mask=0;
+    if(R_VoxelFramePresent)
+        for(unsigned i=0;i<sizeof(sockets)/sizeof(*sockets);i++)
+            if(R_VoxelFramePresent(sockets[i].frame))mask|=1<<i;
+    return mask;
+}
+int P_MonsterMuzzle(const mobj_t *m,int side,fixed_t *x,fixed_t *y,fixed_t *z){
+    if(!m || m->player || netgame || demoplayback || demorecording || arcade_active)return 0;
+    for(unsigned i=0;i<sizeof(sockets)/sizeof(*sockets);i++){
+        if(m->type!=sockets[i].type)continue;
+        if(RunReplay_Playing() ? !(p_runaux&(1<<(RUN_AUX_MUZZLE_SHIFT+i))) :
+            (!R_VoxelFramePresent || !R_VoxelFramePresent(sockets[i].frame)))return 0;
+        int f=sockets[i].forward,l=sockets[i].left,h=sockets[i].height;
+        if(m->type==MT_FATSO && side<0){f=24;l=-35;}
+        if(m->type==MT_UNDEAD && side<=0)l=-14;
+        if(m->type==MT_HEAD && P_BossSpecialCaco(m)){f=42;h=31;}
+        unsigned a=m->angle>>ANGLETOFINESHIFT;
+        *x=m->x+f*finecosine[a]-l*finesine[a];
+        *y=m->y+f*finesine[a]+l*finecosine[a];
+        *z=m->z+h*FRACUNIT;
+        return 1;
+    }
+    return 0;
+}
+
+// Use the original target snapshot (including predictive aim), preserving
+// each shot's spread relative to that target. No tracking after launch.
+int P_MonsterBarrelShot(mobj_t *r,const mobj_t *aim,int side)
+{
+    mobj_t *boss=r->target;
+    if(!boss || !aim || boss->player || side==2 || netgame || demoplayback || demorecording || arcade_active)return 0;
+    fixed_t x,y,z;
+    if(boss->type==MT_CYBORG && r->type==MT_ROCKET){
+        if(RunReplay_Playing() ? !(p_runaux&RUN_AUX_CYBER_BARREL) :
+           (!R_VoxelCyber || !R_VoxelCyber()))return 0;
+        unsigned facing=boss->angle>>ANGLETOFINESHIFT;
+        x=boss->x+46*finecosine[facing]-28*finesine[facing];
+        y=boss->y+46*finesine[facing]+28*finecosine[facing];
+        z=boss->z+59*FRACUNIT;
+    }else if(!P_MonsterMuzzle(boss,side,&x,&y,&z))return 0;
+    fixed_t dx=x-boss->x,dy=y-boss->y;
+    angle_t spread=r->angle-R_PointToAngle2(boss->x,boss->y,aim->x,aim->y);
+    r->angle=R_PointToAngle2(x,y,aim->x,aim->y)+spread;
+    unsigned a=r->angle>>ANGLETOFINESHIFT;
+    fixed_t speed=r->info->speed;
+    r->momx=FixedMul(speed,finecosine[a]);
+    r->momy=FixedMul(speed,finesine[a]);
+    r->z=z;
+    fixed_t range=(fixed_t)hypot((double)aim->x-x,(double)aim->y-y);
+    fixed_t targetZ=aim->z+(aim->height<64*FRACUNIT?aim->height/2:32*FRACUNIT);
+    r->momz=FixedMul(speed,FixedDiv(targetZ-r->z,range<speed?speed:range));
+
+    // Sweep from the owner to the muzzle, including narrow corners. Never
+    // relocate through a wall or skip a player standing against the tube.
+    for(int i=1;i<=7;i++){
+        if(!P_TryMove(r,boss->x+dx*i/7,boss->y+dy*i/7) || r->z<r->floorz){
+            P_ExplodeMissile(r);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 void P_CheckMissileSpawn (mobj_t* th)
 {
+    if(R_CyberRocket && th->type==MT_ROCKET)R_CyberRocket(th);
     th->tics -= P_Random()&3;
     if (th->tics < 1)
 	th->tics = 1;
@@ -1037,6 +1118,16 @@ P_SpawnMissile
   mobj_t*	dest,
   mobjtype_t	type )
 {
+    return P_SpawnSpreadMissile(source,dest,type,0);
+}
+
+mobj_t *P_SpawnSpreadMissile(mobj_t *source,mobj_t *dest,mobjtype_t type,angle_t offset)
+{
+    return P_SpawnPortMissile(source,dest,type,offset,(int)offset>0?1:-1);
+}
+
+mobj_t *P_SpawnPortMissile(mobj_t *source,mobj_t *dest,mobjtype_t type,angle_t offset,int side)
+{
     mobj_t*	th;
     angle_t	an;
     int		dist;
@@ -1044,7 +1135,12 @@ P_SpawnMissile
     P_PhotoEvent(1,source);
     mobj_t barrageAim;
     if(P_TacticsAim(source,&barrageAim)||P_AggressiveBarrageAim(source,&barrageAim))dest=&barrageAim;
-    if (R_MuzzleFlash) R_MuzzleFlash(source, wp_plasma, type);
+    if (R_MuzzleFlash){
+        int saved=p_flashPort;
+        p_flashPort=side;
+        R_MuzzleFlash(source,wp_plasma,type);
+        p_flashPort=saved;
+    }
 
     th = P_SpawnMobj (source->x,
 		      source->y,
@@ -1054,7 +1150,7 @@ P_SpawnMissile
 	S_StartSound (th, th->info->seesound);
 
     th->target = source;	// where it came from
-    an = R_PointToAngle2 (source->x, source->y, dest->x, dest->y);	
+    an = R_PointToAngle2 (source->x, source->y, dest->x, dest->y) + offset;
 
     // fuzzy player
     if (dest->flags & MF_SHADOW)
@@ -1073,8 +1169,13 @@ P_SpawnMissile
 
     th->momz = (dest->z - source->z) / dist;
     P_TacticsFired(source);
+    if(p_adaptiveai && P_MortarLaunch(source,th)){
+        if(R_CyberRocket)R_CyberRocket(th);
+        return th;
+    }
     P_AggressiveMissile(th,source);
-    P_CheckMissileSpawn (th);
+    P_MonsterBarrelShot(th,dest,side);
+    if(th->flags&MF_MISSILE)P_CheckMissileSpawn (th);
 	
     return th;
 }

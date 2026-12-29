@@ -7,6 +7,14 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 29, 2026   BUILD 2026.12.29.2",
+        "*ADAPTIVE MONSTER AI",
+        "Enable this optional single-player setting under F4 > Monster AI. Monsters try new attacks and team tactics when you are doing well. Pressure eases when you take damage. Off by default.",
+        "Watch for the Cyberdemon's stomp and red rocket markers, the Baron's plasma slam and the Arch-vile's fire wall.",
+        "*ATTACK ARENA",
+        "Load AttackArena.wad with Doom II. Press Use on a portrait switch in MAP01 to spawn a monster. With Adaptive AI enabled, the arena starts at maximum pressure.",
+        "*VOXEL MONSTER FIRING POSITIONS",
+        "With VoxelDoom loaded, shots start at the guns, hands and mouths of supported monsters. The Mancubus fires both cannons. Direct Cyberdemon rockets fly straight from the barrel. Voxel rockets tilt with their flight path.",
         "DECEMBER 29, 2026   BUILD 2026.12.29.1",
         "*SAFE MODE RENDERING FIXES",
         "Fixed a low-detail crash when drawing sprites and masked walls. Weapons and muzzle flashes remain visible, and floors and ceilings draw within the view.",

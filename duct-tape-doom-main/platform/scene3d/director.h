@@ -31,6 +31,13 @@ static void directorView(Uniforms &camera,float fraction){
     auto *actor=players[displayplayer].mo;if(!actor)return;
     float target[3];interpolatedPosition(*actor,fraction,target[0],target[1],target[2]);
     target[2]+=units(actor->height)*.5f;
+#ifdef DOOM_TEST_DRIVER
+    if(getenv("TUIN_ARENA_TAKE")){
+        int take=atoi(getenv("TUIN_ARENA_TAKE"));
+        target[0]=take==14?-120.f:take==2||take==4?-80.f:take==5?-28.f:0.f;
+        target[1]=0;target[2]=take==7||take==9?64.f:42.f;
+    }
+#endif
     int best=-1;float nearest=1e30f,current=1e30f;
     for(int i=0;i<director_count;++i){const auto &c=director_cameras[i];float at[3]={c.x,c.y,c.z};
         float d=std::hypot(c.x-target[0],c.y-target[1]);

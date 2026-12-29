@@ -108,6 +108,8 @@ extern void (*R_AcceleratedView)(player_t *player);
 extern void (*R_BeforeTic)(void);
 // Renderer-only shot notification; projectile is a mobj type or -1 for gunfire.
 extern void (*R_MuzzleFlash)(mobj_t *source, int weapon, int projectile);
+extern void (*R_CyberRocket)(const mobj_t *rocket);
+extern int (*R_VoxelCyber)(void);
 extern void (*R_WeaponAttack)(player_t *player);
 extern void (*R_SawHit)(player_t *player,mobj_t *victim);
 extern void (*R_WeaponAux)(int alt, int reload, int use);

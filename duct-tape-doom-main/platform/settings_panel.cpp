@@ -296,6 +296,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
         {"Monster AI",{
             {"Navigation",{
                 check("advanced_tactics","Advanced tactics",&s.advancedTactics,"WARNING: Can make the game hard, and very hard with pistol starts. Adds monster-specific movement, cover, suppression and predictive attacks. Single-player only."),
+                check("adaptive_ai","Adaptive Monster AI",&s.adaptiveAI,"Single player. Kill streaks unlock coordinated attacks, ambushes, plasma waves, missile rain, stomps and other experimental moves. Taking damage eases the pressure. Attack Arena starts at full pressure."),
                 check("aggressive_ai","Aggressive AI",&s.aggressiveAI,"WARNING: Can make the game hard, and very hard with pistol starts. Adds sustained attacks, faster gunfire, repositioning and barrages. Single-player only."),
                 check("persistent_pursuit","Persistent pursuit",&s.persistentPursuit,"Alerted monsters search around walls and retry blocked routes. Off keeps original AI. Single-player only; does not wake unaware monsters.")}}}},
         {"Bundled mods",{

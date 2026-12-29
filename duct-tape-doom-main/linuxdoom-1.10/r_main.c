@@ -55,6 +55,8 @@ int			viewangleoffset;
 void (*R_AcceleratedView)(player_t *player);
 void (*R_BeforeTic)(void);
 void (*R_MuzzleFlash)(mobj_t *source, int weapon, int projectile);
+void (*R_CyberRocket)(const mobj_t *rocket);
+int (*R_VoxelCyber)(void);
 void (*R_WeaponAttack)(player_t *player);
 void (*R_SawHit)(player_t *player,mobj_t *victim);
 void (*R_WeaponAux)(int alt, int reload, int use);

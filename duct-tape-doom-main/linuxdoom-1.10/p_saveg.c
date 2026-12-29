@@ -27,6 +27,7 @@ rcsid[] = "$Id: p_tick.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 
 #include "i_system.h"
 #include "z_zone.h"
+#include <stddef.h>
 #include "p_local.h"
 
 // State.
@@ -294,8 +295,8 @@ void P_ArchiveThinkers (void)
 	    *save_p++ = tc_mobj;
 	    PADSAVEP();
 	    mobj = (mobj_t *)save_p;
-	    memcpy (mobj, th, sizeof(*mobj));
-	    save_p += sizeof(*mobj);
+	    memcpy (mobj, th, offsetof(mobj_t,adaptive));
+	    save_p += offsetof(mobj_t,adaptive);
 	    mobj->state = (state_t *)(uintptr_t)(mobj->state - states);
         mobj->target=(mobj_t*)saved_object_index(objects,count,mobj->target);
         mobj->tracer=(mobj_t*)saved_object_index(objects,count,mobj->tracer);
@@ -362,8 +363,9 @@ void P_UnArchiveThinkers (void)
 	  case tc_mobj:
 	    PADSAVEP();
 	    mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
-	    memcpy (mobj, save_p, sizeof(*mobj));
-	    save_p += sizeof(*mobj);
+	    memcpy (mobj, save_p, offsetof(mobj_t,adaptive));
+        memset(&mobj->adaptive,0,sizeof(mobj->adaptive));
+	    save_p += offsetof(mobj_t,adaptive);
 	    mobj->state = &states[(uintptr_t)mobj->state];
         if(count==capacity){
             size_t nextCapacity=capacity?capacity*2:256;

@@ -49,6 +49,7 @@ rcsid[] = "$Id: p_enemy.c,v 1.5 1997/02/03 22:45:11 b1 Exp $";
 // State.
 #include "doomstat.h"
 #include "r_state.h"
+#include "r_main.h"
 #include "p_rewind.h"
 
 // Data.
@@ -203,6 +204,7 @@ boolean P_CheckMeleeRange (mobj_t*	actor)
 }
 
 #include "p_aggressive.inc"
+#include "p_adaptive.inc"
 
 //
 // P_CheckMissileRange
@@ -212,6 +214,7 @@ boolean P_CheckMissileRange (mobj_t* actor)
     fixed_t	dist;
 	
     if(P_TacticsAttackBlocked(actor))return false;
+    if(p_adaptiveai){int lane=AdaptiveLane(actor);if(lane) return lane>0;}
     if(P_TacticsCanFire(actor))return true;
     if(P_AggressiveEnabled())return P_AggressiveCanFire(actor);
     if (! P_CheckSight (actor, actor->target) )
@@ -754,6 +757,7 @@ void A_Chase (mobj_t*	actor)
 	return;
     }
     
+    if(p_adaptiveai && AdaptiveGroup(actor))return;
     if(P_TacticsMove(actor))return;
     if(P_AggressiveManeuver(actor))return;
 
@@ -777,6 +781,8 @@ void A_Chase (mobj_t*	actor)
 	return;
     }
     
+    if(p_adaptiveai && AdaptiveCharge(actor)) return;
+
     // check for missile attack
     if (actor->info->missilestate)
     {
@@ -859,12 +865,15 @@ void A_PosAttack (mobj_t* actor)
     P_AggressiveShotBegin(actor);
     A_FaceTarget (actor);
     if (R_MuzzleFlash) R_MuzzleFlash(actor, wp_pistol, -1);
-    angle = actor->angle;
+    angle = AdaptiveGunAim(actor);
     slope = P_AimLineAttack (actor, angle, MISSILERANGE);
     slope = P_TacticsHitscanSlope(actor,slope);
 
     S_StartSound (actor, sfx_pistol);
-    angle += (P_Random()-P_Random())<<20;
+    int deviation=P_Random()-P_Random();
+    if(actor->type==MT_POSSESSED && AdaptiveTarget(actor))
+        deviation=deviation*(adaptive.level==1?7:6)/8;
+    angle += (unsigned)deviation<<20;
     damage = ((P_Random()%5)+1)*3;
     P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
     P_AggressiveShotEnd(actor);
@@ -888,19 +897,28 @@ void A_SPosAttack (mobj_t* actor)
     P_AggressiveShotBegin(actor);
     A_FaceTarget (actor);
     if (R_MuzzleFlash) R_MuzzleFlash(actor, wp_shotgun, -1);
-    bangle = actor->angle;
+    bangle = AdaptiveGunAim(actor);
     slope = P_AimLineAttack (actor, bangle, MISSILERANGE);
     slope = P_TacticsHitscanSlope(actor,slope);
 
     for (i=0 ; i<3 ; i++)
     {
-	angle = bangle + ((P_Random()-P_Random())<<20);
+	angle = bangle + (unsigned)(P_Random()-P_Random())*(actor->type==MT_SPIDER && AdaptiveTarget(actor)?786432:1048576);
 	damage = ((P_Random()%5)+1)*3;
 	P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
     }
     P_AggressiveShotEnd(actor);
     P_PhotoEvent(1,actor);
     P_TacticsFired(actor);
+    if(actor->type==MT_SPIDER && AdaptiveTarget(actor) && actor->adaptive.move==AM_SWEEP)
+        AdaptiveFX(actor,AX_DUST);
+    if(actor->type==MT_SHOTGUY && AdaptiveTarget(actor)){
+        if(actor->adaptive.move==AM_RUSH) actor->adaptive.move=0;
+        else if(AdaptiveReady(actor,110)){
+            AdaptiveStep(actor,actor->angle+AdaptiveSide(),5,AX_DUST);
+            actor->adaptive.delay=35;
+        }
+    }
 }
 
 void A_CPosAttack (mobj_t* actor)
@@ -916,12 +934,13 @@ void A_CPosAttack (mobj_t* actor)
     S_StartSound (actor, sfx_shotgn);
     P_AggressiveShotBegin(actor);
     A_FaceTarget (actor);
+    if(AdaptiveTarget(actor) && actor->adaptive.move==AM_SWEEP)AdaptiveFX(actor,AX_CHARGE);
     if (R_MuzzleFlash) R_MuzzleFlash(actor, wp_chaingun, -1);
-    bangle = actor->angle;
+    bangle = AdaptiveGunAim(actor);
     slope = P_AimLineAttack (actor, bangle, MISSILERANGE);
     slope = P_TacticsHitscanSlope(actor,slope);
 
-    angle = bangle + ((P_Random()-P_Random())<<20);
+    angle = bangle + (unsigned)(P_Random()-P_Random())*(AdaptiveTarget(actor)?786432:1048576);
     damage = ((P_Random()%5)+1)*3;
     P_LineAttack (actor, angle, MISSILERANGE, slope, damage);
     P_AggressiveShotEnd(actor);
@@ -1011,7 +1030,7 @@ void A_TroopAttack (mobj_t* actor)
 
     
     // launch a missile
-    P_SpawnMissile (actor, actor->target, MT_TROOPSHOT);
+    AdaptiveVolley(actor,1);
 }
 
 
@@ -1046,7 +1065,7 @@ void A_HeadAttack (mobj_t* actor)
     }
     
     // launch a missile
-    if(!P_BossCacoAttack(actor))P_SpawnMissile (actor, actor->target, MT_HEADSHOT);
+    if(!P_BossCacoAttack(actor)) AdaptiveVolley(actor,0);
 }
 
 void A_CyberAttack (mobj_t* actor)
@@ -1056,13 +1075,38 @@ void A_CyberAttack (mobj_t* actor)
 		
     if(P_BossPhaseBusy(actor))return;
     A_FaceTarget (actor);
-    P_SpawnMissile (actor, actor->target, MT_ROCKET);
+    if(P_BossOwnsAttacks(actor))actor->adaptive.move=0;
+    if(actor->adaptive.move==AM_MORTAR && actor->adaptive.aux<3){
+        P_SpawnMissile(actor,actor->target,MT_ROCKET);
+        AdaptiveFX(actor,AX_FIRE);
+        if(actor->adaptive.aux>=3) actor->adaptive.move=0;
+        return;
+    }
+    if(!AdaptiveTarget(actor) || !P_CheckSight(actor,actor->target)){
+        P_SpawnMissile(actor,actor->target,MT_ROCKET);
+        return;
+    }
+    if(actor->adaptive.move==AM_STOMP){
+        AdaptiveGround(actor,1);
+        actor->adaptive.move=0;
+    }else if(actor->adaptive.move==AM_FAN){
+        int side=actor->state==&states[S_CYBER_ATK2]?-1:actor->state==&states[S_CYBER_ATK4]?0:1;
+        P_SpawnSpreadMissile(actor,actor->target,MT_ROCKET,side*(ANG45/5));
+        AdaptiveFX(actor,AX_SMOKE);
+        if(side==1)actor->adaptive.move=0;
+    }else AdaptiveLead(actor,MT_ROCKET);
 }
 
 
 void A_BruisAttack (mobj_t* actor)
 {
-    int		damage;
+    int damage;
+    if(AdaptiveTarget(actor) && actor->type==MT_BRUISER && actor->adaptive.move==AM_SLAM &&
+       !P_BossSecondPhase(actor)){
+        actor->adaptive.move=0;
+        AdaptiveGround(actor,0);
+        return;
+    }
 	
     if (!actor->target)
 	return;
@@ -1076,7 +1120,13 @@ void A_BruisAttack (mobj_t* actor)
     }
     
     // launch a missile
-    if(!P_BossBaronAttack(actor))P_SpawnMissile (actor, actor->target, MT_BRUISERSHOT);
+    if(P_BossBaronAttack(actor))return;
+    if(AdaptiveTarget(actor) && P_CheckSight(actor,actor->target)){
+        if(actor->type==MT_BRUISER){AdaptiveLead(actor,MT_BRUISERSHOT);return;}
+        if(actor->type==MT_KNIGHT && actor->adaptive.move!=AM_RUSH)
+            AdaptiveStep(actor,actor->angle,5,AX_DUST);
+    }
+    P_SpawnMissile(actor,actor->target,MT_BRUISERSHOT);
 }
 
 
@@ -1091,12 +1141,33 @@ void A_SkelMissile (mobj_t* actor)
 	return;
 		
     A_FaceTarget (actor);
-    actor->z += 16*FRACUNIT;	// so missile spawns higher
+    fixed_t mx,my,mz;
+    int socket=P_MonsterMuzzle(actor,0,&mx,&my,&mz);
+    fixed_t lift=socket?0:16*FRACUNIT;
+    actor->z += lift;
+    if(AdaptiveTarget(actor) && P_CheckSight(actor,actor->target)){
+        if(actor->adaptive.move==AM_RAIN){
+            for(int i=-1;i<=1;i++)AdaptiveArc(actor,MT_TRACER,i*(ANG45/7),23);
+            AdaptiveFX(actor,AX_SMOKE);
+            actor->adaptive.move=0;
+            actor->z-=lift;
+            return;
+        }
+        if(actor->adaptive.move==AM_TWINS){
+            for(int i=-1;i<=1;i+=2){
+                mo=P_SpawnSpreadMissile(actor,actor->target,MT_TRACER,i*(ANG45/3));
+                mo->tracer=actor->target;
+            }
+            AdaptiveFX(actor,AX_SMOKE);
+            actor->adaptive.move=0;
+            actor->z-=lift;
+            return;
+        }
+    }
     mo = P_SpawnMissile (actor, actor->target, MT_TRACER);
-    actor->z -= 16*FRACUNIT;	// back to normal
+    actor->z -= lift;	// back to normal
 
-    mo->x += mo->momx;
-    mo->y += mo->momy;
+    if(!socket){mo->x += mo->momx;mo->y += mo->momy;}
     mo->tracer = actor->target;
 }
 
@@ -1298,6 +1369,8 @@ void A_VileChase (mobj_t* actor)
 		    corpsehit->height <<= 2;
 		    corpsehit->flags = info->flags;
 		    corpsehit->health = info->spawnhealth;
+                    if(AdaptiveTarget(actor) && adaptive.level==2)
+                        AdaptiveStart(corpsehit,AM_REVIVE,20,AX_HEAL);
                     corpsehit->reactiontime = info->reactiontime;
 		    corpsehit->target = NULL;
 
@@ -1405,6 +1478,14 @@ void A_VileAttack (mobj_t* actor)
     if (!P_CheckSight (actor, actor->target) )
 	return;
 
+    if(AdaptiveTarget(actor)){
+        if(actor->adaptive.move==AM_WALL){
+            actor->adaptive.move=0;
+            AdaptiveFirewall(actor);
+            return;
+        }
+        if(adaptive.level==2) AdaptiveStep(actor,actor->angle+AdaptiveSide(),6,AX_FIRE);
+    }
     S_StartSound (actor, sfx_barexp);
     P_DamageMobj (actor->target, actor, actor, 20);
     actor->target->momz = 1000*FRACUNIT/actor->target->info->mass;
@@ -1431,7 +1512,19 @@ void A_VileAttack (mobj_t* actor)
 // in three different directions?
 // Doesn't look like it. 
 //
-#define FATSPREAD (P_TacticsFatSpread(actor))
+#define FATSPREAD (AdaptiveTarget(actor)?ANG90/6:P_TacticsFatSpread(actor))
+static int AdaptiveFatAttack(mobj_t *m,int pair)
+{
+    if(!AdaptiveTarget(m) || !P_CheckSight(m,m->target))return 0;
+    if(m->adaptive.move==AM_CARPET){
+        for(int i=-1;i<=1;i+=2) AdaptiveArc(m,MT_FATSHOT,i*(ANG45/6),18+pair*2);
+    }else if(m->adaptive.move==AM_SWEEP){
+        for(int i=0;i<2;++i) P_SpawnPortMissile(m,m->target,MT_FATSHOT,(pair*2+i-2)*(ANG45/6),i?1:-1);
+    }else return 0;
+    AdaptiveFX(m,AX_FIRE);
+    if(pair==2)m->adaptive.move=0;
+    return 1;
+}
 
 void A_FatRaise (mobj_t *actor)
 {
@@ -1446,6 +1539,14 @@ void A_FatAttack1 (mobj_t* actor)
     int		an;
 	
     A_FaceTarget (actor);
+    if(AdaptiveFatAttack(actor,0))return;
+    fixed_t x,y,z;
+    if(P_MonsterMuzzle(actor,1,&x,&y,&z)){
+        actor->angle+=FATSPREAD;
+        P_SpawnPortMissile(actor,actor->target,MT_FATSHOT,0,-1);
+        P_SpawnPortMissile(actor,actor->target,MT_FATSHOT,FATSPREAD,1);
+        return;
+    }
     // Change direction  to ...
     actor->angle += FATSPREAD;
     P_SpawnMissile (actor, actor->target, MT_FATSHOT);
@@ -1463,6 +1564,14 @@ void A_FatAttack2 (mobj_t* actor)
     int		an;
 
     A_FaceTarget (actor);
+    if(AdaptiveFatAttack(actor,1))return;
+    fixed_t x,y,z;
+    if(P_MonsterMuzzle(actor,1,&x,&y,&z)){
+        actor->angle-=FATSPREAD;
+        P_SpawnPortMissile(actor,actor->target,MT_FATSHOT,0,1);
+        P_SpawnPortMissile(actor,actor->target,MT_FATSHOT,-FATSPREAD*2,-1);
+        return;
+    }
     // Now here choose opposite deviation.
     actor->angle -= FATSPREAD;
     P_SpawnMissile (actor, actor->target, MT_FATSHOT);
@@ -1480,6 +1589,13 @@ void A_FatAttack3 (mobj_t*	actor)
     int		an;
 
     A_FaceTarget (actor);
+    if(AdaptiveFatAttack(actor,2))return;
+    fixed_t x,y,z;
+    if(P_MonsterMuzzle(actor,1,&x,&y,&z)){
+        P_SpawnPortMissile(actor,actor->target,MT_FATSHOT,-(FATSPREAD/2),-1);
+        P_SpawnPortMissile(actor,actor->target,MT_FATSHOT,FATSPREAD/2,1);
+        return;
+    }
     
     mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
     mo->angle -= FATSPREAD/2;
@@ -1517,6 +1633,10 @@ void A_SkullAttack (mobj_t* actor)
     S_StartSound (actor, actor->info->attacksound);
     A_FaceTarget (actor);
     an = actor->angle >> ANGLETOFINESHIFT;
+    if(AdaptiveTarget(actor) && actor->adaptive.move==AM_BEND){
+        actor->angle+=P_Random()<128?ANG45/3:-ANG45/3;
+        an=actor->angle>>ANGLETOFINESHIFT;
+    }
     actor->momx = FixedMul (SKULLSPEED, finecosine[an]);
     actor->momy = FixedMul (SKULLSPEED, finesine[an]);
     dist = P_AproxDistance (dest->x - actor->x, dest->y - actor->y);
@@ -1576,6 +1696,20 @@ A_PainShootSkull
     y = actor->y + FixedMul (prestep, finesine[an]);
     z = actor->z + 8*FRACUNIT;
 		
+    fixed_t mx,my,mz;
+    if(actor->health>0 && P_MonsterMuzzle(actor,0,&mx,&my,&mz)){
+        // A live skull must start just beyond the parent's solid radius.
+        fixed_t clearance=actor->radius+mobjinfo[MT_SKULL].radius+FRACUNIT;
+        // Doom uses square actor bounds, including on diagonals.
+        fixed_t ax=abs(finecosine[an]),ay=abs(finesine[an]);
+        clearance=FixedDiv(clearance,ax>ay?ax:ay);
+        x=actor->x+FixedMul(clearance,finecosine[an]);
+        y=actor->y+FixedMul(clearance,finesine[an]);
+        z=mz-mobjinfo[MT_SKULL].height/2;
+        mobj_t probe=*actor;
+        probe.x=x;probe.y=y;probe.z=z;probe.subsector=R_PointInSubsector(x,y);
+        if(!P_CheckSight(actor,&probe))return;
+    }
     newmobj = P_SpawnMobj (x , y, z, MT_SKULL);
 
     // Check for movements.
@@ -1602,7 +1736,13 @@ void A_PainAttack (mobj_t* actor)
 
     A_FaceTarget (actor);
     if(P_TacticsEnabled()&&P_TacticsMove(actor)){P_SetMobjState(actor,actor->info->seestate);return;}
-    A_PainShootSkull (actor, actor->angle);
+    if(AdaptiveTarget(actor) && actor->adaptive.move==AM_FORK && P_CheckSight(actor,actor->target)){
+        A_PainShootSkull(actor,actor->angle+ANG90);
+        A_PainShootSkull(actor,actor->angle-ANG90);
+        actor->adaptive.move=0;
+        AdaptiveFX(actor,AX_FIRE);
+    }else A_PainShootSkull(actor,actor->angle);
+    if(AdaptiveTarget(actor))AdaptiveStep(actor,actor->angle+ANG180,4,AX_SMOKE);
 }
 
 
@@ -2101,6 +2241,7 @@ void A_PlayerScream (mobj_t* mo)
 #include "p_rewind.h"
 void P_EnemyRewindState(void) {
  REWIND_STATE(braintargets);REWIND_STATE(numbraintargets);REWIND_STATE(braintargeton);REWIND_STATE(brainEasy);
+ REWIND_STATE(adaptive);REWIND_STATE(adaptiveSerial);
  REWIND_STATE(aggressiveActors);REWIND_STATE(aggressiveShots);REWIND_STATE(aggressiveSerial);
  REWIND_STATE(tactics);REWIND_STATE(tacticsSerial);REWIND_STATE(tacticsBudget);
  REWIND_STATE(pursuit);REWIND_STATE(pursuitSerial);REWIND_STATE(pursuitBudgetTic);

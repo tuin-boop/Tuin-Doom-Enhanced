@@ -1348,6 +1348,19 @@ boolean PTR_ShootTraverse (intercept_t* in)
 int (*P_PeekOriginHook)(mobj_t*,fixed_t*,fixed_t*,fixed_t*)=NULL;
 boolean P_PeekShotOrigin(mobj_t *actor, fixed_t *x, fixed_t *y, fixed_t *z)
 {
+    if(actor && !actor->player && (actor->type==MT_POSSESSED || actor->type==MT_SHOTGUY ||
+       actor->type==MT_CHAINGUY || actor->type==MT_WOLFSS || actor->type==MT_SPIDER)){
+        fixed_t mx,my,mz;
+        if(P_MonsterMuzzle(actor,0,&mx,&my,&mz)){
+            mobj_t probe=*actor;
+            probe.x=mx;probe.y=my;probe.z=mz;probe.height=FRACUNIT;
+            probe.subsector=R_PointInSubsector(mx,my);
+            if(P_CheckSight(actor,&probe)){
+                *x=mx;*y=my;*z=mz;return true;
+            }
+        }
+        return false;
+    }
     return P_PeekOriginHook && P_PeekOriginHook(actor,x,y,z);
 }
 

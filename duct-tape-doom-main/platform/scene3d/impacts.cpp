@@ -6,6 +6,7 @@
 #include "p_digwall.h"
 extern "C" {
 #include "p_solid.h"
+#include "p_local.h"
 #include "p_arena.h"
 #include "p_destruction2.h"
 }
@@ -371,6 +372,68 @@ void craterCrumble(float x,float y,float z){
             1.3f,randomRange(1.5f,3.f),{shade*tint[0],shade*tint[1],shade*tint[2]},lighting(room)});
     }
 }
+static unsigned shakeLevel;
+static int shakeStart;
+static float shakeAmount;
+
+float adaptiveShake(float fraction){
+    float age=leveltime-shakeStart+fraction;
+    if(shakeLevel!=r_levelserial || age<0 || age>=10) return 0;
+    return std::sin(age*2.35f)*shakeAmount*(1-age*.1f);
+}
+
+// Renderer-only effects. Never draw random values from the simulation.
+void adaptiveImpact(const mobj_t *m,int fx){
+    const auto *player=players[displayplayer].mo;
+    if(!player || !m->subsector)return;
+    float x=units(m->x),y=units(m->y),z=units(m->z);
+    float distance=std::hypot(x-units(player->x),y-units(player->y));
+    if(distance>1080)return;
+    resetImpactLevel();
+    dropOldLevelImpacts();
+    bool heavy=fx==AX_SLAM||fx==AX_STOMP;
+    bool ground=heavy||fx==AX_DUST;
+    float height=ground?3.f:fx==AX_TRAIL?2.f:std::min(40.f,units(m->height)*.63f);
+    z+=height;
+    if(fx==AX_FIRE || fx==AX_SMOKE || fx==AX_CHARGE){
+        if(m->type==MT_CYBORG)cyberMuzzle(*m,x,y,z);
+        fixed_t mx,my,mz;
+        if(m->type!=MT_FATSO && P_MonsterMuzzle(m,0,&mx,&my,&mz)){
+            x=units(mx);y=units(my);z=units(mz);
+        }
+        if(m->type==MT_ROCKET)interpolatedPosition(*m,1,x,y,z);
+    }
+    std::array<float,3> color={1,.55f,.13f};
+    if(fx==AX_HEAL||fx==AX_SLAM)color={.17f,1,.32f};
+    if(fx==AX_SHOCK||fx==AX_PLASMA)color={.26f,.64f,1};
+    if(fx==AX_FIRE)color={1,.19f,.04f};
+    if(fx==AX_VEIL)color={.6f,.35f,1};
+    if(fx==AX_TRAIL && m->type==MT_BRUISERSHOT)color={.25f,1,.35f};
+    if(heavy){
+        if(distance<300){
+            shakeStart=leveltime;shakeLevel=r_levelserial;
+            shakeAmount=2.3f*(1-distance/300);
+        }
+        auto tone=rubbleSurfaceColor(x,y,z);
+        for(int i=0;i<14 && debris.size()<512;i++){
+            float a=i*doomPi/7;
+            debris.push_back({x,y,z,125*std::cos(a),125*std::sin(a),randomRange(38,110),
+                gameSeconds(),.68f,randomRange(1.3f,3.8f),tone,lighting(m->subsector->sector)});
+        }
+    }
+    if(fx!=AX_DUST && fx!=AX_TRAIL)
+        sparkFlash(x,y,z,heavy?162:72,heavy?1.2f:.56f,color);
+    int count=heavy?36:ground?6:fx==AX_TRAIL?2:10;
+    for(int i=0;i<count && impactParticles.size()<512;i++){
+        float a=2*doomPi*i/count,dx=std::cos(a),dy=std::sin(a);
+        float speed=heavy?randomRange(125,215):randomRange(32,84);
+        bool dust=(ground&&(!heavy||i%3==0))||(fx==AX_SMOKE && i%4==0);
+        float r=ground?units(m->radius)*(heavy?1.1f:.68f):3;
+        impactParticle(x+dx*r,y+dy*r,z,speed*dx,speed*dy,
+            randomRange(8,heavy?52.f:34.f),dust?.45f:heavy?.58f:.28f,
+            dust?(heavy?1.95f:.85f):heavy?.74f:.43f,dust?2:5,color);
+    }
+}
 void barrelBlast(const mobj_t &thing,float x,float y,float z) {
     toxicBarrelSplash(x,y,z);
     blastRoomSmoke(thing,x,y,z);
@@ -438,6 +501,35 @@ static void drawArenaBarrier(float now){
         if(!(i%8)){auto A=vertex(ax,ay,lo,.4f),B=vertex(ax+.6f,ay+.6f,lo,.4f),C=vertex(ax+.6f,ay+.6f,hi,.4f),D=vertex(ax,ay,hi,.4f);quad(out,A,B,C,D);quad(out,D,C,B,A);}
     }
 }
+void drawStrikeMarks(const mobj_t *m){
+    for(int i=0;i<3;i++){
+        fixed_t x,y;
+        int ticks=P_StrikeMark(m,i,&x,&y);
+        if(ticks<=0)continue;
+        float z=units(R_PointInSubsector(x,y)->sector->floorheight)+.55f;
+        auto &out=effectAddBatches[surfaceGlowImage()];
+        float urgency=std::min(1.f,ticks/38.f);
+        float pulse=.75f+.25f*std::cos(.55f*ticks);
+        auto point=[&](float a,float r,float power){
+            return Vertex{units(x)+r*std::cos(a),units(y)+r*std::sin(a),z,
+                          0,0,power,0,1.f,.033f,.012f};
+        };
+        auto arc=[&](float a,float b,float r,float s,float inner,float outer){
+            quad(out,point(a,r,inner),point(a,s,outer),point(b,s,outer),point(b,r,inner));
+        };
+        for(int k=0;k<64;k++){
+            float a=k*doomPi/32,b=(k+1)*doomPi/32;
+            arc(a,b,0,34,.05f,.24f*pulse);
+            arc(a,b,33,35,1.f,.85f);
+            arc(a,b,35,42,.35f*pulse,0);
+            float countdown=4+26*urgency;
+            arc(a,b,countdown-1.6f,countdown,.85f,.55f);
+            if(k%16<2)arc(a,b,29,40,.92f,.85f);
+            if(k%4<3)arc(a,b,38,39,.7f*pulse,.6f*pulse);
+        }
+    }
+}
+
 static void drawDoorShields(float now){
     if(!settings.breakableWalls){doorShields.clear();return;}
     doorShields.erase(std::remove_if(doorShields.begin(),doorShields.end(),[&](const auto &s){return now<s.born-.1f||now-s.born> 1.0f;}),doorShields.end());

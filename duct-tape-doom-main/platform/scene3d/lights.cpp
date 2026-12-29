@@ -7,7 +7,7 @@
 #include "frame_workers.h"
 extern "C" {
 #include "p_local.h"
-extern int prndindex;
+extern int prndindex,p_flashPort;
 }
 
 namespace doom3d {
@@ -20,7 +20,7 @@ std::array<bool,maxLights> fogOnly={};
 
 std::array<uint8_t,maxLights> lightKinds={};
 uint8_t lightKind=0;
-struct FlashPulse { float x,y,z,radius,strength; int tic; const mobj_t *source; std::array<float,3> color; };
+struct FlashPulse { float x,y,z,radius,strength; int tic; const mobj_t *source; std::array<float,3> color; int port=0; };
 static std::vector<FlashPulse> flashPulses;
 static unsigned flashLevelSerial;
 static std::unordered_map<unsigned,std::array<float,3>> glowColors;
@@ -50,8 +50,17 @@ void muzzleFlash(mobj_t *source,int weapon,int projectile) {
         const auto &state=states[flashState];sprite=state.sprite;frame=state.frame;
     }
     FlashPulse pulse={units(source->x),units(source->y),z,radius,strength,leveltime,source,frameGlow(sprite,frame)};
-    for(auto &old:flashPulses) if(old.source==source) {old=pulse;return;}
-    if(flashPulses.size()==8) flashPulses.erase(flashPulses.begin());
+    if(projectile==MT_ROCKET)cyberMuzzle(*source,pulse.x,pulse.y,pulse.z);
+    fixed_t mx,my,mz;
+    if(p_flashPort!=2 && P_MonsterMuzzle(source,p_flashPort,&mx,&my,&mz)){
+        pulse.x=units(mx);pulse.y=units(my);pulse.z=units(mz);
+        if(source->type==MT_FATSO || source->type==MT_UNDEAD){
+            pulse.port=p_flashPort;
+            if(source->type==MT_FATSO)pulse.strength*=.55f;
+        }
+    }
+    for(auto &old:flashPulses)if(old.source==source && old.port==pulse.port){old=pulse;return;}
+    if(flashPulses.size()==8)flashPulses.erase(flashPulses.begin());
     flashPulses.push_back(pulse);
 }
 // A short flash where a shot sparks off machinery or breaks a lamp

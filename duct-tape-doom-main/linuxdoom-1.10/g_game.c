@@ -1504,7 +1504,7 @@ void G_DoLoadGame (void)
     // done
     {int offset=(int)(save_p+1-savebuffer)+NOTICE_SAVE_BYTES+8+numsectors;
      if(length>=offset)P_GlobalDigLoad(savebuffer+offset,length-offset);}
-    {int arenaBytes=P_ArenaLoad(savebuffer,length-retiredPortalBytes);int bossBytes=P_BossHealthLoad(savebuffer,length-arenaBytes-retiredPortalBytes);int packBytes=P_DeathPackLoad(savebuffer,length-arenaBytes-bossBytes-retiredPortalBytes);SV_Load(savebuffer,length-arenaBytes-bossBytes-packBytes-retiredPortalBytes);}
+    {int arenaBytes=P_ArenaLoad(savebuffer,length-retiredPortalBytes);arenaBytes+=P_AdaptiveLoad(savebuffer,length-arenaBytes-retiredPortalBytes);int bossBytes=P_BossHealthLoad(savebuffer,length-arenaBytes-retiredPortalBytes);int packBytes=P_DeathPackLoad(savebuffer,length-arenaBytes-bossBytes-retiredPortalBytes);SV_Load(savebuffer,length-arenaBytes-bossBytes-packBytes-retiredPortalBytes);}
     if(exitSpecials){
         for(int n=0;n<numlines;n++)if(exitSpecials[n])lines[n].special=exitSpecials[n];
         free(exitSpecials);
@@ -1539,7 +1539,7 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
 {
     char name2[VERSIONSIZE];
     int i;
-    size_t capacity = P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize()+P_BossHealthSave(NULL)+P_DeathPackSave(NULL);
+    size_t capacity = P_AdaptiveSave(NULL)+P_ArenaSave(NULL)+P_SaveGameBufferSize()+NOTICE_SAVE_BYTES+8+numsectors+P_GlobalDigSaveSize()+SV_SaveSize()+P_BossHealthSave(NULL)+P_DeathPackSave(NULL);
     save_p = savebuffer = calloc(1, capacity);
     if (!savebuffer) I_Error("Could not allocate savegame buffer");
 
@@ -1572,6 +1572,7 @@ int G_BuildSaveCheckpoint(const char *description,unsigned char **bytes)
     save_p += SV_Save(save_p);
     save_p += P_DeathPackSave(save_p);
     save_p += P_BossHealthSave(save_p);
+    save_p += P_AdaptiveSave(save_p);
     save_p += P_ArenaSave(save_p);
     int length = (int)(save_p - savebuffer);
     if ((size_t)length > capacity)

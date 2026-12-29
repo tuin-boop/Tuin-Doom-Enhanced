@@ -266,6 +266,7 @@ void P_Ticker (void)
 	if (playeringame[i])
 	    P_PlayerThink (&players[i]);
 			
+    if(p_adaptiveai) P_AdaptiveTick();
     P_ArenaTick();
     SV_Tick();
     P_BossPhaseTick();

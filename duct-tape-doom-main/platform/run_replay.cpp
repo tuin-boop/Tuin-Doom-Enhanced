@@ -52,7 +52,7 @@ std::mutex requests;
 int request=0;std::string requestedFile;
 std::string status="Ready. Separate from Camera Director.",lastFile;
 const char *checkpointPath="RunReplays/.clean-run-checkpoint.dsg";
-#define CONFIG(X) X(fastparm) X(respawnparm) X(nomonsters) X(classicmovement) X(uzmovement) X(debugnoclip) X(debuggod) X(debugfly) X(debugnotarget) X(debugnomonsters) X(classicaim) X(p_breakablewalls) X(p_throughwalls) X(p_breachdoors) X(p_wall_damage) X(p_deeperdig) X(p_monster_surface_damage) X(p_player_surface_damage) X(p_fluidweapons) X(p_fluidmonsters) X(p_fluidfastpistol) X(p_boostchaingun) X(p_persistentpursuit) X(p_aggressiveai) X(p_advancedtactics) X(p_destructibledoors) X(p_keydoorshield) X(p_switchdoorshield) X(p_keyarena) X(p_arenaradius) X(p_monsterrecovery) X(sv_chain_collapses) X(sv_hanging_fragments) X(sv_collapse_size) X(tinyJetpack) X(p_timedberserk) X(p_barrelcorpsegibs) X(p_sidewaysdoors) X(p_bossammo) X(p_bossphase) X(g_localrespawn)
+#define CONFIG(X) X(fastparm) X(respawnparm) X(nomonsters) X(classicmovement) X(uzmovement) X(debugnoclip) X(debuggod) X(debugfly) X(debugnotarget) X(debugnomonsters) X(classicaim) X(p_breakablewalls) X(p_throughwalls) X(p_breachdoors) X(p_wall_damage) X(p_deeperdig) X(p_monster_surface_damage) X(p_player_surface_damage) X(p_fluidweapons) X(p_fluidmonsters) X(p_fluidfastpistol) X(p_boostchaingun) X(p_persistentpursuit) X(p_aggressiveai) X(p_advancedtactics) X(p_destructibledoors) X(p_keydoorshield) X(p_switchdoorshield) X(p_keyarena) X(p_arenaradius) X(p_monsterrecovery) X(sv_chain_collapses) X(sv_hanging_fragments) X(sv_collapse_size) X(tinyJetpack) X(p_timedberserk) X(p_barrelcorpsegibs) X(p_sidewaysdoors) X(p_bossammo) X(p_bossphase) X(g_localrespawn) X(p_adaptiveai)
 using Config=std::vector<int>;
 Config config(){Config v;
 #define GET(vv) v.push_back(int(vv));
@@ -166,7 +166,9 @@ int RunReplay_BeforeTick(){
     if(paused||menuactive||r_photoactive)return 0;
     if(mode==Recording){if(!allowed()){stop();return 1;}if(serial!=r_levelserial){if(segments.size()>=128){stop();return 1;}segments.emplace_back();++segmentIndex;position=0;capture(segments.back());serial=r_levelserial;}if(config()!=segments[segmentIndex].settings){stop();message("Recording saved: gameplay settings changed.");return 1;}point={};point.cmd=players[consoleplayer].cmd;point.pitch=tourpitch;point.scale=P_WorldTimeScale();point.tic=P_RewindGameTic();point.pending=players[consoleplayer].pendingweapon;
         // Store the absolute setting so a rewind branch need not replay toggle events.
-        point.aux=(p_runaux&~(RUN_AUX_SHOTTY_STATE|RUN_AUX_SHOTTY_ON))|RUN_AUX_SHOTTY_STATE;
+        point.aux=(p_runaux&~(RUN_AUX_SHOTTY_STATE|RUN_AUX_SHOTTY_ON|RUN_AUX_CYBER_BARREL|RUN_AUX_MUZZLE_MASK))|RUN_AUX_SHOTTY_STATE;
+        point.aux|=P_MuzzleMask()<<RUN_AUX_MUZZLE_SHIFT;
+        if(R_VoxelCyber && R_VoxelCyber())point.aux|=RUN_AUX_CYBER_BARREL;
         if(players[consoleplayer].cheats&CF_TUINSHOTTY)point.aux|=RUN_AUX_SHOTTY_ON;
         point.bullet=P_BulletTimeActive();point.light=R_RunReplayLight?R_RunReplayLight():0;point.aim=freeaim;point.tiny=P_TinyInput();for(int i=0;i<256;++i)if(gamekeydown[i])point.keys[i/8]|=1<<(i%8);}
     else {auto&s=segments[segmentIndex];if(position>=s.points.size()){if(segmentIndex+1<segments.size()){++segmentIndex;position=0;mode=Loading;load(segments[segmentIndex]);return 0;}mode=Finished;gameaction=ga_nothing;message("Replay finished. F4 > Run Replays > Stop replay.");return 0;}point=s.points[position];p_runaux=point.aux;

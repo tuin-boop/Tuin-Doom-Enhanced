@@ -2,11 +2,9 @@
 /* The visible world each frame: leaf visibility, walls, flats and things
    batched per texture. */
 #include "internal.h"
-#ifdef DOOM_TEST_DRIVER
 extern "C" {
 #include "p_local.h"
 }
-#endif
 #include "teleporter_preview.h"
 #include "secret_dissolve.h"
 #include "frame_workers.h"
@@ -741,6 +739,8 @@ struct MirrorView { float eye[2],right[2]; };
 static void addThing(mobj_t *thing,int i,const Uniforms &camera,float fraction,const Flash *beam,std::vector<Caster> &casters,
                      const MirrorView *mirror,const ThingLighting &lit,std::map<int,std::vector<Vertex>> *preview=nullptr) {
     if(P_BossHidden(thing))return;
+    // Stationary Spectres fade, with a brief shimmer every few ticks.
+    if(thing->type==MT_SHADOWS && P_AdaptiveCloaked(thing) && (leveltime&3))return;
     float bossScale=P_BossActorScale(thing);
     bool self=thing==players[displayplayer].mo&&!director_view_active;
     if(thing->type==MT_BLOOD&&settings.bloodStyle==1&&settings.blood&&settings.bloodSpray)return;
@@ -953,6 +953,54 @@ static void playerShadow(const Uniforms &camera,float fraction) {
         addEnemyShadow(*self,lumpImage(lump,false),lump,sf.flip[rotation],x,y,z,camera,&light,true);
     }
 }
+// Mount the active sprite patch on the switch face. No sprite copies in
+// the PWAD, and no dummy actors for targeting, collisions or kill counts.
+static void arenaPortraits(){
+    for(int i=0;i<numlines;++i){
+        auto &line=lines[i];
+        const char *name;
+        int type=P_ArenaButton(&line,&name);
+        if(type<0)continue;
+        const auto &state=states[mobjinfo[type].spawnstate];
+        int frame=state.frame&FF_FRAMEMASK;
+        if(state.sprite>=numsprites || frame>=sprites[state.sprite].numframes)continue;
+        const auto &sf=sprites[state.sprite].spriteframes[frame];
+        int portrait=firstspritelump+sf.lump[0];
+        auto &pic=lumpImage(portrait,false);
+        float dx=units(line.dx),dy=units(line.dy),len=std::hypot(dx,dy);
+        if(len<1)continue;
+        float x=units(line.v1->x)+dx*.5f,y=units(line.v1->y)+dy*.5f;
+        dx/=len;dy/=len;
+        auto patch=[&](int lump,float left,float top,float scale,bool flip,unsigned mode){
+            auto &im=lumpImage(lump,false);
+            auto v=[&](float u,float t){
+                float along=left+u*scale;
+                return Vertex{x+along*dx+dy*.65f,y+along*dy-dx*.65f,top-t*scale,
+                              flip?im.width-u:u,t,1.f,mode};
+            };
+            quad(batches[-1-lump],v(0,0),v(im.width,0),v(im.width,im.height),v(0,im.height));
+        };
+        float size=std::min(52.f/pic.width,48.f/pic.height);
+        patch(portrait,-pic.width*size*.5f,70+size*pic.height,size,sf.flip[0],
+              MODE_SPRITE|(type==MT_SHADOWS?MODE_FUZZ:0));
+        auto glyph=[](char c){
+            char key[9];snprintf(key,sizeof(key),"STCFN%03d",int(c));
+            return c==' '?-1:W_CheckNumForName(key);
+        };
+        float width=0;
+        for(auto c=name;*c;c++){
+            int lump=glyph(*c);
+            width+=lump<0?4:lumpImage(lump,false).width+1;
+        }
+        float scale=std::min(.82f,58.f/width),cursor=-width*scale*.5f;
+        for(auto c=name;*c;c++){
+            int lump=glyph(*c);
+            if(lump>=0)patch(lump,cursor,67,scale,false,MODE_SPRITE);
+            cursor+=scale*(lump<0?4:lumpImage(lump,false).width+1);
+        }
+    }
+}
+
 void geometry(const Uniforms &camera,float fraction) {
     prepareVoxelModels();
 #ifdef DOOM_TEST_DRIVER
@@ -1040,6 +1088,7 @@ void geometry(const Uniforms &camera,float fraction) {
     }
     timing(4);collectSurfaceLights();timing(5);
     buildImpacts(camera);
+    if(p_attackarena)arenaPortraits();
     buildD2Fragments(damageView);
     buildGlass(camera);
     timing(6);static std::vector<Caster> casters;casters.clear();
@@ -1056,6 +1105,8 @@ void geometry(const Uniforms &camera,float fraction) {
     const bool cullActors=!roomVisibility.room.empty()&&!mirrored&&!M_CheckParm((char*)"-noactorcull");
     static std::vector<ThingLighting> lightingJobs;lightingJobs.clear();
     for(int i=0;i<numsectors;++i) for(mobj_t *thing=sectors[i].thinglist;thing;thing=thing->snext) {
+        if(thing->adaptive.move && (thing->type==MT_ROCKET || thing->type==MT_CYBORG))
+            drawStrikeMarks(thing);
         bool inFront=mirrored&&glassMirrorPlane[0]*units(thing->x)+glassMirrorPlane[1]*units(thing->y)>glassMirrorPlane[3];
         if((thing==players[displayplayer].mo&&!inFront&&!director_view_active&&!firstPersonBody(camera))||thing->sprite<0||thing->sprite>=numsprites||
             (thing->frame&FF_FRAMEMASK)>=sprites[thing->sprite].numframes)continue;

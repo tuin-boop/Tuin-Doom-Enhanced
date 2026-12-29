@@ -37,6 +37,9 @@ extern int p_runaux;
 /* Older runs only saved the checkpoint cheat flag and used 10-tic shots. */
 #define RUN_AUX_SHOTTY_STATE 16
 #define RUN_AUX_SHOTTY_ON 32
+#define RUN_AUX_CYBER_BARREL 64
+#define RUN_AUX_MUZZLE_SHIFT 7
+#define RUN_AUX_MUZZLE_MASK (0x1fff << RUN_AUX_MUZZLE_SHIFT)
 extern void (*R_RunReplayView)(float pitch,int flashlight);
 extern int (*R_RunReplayLight)(void);
 extern void (*R_FlashlightPutAway)(void);

@@ -25,7 +25,11 @@ extern "C" void M_StartControlPanel(void);
 #include "internal.h"
 #include "handheld_flashlight.h"
 #include "retro_hud.h"
-namespace doom3d {void lowerWeaponForFlashlight();}
+namespace doom3d {
+void lowerWeaponForFlashlight();
+void adaptiveImpact(const mobj_t*,int);
+float adaptiveShake(float fraction);
+}
 #include "tuin_engine_logo.h"
 #include "../../assets/liquid_maps.inc"
 extern "C" int menu_brand_hires;
@@ -155,7 +159,27 @@ static float fps,frameMs,peakFrameMs;
 static uint64_t previousFrame;
 static float framePeak;
 static std::unordered_map<const mobj_t*, std::array<float,3>> oldThings;
+// Freeze the barrel position at launch so turning cannot drag a missile.
+struct CyberLaunch {
+    const mobj_t *rocket;
+    unsigned serial;
+    int tick;
+    float x,y,z,dx,dy,dz;
+};
+static CyberLaunch launches[64]{};
+static unsigned launchIndex;
+static void cyberRocket(const mobj_t *r){
+    for(auto &shot:launches)if(shot.rocket==r)shot.rocket=nullptr;
+    float x,y,z;
+    if(!r->target || !cyberMuzzle(*r->target,x,y,z))return;
+    float ox=units(r->x),oy=units(r->y),oz=units(r->z);
+    // Only the arcing bombardment needs a visual offset. Direct rockets
+    // already travel from the barrel in simulation space.
+    if(!r->adaptive.move)return;
+    launches[launchIndex++%64]={r,r_levelserial,leveltime,ox,oy,oz,x-ox,y-oy,z-oz};
+}
 static void rewindState() {
+    REWIND_STATE(launches);REWIND_STATE(launchIndex);
     REWIND_STATE(pitch);REWIND_STATE(flashlightOn);REWIND_STATE(flashlightHeadlamp);
     // Discoveries are player knowledge, retained across maps and rewinds.
     doomrewind::vector(lampDrop);
@@ -176,6 +200,17 @@ void interpolatedPosition(const mobj_t &thing,float fraction,float &x,float &y,f
         x=old->second[0]+(x-old->second[0])*fraction;
         y=old->second[1]+(y-old->second[1])*fraction;
         z=old->second[2]+(z-old->second[2])*fraction;
+    }
+    if(thing.type==MT_ROCKET && (thing.flags&MF_MISSILE) && settings.voxelModels){
+        for(const auto &shot:launches){
+            if(shot.rocket!=&thing || shot.serial!=r_levelserial || leveltime<shot.tick ||
+               leveltime-shot.tick>14)continue;
+            float distance=std::hypot(std::hypot(x-shot.x,y-shot.y),z-shot.z);
+            float t=std::clamp((distance-24.f)/142.f,0.f,1.f);
+            float weight=1-t*t*(3-2*t);
+            x+=shot.dx*weight;y+=shot.dy*weight;z+=shot.dz*weight;
+            break;
+        }
     }
 }
 // -renderview x y angle [pitch] (map units, degrees; pitch up, needs free
@@ -306,6 +341,8 @@ void applySettings() {
     p_fluidweapons=settings.fluidWeapons;p_fluidmonsters=settings.fluidMonsters;
     p_persistentpursuit=settings.persistentPursuit;
     P_SetAggressiveAI(settings.aggressiveAI);
+    P_SetAdaptiveAI(settings.adaptiveAI);
+    R_AdaptiveFX=settings.accelerated?adaptiveImpact:nullptr;
     P_SetAdvancedTactics(settings.advancedTactics);
     I_SetFluidSoundAddon(settings.fluidSounds);
     I_SetNearMissSounds(settings.nearMissSounds);
@@ -323,6 +360,11 @@ void applySettings() {
     R_BeforeTic=settings.accelerated?beforeTic:nullptr;
     R_PdaPickup=pdaPickup;
     R_WheelSlowMotion=+[]()->int{return wheelActive;};
+    extern int voxelCyberEnabled();
+    extern int voxelFramePresent(const char *);
+    R_VoxelFramePresent=settings.accelerated?voxelFramePresent:nullptr;
+    R_VoxelCyber=settings.accelerated?voxelCyberEnabled:nullptr;
+    R_CyberRocket=settings.accelerated?cyberRocket:nullptr;
     R_MuzzleFlash=settings.accelerated?fluidWeaponShot:nullptr;
     R_WeaponAttack=settings.accelerated?fluidWeaponAttack:nullptr;
     R_SawHit=settings.accelerated?fluidSawHit:nullptr;
@@ -404,6 +446,10 @@ void sceneShutdown() {
     toastyTexture.reset();toastyVisible=0;romeroTexture.reset();romeroAge=-1;
     commentaryTexture.reset();commentaryVisible=false;
     stopRelight();
+    R_VoxelFramePresent=nullptr;
+    R_VoxelCyber=nullptr;
+    R_CyberRocket=nullptr;
+    R_AdaptiveFX=nullptr;
     R_BodySplash=nullptr;R_CorpseGib=nullptr;R_BloodGib=nullptr;R_AcceleratedView=nullptr;R_BeforeTic=nullptr;R_MuzzleFlash=nullptr;R_WallImpact=nullptr;R_RocketImpact=nullptr;R_ProjectileActorImpact=nullptr;R_DoorRocketImpact=nullptr;R_BFGHit=nullptr;R_DoorMotion=nullptr;R_SecretDoorSpeed=nullptr;M_CycleHUD=nullptr;R_DoorDamage=nullptr;R_CraterCrumble=nullptr;R_SurfaceChip=nullptr;R_SolidBulletImpact=nullptr;R_RubbleImpact=nullptr;R_DamageHit=nullptr;R_BloodHit=nullptr;R_PlaneImpact=nullptr;R_ShotPassed=nullptr;r_uncapped=0;v_overlayactive=0;
     lightBlockers.clear();flashes={};oldThings.clear();oldHeights.clear();
     vertexSections.clear();batches.clear();shadowBatches.clear();decalBatches.clear();effectBatches.clear();effectAddBatches.clear();mirrorBatches.clear();particleVertices.clear();
@@ -694,6 +740,7 @@ FrameView prepareFrame(int w,int h) {
         camera.forward[0]=cos(yaw)*cos(look);camera.forward[1]=sin(yaw)*cos(look);camera.forward[2]=sin(look);
         camera.up[0]=-cos(yaw)*sin(look);camera.up[1]=-sin(yaw)*sin(look);camera.up[2]=cos(look);
         applyPeek(camera);directorView(camera,float(fraction));photoView(camera);
+        if(p_adaptiveai && !r_photoactive) camera.eye[2]+=adaptiveShake(float(fraction));
         camera.fog[0]=0.00045f*(player->mo->subsector->sector->ceilingpic==skyflatnum?0.35f:1.0f);
         camera.fog[1]=0.012f;camera.fog[2]=fogReferenceHeight;
         camera.fog[3]=(leveltime+fraction)/TICRATE;
@@ -1092,6 +1139,9 @@ extern "C" void I_TestBundledModSettings() {
     int deeperSetting=settings.deeperDig;
     for(int value=0;value<2;++value){settings.deeperDig=value;applySettings();if(p_deeperdig!=value)I_Error((char*)"Deeper digging live toggle failed");}
     settings.deeperDig=deeperSetting;applySettings();
+    int adaptiveSetting=settings.adaptiveAI;
+    for(int value=0;value<2;++value){settings.adaptiveAI=value;applySettings();if(p_adaptiveai!=value)I_Error((char*)"Adaptive AI live toggle failed");}
+    settings.adaptiveAI=adaptiveSetting;applySettings();
     int aggressiveSetting=settings.aggressiveAI;
     for(int value=0;value<2;++value){settings.aggressiveAI=value;applySettings();if(p_aggressiveai!=value)I_Error((char*)"Aggressive AI live toggle failed");}
     settings.aggressiveAI=aggressiveSetting;applySettings();

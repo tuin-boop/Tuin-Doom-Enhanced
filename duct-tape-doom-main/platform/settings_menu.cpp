@@ -740,7 +740,7 @@ void drawOptionsPrompt(){
 constexpr unsigned tuinColor=0xff67e8ef;
 bool tuinOption(const Option &option){
     static const char *const keys[]={
-        "advanced_tactics","aggressive_ai","arena_radius","barrel_corpse_gibs",
+        "adaptive_ai","advanced_tactics","aggressive_ai","arena_radius","barrel_corpse_gibs",
         "barrel_toxic_waste","blood_spray","boost_chaingun","boss_ammo",
         "boss_health_bars","boss_second_phases","breach_doors","breakable_walls",
         "bullet_time","bullet_time_speed","chain_collapses","collapse_size",

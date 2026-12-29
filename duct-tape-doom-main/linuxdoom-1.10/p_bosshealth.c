@@ -134,6 +134,11 @@ int P_BossHealthBar(int index,int *current,int *top){
   if(member((mobj_t*)t,MT_BRUISER)&&((mobj_t*)t)->health>0)*current=((mobj_t*)t)->health;break;}
  return 1;
 }
+// Reserve the entire encounter, including the time before the first hit.
+// A long adaptive wind-up must never cross the scripted phase transition.
+int P_BossOwnsAttacks(const mobj_t *boss){
+ return P_BossSpecialCaco(boss) || (p_bossphase && member(boss,encounter()));
+}
 int P_BossSecondPhase(mobj_t *boss){
  syncLevel();
  if(!p_bossphase||!active||!boss||boss->health<=0||netgame||demoplayback||demorecording||arcade_active||!member(boss,encounter()))return 0;
@@ -170,7 +175,8 @@ static void phaseMissile(mobj_t *boss,mobj_t *target,int type,int degrees){
  shot->momz=(target->z-boss->z)/distance;
  if(shot->info->seesound)S_StartSound(shot,shot->info->seesound);
  if(R_MuzzleFlash)R_MuzzleFlash(boss,type==MT_ROCKET?wp_missile:type==MT_BFG?wp_bfg:wp_plasma,type);
- P_CheckMissileSpawn(shot);
+ P_MonsterBarrelShot(shot,target,0);
+ if(shot->flags&MF_MISSILE)P_CheckMissileSpawn(shot);
 }
 int P_BossHidden(const mobj_t *boss){return serial==r_levelserial&&quarter.hidden&&quarter.spider==boss;}
 int P_BossSpecialCaco(const mobj_t *actor){

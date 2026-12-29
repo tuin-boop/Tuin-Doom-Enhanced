@@ -5,6 +5,7 @@ extern "C" {
 #endif
 #include "d_player.h"
 extern int p_bossammo,p_bossphase;
+int P_BossOwnsAttacks(const mobj_t *boss);
 int P_BossSecondPhase(mobj_t *boss);
 int P_BossEnraged(mobj_t *boss);
 int P_BossStateTics(mobj_t *boss,statenum_t state,int tics);

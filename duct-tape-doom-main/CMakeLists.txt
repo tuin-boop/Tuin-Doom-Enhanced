@@ -484,6 +484,12 @@ if(DOOM_BUILD_SDL)
     if(BUILD_TESTING AND DOOM_GAME_DATA)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data")
         doom_add_smoke(doom-native-smoke doom_game OFF tests/native_smoke.c)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/adaptive-data")
+        add_test(NAME native-adaptive-ai COMMAND doom-native-smoke "${DOOM_GAME_DATA}")
+        set_tests_properties(native-adaptive-ai PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/adaptive-data"
+            ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;DOOM_TEST_ADAPTIVE=1"
+            TIMEOUT 30 LABELS game)
         add_test(NAME native-gameplay-save-load COMMAND doom-native-smoke "${DOOM_GAME_DATA}")
         set_tests_properties(native-gameplay-save-load PROPERTIES
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

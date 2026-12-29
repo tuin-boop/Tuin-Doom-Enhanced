@@ -881,6 +881,8 @@ P_SetupLevel
     }
 
     lumpnum = W_GetNumForName (lumpname);
+    int marker=lumpnum+ML_BLOCKMAP+1;
+    p_attackarena=marker<numlumps && !memcmp(lumpinfo[marker].name,"TUINARNA",8);
 	
     leveltime = 0;
 	

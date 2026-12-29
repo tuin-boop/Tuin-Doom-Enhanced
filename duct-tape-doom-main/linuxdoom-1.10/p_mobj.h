@@ -284,6 +284,8 @@ typedef struct mobj_s
     // Thing being chased/attacked for tracers.
     struct mobj_s*	tracer;	
     
+    // Transient combat state, archived separately after the classic records.
+    struct { unsigned char move, age, delay, aux; fixed_t markx,marky; } adaptive;
 } mobj_t;
 
 

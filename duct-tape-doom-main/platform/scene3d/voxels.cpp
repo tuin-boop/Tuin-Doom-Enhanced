@@ -162,6 +162,22 @@ void prepareVoxelModels() {
  }catch(const std::exception &e){I_Error("VoxelDoom preload: %s",e.what());}
 }
 // Unknown models get one normal draw to establish bounds, never a guessed size.
+int voxelFramePresent(const char *key){
+ return settings.voxelModels && registered && voxelEntries.count(key);
+}
+int voxelCyberEnabled(){
+ return settings.voxelModels && voxelDetected() && voxelEntries.count("CYBRF");
+}
+bool cyberMuzzle(const mobj_t &source,float &x,float &y,float &z){
+ // VoxelDoom CYBRE/F. The firing frame includes a flash beyond the tube.
+ if(source.type!=MT_CYBORG || !voxelCyberEnabled())return false;
+ float angle=float(source.angle*(2.0*doomPi/4294967296.0));
+ float c=std::cos(angle),s=std::sin(angle);
+ x=units(source.x)+46*c-28*s;
+ y=units(source.y)+46*s+28*c;
+ z=units(source.z)+59;
+ return true;
+}
 float actorVoxelRadius(int sprite,int frame){
  if(!settings.voxelModels||!voxelDetected()||sprite<0||sprite>=NUMSPRITES)return 0;
  std::string key=sprnames[sprite];key+=char('A'+(frame&FF_FRAMEMASK));
@@ -245,8 +261,21 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   }
   float scale=P_BossActorScale(&thing);
   float dx=(camera.eye[0]-x)/scale,dy=(camera.eye[1]-y)/scale;
-  const float localEye[3]={cs*dx+sn*dy+m.pivot[0],sn*dx-cs*dy+m.pivot[1],m.pivot[2]-(camera.eye[2]-z)/scale};
-  if(scale==1&&!M_CheckParm((char*)"-cpuvoxels")){
+  // Tilt around the world-space right axis after applying the pack's yaw.
+  // Transform the eye inversely for correct face rejection on steep dives.
+  bool tilt=thing.type==MT_ROCKET && (thing.flags&MF_MISSILE) && thing.momz;
+  float dz=(camera.eye[2]-z)/scale,fx=0,fy=0,c=1,s=0;
+  if(tilt){
+   float yaw=float(thing.angle*(2.0*doomPi/4294967296.0));
+   fx=std::cos(yaw);fy=std::sin(yaw);
+   float horizontal=std::hypot(units(thing.momx),units(thing.momy));
+   float speed=std::hypot(horizontal,units(thing.momz));
+   c=horizontal/speed;s=units(thing.momz)/speed;
+   float forward=dx*fx+dy*fy,shift=(c-1)*forward+s*dz;
+   dx+=fx*shift;dy+=fy*shift;dz=c*dz-s*forward;
+  }
+  const float localEye[3]={cs*dx+sn*dy+m.pivot[0],sn*dx-cs*dy+m.pivot[1],m.pivot[2]-dz};
+  if(!tilt&&scale==1&&!M_CheckParm((char*)"-cpuvoxels")){
    auto extent=[&](int i){return std::max(std::abs(m.pivot[i]),std::abs(float(m.size[i])-m.pivot[i]));};
    float radius=std::max(std::hypot(extent(0),extent(1)),extent(2));
    VoxelInstance instance={entry.key,imageKey,{x,y,z,radius},{m.pivot[0],m.pivot[1],m.pivot[2],light},{cs,sn},{0,0},
@@ -257,7 +286,12 @@ bool drawVoxel(std::map<int,std::vector<Vertex>> &out,const mobj_t &thing,int sp
   for(const auto &f:m.faces){if((localEye[f.axis]-f.p[f.axis])*f.sign<=0)continue;int u=(f.axis+1)%3,v=(f.axis+2)%3;Vertex q[4];
    for(int n=0;n<4;++n){auto p=f.p;p[u]+=(n==1||n==2)?f.w:0;p[v]+=n>=2?f.h:0;
     float lx=p[0]-m.pivot[0],ly=-(p[1]-m.pivot[1]);
-    q[n]={x+scale*(cs*lx-sn*ly),y+scale*(sn*lx+cs*ly),z+scale*(m.pivot[2]-p[2]),float(f.tx+((n==1||n==2)?f.w:0)),float(f.ty+(n>=2?f.h:0)),light,mode};
+    float wx=cs*lx-sn*ly,wy=sn*lx+cs*ly,wz=m.pivot[2]-p[2];
+    if(tilt){
+     float forward=wx*fx+wy*fy,shift=(c-1)*forward-s*wz;
+     wx+=fx*shift;wy+=fy*shift;wz=c*wz+s*forward;
+    }
+    q[n]={x+scale*wx,y+scale*wy,z+scale*wz,float(f.tx+((n==1||n==2)?f.w:0)),float(f.ty+(n>=2?f.h:0)),light,mode};
     q[n].red=full?0:baked[0];q[n].green=full?0:baked[1];q[n].blue=full?0:baked[2];q[n].statics=statics;q[n].lampTint=tint;
    }
    if(f.sign>0)quad(vertices,q[0],q[1],q[2],q[3]);else quad(vertices,q[3],q[2],q[1],q[0]);

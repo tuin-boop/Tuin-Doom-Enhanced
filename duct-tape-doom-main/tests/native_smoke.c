@@ -168,6 +168,162 @@ static void aggressive_flash(mobj_t *actor,int weapon,int projectile){
 static void aggressive_contact(mobj_t *target,mobj_t *inflictor,mobj_t *source,int damage){
     if(source==aggressiveTestActor&&target==players[0].mo&&aggressiveShotsCount>0)aggressiveShotHits[aggressiveShotsCount-1]=1;
 }
+static int adaptiveHits;
+static void adaptiveContact(mobj_t *target,mobj_t *inflictor,mobj_t *source,int damage){
+    if(source==aggressiveTestActor && target==players[0].mo) ++adaptiveHits;
+}
+
+static mobj_t *adaptiveMonster(mobjtype_t type,int distance){
+    mobj_t *p=players[0].mo;
+    for(int i=0;i<8;i++){
+        int dx[]={1,-1,0,0,1,-1,1,-1},dy[]={0,0,1,-1,1,1,-1,-1};
+        int d=(i<4?distance:distance*2/3)*FRACUNIT;
+        mobj_t *m=P_SpawnMobj(p->x+dx[i]*d,p->y+dy[i]*d,ONFLOORZ,type);
+        m->target=p;m->reactiontime=0;
+        if(P_CheckPosition(m,m->x,m->y) && P_CheckSight(m,p) && m->z==p->floorz){
+            aggressiveTestActor=m;
+            return m;
+        }
+        P_RemoveMobj(m);
+    }
+    I_Error("No adaptive test lane for %d at %d",type,distance);
+    return NULL;
+}
+
+// Optional telemetry for the attack visualizer. Run after the assertions so
+// advancing the projectiles cannot affect the accuracy or frequency samples.
+static void traceAdaptiveAttacks(void){
+    extern void A_Chase(mobj_t*);
+    FILE *log=fopen("attacks.csv","w");
+    if(!log) I_Error("Cannot write attack trace");
+    mobjtype_t types[]={MT_POSSESSED,MT_TROOP,MT_TROOP,MT_SERGEANT,MT_HEAD};
+    for(int k=0;k<5;k++){
+        int ok=0;
+        for(int attempt=0;attempt<128 && !ok;attempt++){
+            int melee=k==2||k==3;
+            mobj_t *m=adaptiveMonster(types[k],melee?96:160),*p=players[0].mo;
+            thinker_t *last=thinkercap.prev;
+            aggressiveShotsCount=adaptiveHits=0;
+            p->momx=p->momy=0;
+            if(k==3) A_Chase(m);else P_SetMobjState(m,m->info->missilestate);
+            if(k==3 && m->state!=&states[S_SARG_ATK1]){P_RemoveMobj(m);continue;}
+            for(int t=0;t<=32;t++){
+                fprintf(log,"%d,%d,%d,0,%f,%f,%f,%d,%d\n",k,attempt,t,(m->x-p->x)/65536.,(m->y-p->y)/65536.,(m->z-p->z)/65536.,aggressiveShotsCount,adaptiveHits);
+                int n=0;
+                for(thinker_t *th=last->next;th!=&thinkercap;th=th->next){
+                    if(th->function.acp1!=(actionf_p1)P_MobjThinker) continue;
+                    mobj_t *s=(mobj_t*)th;
+                    if(s->type!=MT_HEADSHOT && s->type!=MT_TROOPSHOT) continue;
+                    fprintf(log,"%d,%d,%d,%d,%f,%f,%f,%d,0\n",k,attempt,t,++n,(s->x-p->x)/65536.,(s->y-p->y)/65536.,(s->z-p->z)/65536.,!!(s->flags&MF_MISSILE));
+                    if(t==32) P_RemoveMobj(s);
+                    else if(s->flags&MF_MISSILE) P_MobjThinker(s);
+                }
+                if(t==18 && k==0) ok=aggressiveShotsCount==2 && adaptiveHits>=4;
+                if(t==16 && k==1) ok=n==3;
+                if(t==10 && k==4) ok=n==2 && (m->momx||m->momy);
+                if(t==16 && melee) ok=adaptiveHits>0;
+                if(t<32){leveltime++;P_MobjThinker(m);}
+            }
+            P_RemoveMobj(m);
+        }
+        if(!ok) I_Error("Missing adaptive trace %d",k);
+    }
+    fclose(log);
+}
+
+static void testAdaptiveAI(void){
+    extern int prndindex;
+    extern void A_Chase(mobj_t*);
+    player_t *p=&players[0];
+    p->cheats|=CF_GODMODE;
+    R_MuzzleFlash=aggressive_flash;R_DamageHit=adaptiveContact;
+    if(p_adaptiveai) I_Error("Adaptive AI default must be off");
+    P_SetAdaptiveAI(1);
+    for(int window=1;window<=2;window++){
+        P_AdaptiveTick();
+        p->killcount+=3;
+        for(int i=1;i<15*TICRATE;i++) P_AdaptiveTick();
+        if(P_AdaptiveLevel()!=window) I_Error("Adaptive ramp failed at %d",window);
+    }
+    unsigned char data[64];
+    if(P_AdaptiveSave(NULL)>sizeof(data)) I_Error("Adaptive test buffer too small");
+    int size=P_AdaptiveSave(data);
+    p->health-=30;P_AdaptiveTick();
+    if(P_AdaptiveLevel()) I_Error("Adaptive pressure remained after damage");
+    p->health+=30;
+    if(!size || P_AdaptiveLoad(data,size)!=size || P_AdaptiveLevel()!=2) I_Error("Adaptive restore failed");
+    demoplayback=true;if(P_AdaptiveLevel()) I_Error("Adaptive demo guard");demoplayback=false;
+    netgame=true;if(P_AdaptiveLevel()) I_Error("Adaptive net guard");netgame=false;
+
+    G_SaveGame(4,"Adaptive test");
+    {extern void G_DoSaveGame(void);extern boolean sendsave;sendsave=false;G_DoSaveGame();}
+    P_AdaptiveLoad(NULL,0);
+    G_LoadGame("doomsav4.dsg");G_DoLoadGame();
+    if(P_AdaptiveLevel()!=2) I_Error("Save game lost adaptive pressure");
+    remove("doomsav4.dsg");
+    mobj_t *z=adaptiveMonster(MT_POSSESSED,160);
+    int hits[2]={0};
+    for(int on=0;on<=1;on++){
+        P_SetAdaptiveAI(on);P_AdaptiveLoad(data,size);
+        for(int i=0;i<256;i++){
+            prndindex=i;adaptiveHits=0;
+            P_SetMobjState(z,S_POSS_ATK2);
+            hits[on]+=adaptiveHits!=0;
+        }
+    }
+    if(hits[1]<=hits[0]) I_Error("Accuracy did not improve %d %d",hits[0],hits[1]);
+    int bursts=0;
+    for(int i=0;i<32;i++){
+        aggressiveShotsCount=0;P_SetMobjState(z,S_POSS_ATK1);
+        for(int j=0;j<18;j++){leveltime++;P_MobjThinker(z);}
+        if(aggressiveShotsCount==2) ++bursts;
+        else if(aggressiveShotsCount!=1) I_Error("Unexpected zombie burst");
+    }
+    if(!bursts || bursts==32) I_Error("Zombie burst frequency");
+    P_RemoveMobj(z);
+    for(int imp=0;imp<=1;imp++){
+        mobj_t *m=adaptiveMonster(imp?MT_TROOP:MT_HEAD,160);
+        int multi=0,dodge=0;
+        for(int i=0;i<32;i++){
+            m->momx=m->momy=0;
+            thinker_t *last=thinkercap.prev;
+            P_SetMobjState(m,imp?S_TROO_ATK3:S_HEAD_ATK3);
+            int n=0;angle_t previous=0;
+            for(thinker_t *t=last->next;t!=&thinkercap;t=t->next){
+                if(t->function.acp1!=(actionf_p1)P_MobjThinker) continue;
+                mobj_t *shot=(mobj_t*)t;
+                if(shot->type!=(imp?MT_TROOPSHOT:MT_HEADSHOT)) continue;
+                if(n && shot->angle==previous) I_Error("Stacked volley");
+                previous=shot->angle;++n;P_RemoveMobj(shot);
+            }
+            if(n==(imp?3:2)) ++multi;
+            else if(n!=1) I_Error("Bad adaptive projectile count %d",n);
+            if(m->momx||m->momy) ++dodge;
+        }
+        if(!multi || multi==32 || (!imp && !dodge)) I_Error("Missing volley or dodge");
+        printf("Adaptive %s: %d volleys, %d dodges in 32 attacks\n",imp?"Imp":"Caco",multi,dodge);
+        P_RemoveMobj(m);
+        int struck=0;
+        for(int i=0;i<64 && !struck;i++){
+            m=adaptiveMonster(imp?MT_TROOP:MT_SERGEANT,96);
+            adaptiveHits=0;
+            if(imp) P_SetMobjState(m,S_TROO_ATK1);else A_Chase(m);
+            if(m->state==&states[imp?S_TROO_ATK1:S_SARG_ATK1]){
+                for(int j=0;j<8;j++) P_MobjThinker(m);
+                if((m->momx||m->momy) && (!imp||m->momz>0)){
+                    for(int j=0;j<8;j++) P_MobjThinker(m);
+                    struck=adaptiveHits;
+                }
+            }
+            P_RemoveMobj(m);
+        }
+        if(!struck) I_Error("Adaptive melee failed imp=%d",imp);
+    }
+    printf("Adaptive AI passed: %d vs %d zombie hits, %d bursts, Imp leap and Pinky charge landed.\n",hits[1],hits[0],bursts);
+    if(getenv("DOOM_TRACE_ADAPTIVE")) traceAdaptiveAttacks();
+    I_Quit();
+}
+
 static void test_aggressive_ai(void){
     extern int p_fluidfastpistol;
     extern boolean P_CheckMissileRange(mobj_t *actor);
@@ -1536,6 +1692,7 @@ static void test_boss_phase(void){
   type=gameepisode==1?MT_BRUISER:gameepisode==2?MT_CYBORG:MT_SPIDER;
   boss=P_SpawnMobj(p->mo->x+(type==MT_BRUISER?256:0)*FRACUNIT,p->mo->y,p->mo->z,type);boss->target=p->mo;
   mobj_t *brother=NULL;if(type==MT_BRUISER){brother=P_SpawnMobj(boss->x+128*FRACUNIT,boss->y,boss->z,type);brother->target=p->mo;}
+  if(!P_BossOwnsAttacks(boss))I_Error("Adaptive attacks not excluded before boss transition");
   if(P_BossSecondPhase(boss))I_Error("Boss phase appeared before player first hit");
   P_DamageMobj(boss,p->mo,p->mo,1);int top=mobjinfo[type].spawnhealth;
   boss->health=top/2+1;if(P_BossSecondPhase(boss)||P_BossEnraged(boss))I_Error("Boss phase above half HP");
@@ -1669,8 +1826,16 @@ static void test_spider_guardians(void){
  I_Render3DScreenshotTo("spider-guardians.png");stage=2;
 }
 #endif
+#include "arena_take.inc"
 void I_TestFrame(void)
 {
+    if(getenv("TUIN_ARENA_TAKE")){
+        static int recording;
+        if(recording || gamestate!=GS_LEVEL || !players[0].mo || gametic<12) return;
+        recording=1;
+        arenaTake(atoi(getenv("TUIN_ARENA_TAKE")));
+        return;
+    }
     int test_tic=gametic-test_start;
 #ifdef DOOM_RENDER3D
     if(getenv("DOOM_TEST_SCROLL_DAMAGE")){
@@ -4201,6 +4366,7 @@ void I_TestFrame(void)
         test_fluid_monsters();
         test_overlap_escape();
         test_pursuit_guards();
+        if(getenv("DOOM_TEST_ADAPTIVE")) testAdaptiveAI();
         test_aggressive_ai();
         test_advanced_tactics();
         test_projectile_pitch();
