@@ -302,6 +302,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
         {"Bundled mods",{
             {voxelDetected()?"VoxelDoom detected":"VoxelDoom not loaded",{
                 check("voxel_models","Voxel models",&s.voxelModels,"Load VoxelDoom through the launcher to use Cheello's voxel models. Missing frames use sprites. Uses native animation and lighting; pack scripts are not executed.",[](const Settings &d){return d.accelerated&&voxelDetected();}),
+                check("smooth_voxels","Smooth voxel animations",&s.smoothVoxels,"Experimental. Blend movement between voxel poses while preserving the original attack timing. Off by default.",[](const Settings &d){return d.accelerated&&voxelDetected()&&d.voxelModels;}),
                 check("voxel_body","First-person body",&s.voxelBody,"Look down to see your torso, legs and boots when the voxel pack includes a player model.",[](const Settings &d){return d.accelerated&&voxelDetected()&&d.voxelModels;}),
                 check("voxel_eyes","Voxel glowing eyes",&s.voxelEyes,"Living voxel monsters use detected eye surfaces. Requires Glowing monster eyes and Voxel models.",[](const Settings &d){return d.accelerated&&voxelDetected()&&d.voxelModels&&d.glowingEyes;})}},
             {"Enable / disable",{

@@ -404,7 +404,9 @@ boolean PIT_CheckThing (mobj_t* thing)
 		return true;
 
 	    // A DEHACKED patch can let a species fight itself.
-	    if (thing->type != MT_PLAYER && !deh_species_infighting)
+	    if (thing->type != MT_PLAYER && !deh_species_infighting
+                && !(P_ArenaTeam(thing) && P_ArenaTeam(tmthing->target)
+                     && P_ArenaTeam(thing)!=P_ArenaTeam(tmthing->target)))
 	    {
 		// Explode, but do no damage.
                 p_missile_hit_actor=1;

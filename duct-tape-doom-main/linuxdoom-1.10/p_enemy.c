@@ -543,6 +543,11 @@ P_LookForPlayers
     angle_t	an;
     fixed_t	dist;
 		
+    int team=P_ArenaTeam(actor);
+    if(team){
+        if(P_ArenaFindOpponent(actor))return true;
+        if(team==ARENA_ALLY)return false;
+    }
     sector = actor->subsector->sector;
 	
     c = 0;
@@ -645,6 +650,10 @@ void A_Look (mobj_t* actor)
     mobj_t*	targ;
 	
     actor->threshold = 0;	// any shot will wake up
+    if(P_ArenaTeam(actor)){
+        if(P_LookForPlayers(actor,true))goto seeyou;
+        return;
+    }
     targ = actor->subsector->sector->soundtarget;
 
     if (targ
@@ -1288,6 +1297,7 @@ boolean PIT_VileCheck (mobj_t*	thing)
 	
     if (!(thing->flags & MF_CORPSE) )
 	return true;	// not a monster
+    if(P_ArenaTeam(vileobj) && P_ArenaTeam(vileobj)!=P_ArenaTeam(thing))return true;
     
     if (thing->tics != -1)
 	return true;	// not lying still yet
@@ -1721,6 +1731,7 @@ A_PainShootSkull
     }
 		
     newmobj->target = actor->target;
+    if(P_ArenaTeam(actor))newmobj->spawnpoint.options=actor->spawnpoint.options;
     A_SkullAttack (newmobj);
 }
 

@@ -327,6 +327,14 @@ void P_TacticsChargeBlocked(mobj_t *actor);
 angle_t P_TacticsFatSpread(mobj_t *actor);
 extern int p_adaptiveai,p_attackarena;
 int P_ArenaButton(const line_t *line,const char **name);
+enum { ARENA_ALLY=1, ARENA_ENEMY=2 };
+int P_ArenaButtonTeam(const line_t *line);
+// Reserved negative spawn options on switch-created actors survive save/load.
+static inline int P_ArenaTeam(const mobj_t *m){
+    if(!p_attackarena || !m)return 0;
+    return m->spawnpoint.options==-27100?ARENA_ALLY:m->spawnpoint.options==-27200?ARENA_ENEMY:0;
+}
+boolean P_ArenaFindOpponent(mobj_t *actor);
 void P_SetAdaptiveAI(int enabled);
 void P_AdaptiveTick(void);
 void P_AdaptiveThink(mobj_t *actor);

@@ -43,6 +43,8 @@ int P_AdaptiveLevel(void)
     return AdaptiveAllowed() && adaptiveSerial==r_levelserial ? adaptive.level : 0;
 }
 
+enum { ADAPTIVE_WINDOW = 8*TICRATE };
+
 void P_AdaptiveTick(void)
 {
     player_t *p=&players[consoleplayer];
@@ -56,12 +58,12 @@ void P_AdaptiveTick(void)
     if(adaptive.health>p->health) adaptive.lost+=adaptive.health-p->health;
     adaptive.health=p->health;
     if(p->health<45 || adaptive.lost>=25) adaptive.level=0;
-    if(++adaptive.ticks<15*TICRATE) return;
+    if(++adaptive.ticks<ADAPTIVE_WINDOW) return;
 
     int kills=p->killcount-adaptive.kills;
-    if(kills>=3 && p->health>=75 && adaptive.lost<10) {
+    if(kills>=2 && p->health>=60 && adaptive.lost<20) {
         if(adaptive.level<2) ++adaptive.level;
-    } else if(adaptive.level && (!kills || adaptive.lost>=10 || p->health<60)) {
+    } else if(adaptive.level && (!kills || adaptive.lost>=20 || p->health<60)) {
         --adaptive.level;
     }
     adaptive.kills=p->killcount;
@@ -130,14 +132,23 @@ int P_AdaptiveLoad(const unsigned char *data,int length)
         if((unsigned)adaptive.level>2 || (unsigned)adaptive.ticks>=15*TICRATE ||
            (unsigned)adaptive.lost>10000 || (unsigned)adaptive.health>10000 ||
            adaptive.kills<0) AdaptiveReset();
+        // Keep the pressure from older saves but discard an overlong sample.
+        else if(adaptive.ticks>=ADAPTIVE_WINDOW) {
+            adaptive.ticks=adaptive.lost=adaptive.health=0;
+        }
     }
     return size;
 }
 
+static int AdaptivePlayerTarget(mobj_t *actor)
+{
+    return actor->health>0 && actor->target &&
+           actor->target->player && actor->target->health>0 && !P_BossOwnsAttacks(actor);
+}
+
 static int AdaptiveTarget(mobj_t *actor)
 {
-    return P_AdaptiveLevel() && actor->health>0 && actor->target &&
-           actor->target->player && actor->target->health>0 && !P_BossOwnsAttacks(actor);
+    return P_AdaptiveLevel() && AdaptivePlayerTarget(actor);
 }
 
 static int AdaptiveDistance(mobj_t *actor)
@@ -194,11 +205,16 @@ void P_AdaptiveAttackFrame(mobj_t *actor,statenum_t state)
 static void AdaptiveVolley(mobj_t *actor,int imp)
 {
     mobjtype_t type=imp?MT_TROOPSHOT:MT_HEADSHOT;
-    if(!AdaptiveTarget(actor) || AdaptiveDistance(actor)<128 || !P_CheckSight(actor,actor->target)) {
+    int level=P_AdaptiveLevel();
+    // Allow occasional volleys before a streak, but never during recovery.
+    int baseline=!level && AdaptiveAllowed() && adaptiveSerial==r_levelserial &&
+        adaptive.health>=60 && adaptive.lost<20;
+    if((!level && !baseline) || !AdaptivePlayerTarget(actor) || AdaptiveDistance(actor)<128 || !P_CheckSight(actor,actor->target)) {
         P_SpawnMissile(actor,actor->target,type);
         return;
     }
-    int volley=adaptive.level==2 && P_Random()<85;
+    int chance=level==2 ? (imp?128:85) : (level?64:26);
+    int volley=P_Random()<chance;
     angle_t spread=imp?ANG45/4:ANG45/10;
     if(!volley || imp) P_SpawnMissile(actor,actor->target,type);
     if(volley) {
@@ -206,6 +222,6 @@ static void AdaptiveVolley(mobj_t *actor,int imp)
         P_SpawnSpreadMissile(actor,actor->target,type,spread);
         P_SpawnSpreadMissile(actor,actor->target,type,-spread);
     }
-    if(!imp && P_Random()<96)
+    if(level && !imp && P_Random()<96)
         { AdaptiveFX(actor,AX_TRAIL); AdaptiveThrust(actor,actor->angle+(P_Random()<128?ANG90:ANG270),4); }
 }

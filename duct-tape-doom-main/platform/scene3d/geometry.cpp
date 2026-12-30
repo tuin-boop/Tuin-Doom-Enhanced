@@ -980,23 +980,32 @@ static void arenaPortraits(){
             };
             quad(batches[-1-lump],v(0,0),v(im.width,0),v(im.width,im.height),v(0,im.height));
         };
-        float size=std::min(52.f/pic.width,48.f/pic.height);
+        int team=P_ArenaButtonTeam(&line);
+        float size=std::min(52.f/pic.width,(team?39.f:48.f)/pic.height);
         patch(portrait,-pic.width*size*.5f,70+size*pic.height,size,sf.flip[0],
               MODE_SPRITE|(type==MT_SHADOWS?MODE_FUZZ:0));
         auto glyph=[](char c){
             char key[9];snprintf(key,sizeof(key),"STCFN%03d",int(c));
             return c==' '?-1:W_CheckNumForName(key);
         };
+        auto label=[&](const char *name,float top,float limit){
         float width=0;
         for(auto c=name;*c;c++){
             int lump=glyph(*c);
             width+=lump<0?4:lumpImage(lump,false).width+1;
         }
-        float scale=std::min(.82f,58.f/width),cursor=-width*scale*.5f;
+        float scale=std::min(.82f,limit/width),cursor=-width*scale*.5f;
         for(auto c=name;*c;c++){
             int lump=glyph(*c);
-            if(lump>=0)patch(lump,cursor,67,scale,false,MODE_SPRITE);
+            if(lump>=0)patch(lump,cursor,top,scale,false,MODE_SPRITE);
             cursor+=scale*(lump<0?4:lumpImage(lump,false).width+1);
+        }
+        };
+        label(name,67,58.f);
+        if(team){
+            int card=W_CheckNumForName(team==ARENA_ALLY?"BKEYA0":"RKEYA0");
+            if(card>=0)patch(card,-30,124,.65f,false,MODE_SPRITE);
+            label(team==ARENA_ALLY?"ALLY":"ENEMY",123,36.f);
         }
     }
 }

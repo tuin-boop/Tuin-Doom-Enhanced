@@ -27,6 +27,7 @@ static const char
 rcsid[] = "$Id: p_switch.c,v 1.3 1997/01/28 22:08:29 b1 Exp $";
 
 
+#include <limits.h>
 #include "i_system.h"
 #include "doomdef.h"
 #include "p_local.h"
@@ -270,6 +271,31 @@ P_ChangeSwitchTexture
 
 
 //
+int P_ArenaButtonTeam(const line_t *line)
+{
+    if(!p_attackarena)return 0;
+    if(line->special>=27100 && line->special<27117)return ARENA_ALLY;
+    if(line->special>=27200 && line->special<27217)return ARENA_ENEMY;
+    return 0;
+}
+
+boolean P_ArenaFindOpponent(mobj_t *actor)
+{
+    int team=P_ArenaTeam(actor);
+    fixed_t best=INT_MAX;
+    mobj_t *chosen=NULL;
+    for(thinker_t *th=thinkercap.next;th!=&thinkercap;th=th->next){
+        if(th->function.acp1!=(actionf_p1)P_MobjThinker)continue;
+        mobj_t *m=(mobj_t*)th;
+        if(P_ArenaTeam(m)!=(team==ARENA_ALLY?ARENA_ENEMY:ARENA_ALLY)
+           || m->health<=0 || !(m->flags&MF_SHOOTABLE))continue;
+        fixed_t distance=P_AproxDistance(m->x-actor->x,m->y-actor->y);
+        if(distance<best){best=distance;chosen=m;}
+    }
+    actor->target=chosen;
+    return chosen!=NULL;
+}
+
 // Both the renderer and the Use action resolve the same entry.
 int P_ArenaButton(const line_t *line,const char **name)
 {
@@ -281,7 +307,7 @@ int P_ArenaButton(const line_t *line,const char **name)
         {MT_SPIDER,"SPIDER MASTERMIND"},{MT_POSSESSED,"ZOMBIEMAN"},{MT_TROOP,"IMP"},
         {MT_SERGEANT,"PINKY"},{MT_HEAD,"CACODEMON"}
     };
-    unsigned i=line->special-27000;
+    unsigned i=line->special-27000-100*P_ArenaButtonTeam(line);
     if(!p_attackarena || i>=sizeof(buttons)/sizeof(buttons[0]))return -1;
     if(name)*name=buttons[i].name;
     return buttons[i].type;
@@ -289,9 +315,12 @@ int P_ArenaButton(const line_t *line,const char **name)
 
 static void SpawnArenaMonster(player_t *player,line_t *line,int type)
 {
-    static const int pads[][2]={{160,0},{120,208},{120,-208},{-64,0},{-64,208},{-64,-208}};
+    static const int legacy[][2]={{160,0},{120,208},{120,-208},{-64,0},{-64,208},{-64,-208}};
+    static const int pads[][2]={{352,0},{352,320},{352,-320},{736,0},{736,320},{736,-320}};
+    int team=P_ArenaButtonTeam(line);
+    const int (*positions)[2]=team?pads:legacy;
     for(unsigned i=0;i<sizeof(pads)/sizeof(pads[0]);i++){
-        fixed_t x=pads[i][0]*FRACUNIT,y=pads[i][1]*FRACUNIT;
+        fixed_t x=positions[i][0]*FRACUNIT*(team==ARENA_ALLY?-1:1),y=positions[i][1]*FRACUNIT;
         mobj_t probe={0};
         probe.type=type;probe.info=&mobjinfo[type];probe.flags=probe.info->flags;
         probe.radius=probe.info->radius;probe.height=probe.info->height;
@@ -300,9 +329,23 @@ static void SpawnArenaMonster(player_t *player,line_t *line,int type)
         mobj_t *m=P_SpawnMobj(x,y,tmfloorz,type);
         m->angle=R_PointToAngle2(x,y,player->mo->x,player->mo->y);
         m->target=player->mo;
-        m->spawnpoint.x=pads[i][0];m->spawnpoint.y=pads[i][1];
+        m->spawnpoint.x=x/FRACUNIT;m->spawnpoint.y=y/FRACUNIT;
         m->spawnpoint.type=m->info->doomednum;
-        if(m->flags&MF_COUNTKILL)++totalkills;
+        if(team){
+            m->spawnpoint.options=team==ARENA_ALLY?-27100:-27200;
+            m->angle=team==ARENA_ALLY?0:ANG180;
+            if(!P_ArenaFindOpponent(m)&&team==ARENA_ENEMY)m->target=player->mo;
+            // Redirect existing enemies even if they already acquired the player.
+            for(thinker_t *th=thinkercap.next;th!=&thinkercap;th=th->next){
+                if(th->function.acp1!=(actionf_p1)P_MobjThinker)continue;
+                mobj_t *other=(mobj_t*)th;
+                if(other->health>0 && P_ArenaTeam(other) && P_ArenaTeam(other)!=team
+                   && (!other->target||other->target->player||other->target->health<=0)){
+                    other->target=m;other->threshold=0;
+                }
+            }
+        }
+        if(team!=ARENA_ALLY && (m->flags&MF_COUNTKILL))++totalkills;
         S_StartSound(P_SpawnMobj(x,y,m->z,MT_TFOG),sfx_telept);
         P_ChangeSwitchTexture(line,1);
         const char *name;

@@ -55,8 +55,8 @@ void drawVoxels(SDL_GPUCommandBuffer *command,SDL_GPURenderPass *pass,const std:
  for(const auto &v:list){
   auto i=voxelBuffers.find(v.meshKey);if(i==voxelBuffers.end())continue;
   if(depth)bindImage(pass,images.at(v.imageKey).texture,nearestClamp);else bindSurface(command,pass,v.imageKey,emission?0:3,!emission);
-  static_assert(sizeof(VoxelInstance)==104,"Voxel uniform layout");
-  SDL_PushGPUVertexUniformData(command,reflected?2:1,v.origin,96);
+  static_assert(sizeof(VoxelInstance)==248,"Voxel uniform layout");
+  SDL_PushGPUVertexUniformData(command,reflected?2:1,v.origin,240);
   SDL_GPUBufferBinding binding={i->second.buffer,0};SDL_BindGPUVertexBuffers(pass,0,&binding,1);
   SDL_DrawGPUPrimitives(pass,i->second.count,1,0,0);
  }

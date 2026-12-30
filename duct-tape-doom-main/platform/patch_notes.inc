@@ -7,6 +7,15 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 30, 2026   BUILD 2026.12.30",
+        "*SMOOTH VOXEL ANIMATIONS",
+        "Load Cheello's VoxelDoom with accelerated rendering. Enable Voxel models and Smooth voxel animations under F4 > Bundled mods. Smoothing is experimental and off by default.",
+        "Spider legs move independently. Walking and attacks blend between poses without changing attack timing. Cyberdemon and Spider Mastermind deaths keep their original frames.",
+        "*ATTACK ARENA TEAM BATTLES",
+        "Load the updated AttackArena.wad with Doom II and start a fresh MAP01. Press Use on blue ALLY and red ENEMY switches, then turn around. Each team has 17 choices and six reusable spawn pads.",
+        "Enemies fight your allies first, even against their own species. When no allies remain, enemies can attack you.",
+        "*ADAPTIVE MONSTER AI",
+        "On regular maps the optional AI checks your performance every eight seconds. Imps and Cacodemons can fire volleys earlier. Heavy damage eases the pressure.",
         "DECEMBER 29, 2026   BUILD 2026.12.29.2",
         "*ADAPTIVE MONSTER AI",
         "Enable this optional single-player setting under F4 > Monster AI. Monsters try new attacks and team tactics when you are doing well. Pressure eases when you take damage. Off by default.",

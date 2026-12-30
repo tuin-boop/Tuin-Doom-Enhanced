@@ -806,7 +806,7 @@ P_KillMobj
 	if (target->player)
 	    source->player->frags[target->player-players]++;
     }
-    else if (!netgame && (target->flags & MF_COUNTKILL) )
+    else if (!netgame && (target->flags & MF_COUNTKILL) && P_ArenaTeam(target)!=ARENA_ALLY)
     {
 	// count all monster deaths,
 	// even those caused by other monsters
@@ -911,6 +911,11 @@ P_DamageMobj
     int		temp;
 	
     if(lan_session&&!deathmatch&&!lan_friendlyfire&&source&&source!=target&&source->player&&target->player)return;
+    if(p_attackarena && source && source!=target){
+        int from=P_ArenaTeam(source),to=P_ArenaTeam(target);
+        if((from && from==to)||(from==ARENA_ALLY && target->player)
+           ||(to==ARENA_ALLY && source->player))return;
+    }
 
     if ( !(target->flags & MF_SHOOTABLE) )
 	return;	// shouldn't happen...
@@ -1045,7 +1050,9 @@ P_DamageMobj
 
     if ( (!target->threshold || target->type == MT_VILE)
 	 && source && source != target
-	 && source->type != MT_VILE)
+	 && source->type != MT_VILE
+         && (!P_ArenaTeam(target)||P_ArenaTeam(source)
+             ||(source->player && (!target->target||target->target->health<=0))))
     {
 	// if not intent on another player,
 	// chase after this one

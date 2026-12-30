@@ -241,8 +241,10 @@ static void testAdaptiveAI(void){
     P_SetAdaptiveAI(1);
     for(int window=1;window<=2;window++){
         P_AdaptiveTick();
-        p->killcount+=3;
-        for(int i=1;i<15*TICRATE;i++) P_AdaptiveTick();
+        p->killcount+=2;
+        for(int i=1;i<8*TICRATE-1;i++) P_AdaptiveTick();
+        if(P_AdaptiveLevel()!=window-1) I_Error("Adaptive ramp early");
+        P_AdaptiveTick();
         if(P_AdaptiveLevel()!=window) I_Error("Adaptive ramp failed at %d",window);
     }
     unsigned char data[64];
@@ -283,25 +285,43 @@ static void testAdaptiveAI(void){
     P_RemoveMobj(z);
     for(int imp=0;imp<=1;imp++){
         mobj_t *m=adaptiveMonster(imp?MT_TROOP:MT_HEAD,160);
-        int multi=0,dodge=0;
-        for(int i=0;i<32;i++){
-            m->momx=m->momy=0;
-            thinker_t *last=thinkercap.prev;
-            P_SetMobjState(m,imp?S_TROO_ATK3:S_HEAD_ATK3);
-            int n=0;angle_t previous=0;
-            for(thinker_t *t=last->next;t!=&thinkercap;t=t->next){
-                if(t->function.acp1!=(actionf_p1)P_MobjThinker) continue;
-                mobj_t *shot=(mobj_t*)t;
-                if(shot->type!=(imp?MT_TROOPSHOT:MT_HEADSHOT)) continue;
-                if(n && shot->angle==previous) I_Error("Stacked volley");
-                previous=shot->angle;++n;P_RemoveMobj(shot);
+        P_SetAdaptiveAI(0);
+        P_SetAdaptiveAI(1);
+        for(int stage=0;stage<4;stage++){
+            if(!stage) P_AdaptiveTick();
+            else if(stage<3){
+                p->killcount+=2;
+                for(int tick=stage==1;tick<8*TICRATE;tick++) P_AdaptiveTick();
+            } else {
+                p->health-=25;
+                P_AdaptiveTick();
             }
-            if(n==(imp?3:2)) ++multi;
-            else if(n!=1) I_Error("Bad adaptive projectile count %d",n);
-            if(m->momx||m->momy) ++dodge;
+            int multi=0,dodge=0;
+            for(int i=0;i<256;i++){
+                prndindex=i;
+                m->momx=m->momy=0;
+                thinker_t *last=thinkercap.prev;
+                P_SetMobjState(m,imp?S_TROO_ATK3:S_HEAD_ATK3);
+                int n=0;angle_t previous=0;
+                for(thinker_t *t=last->next;t!=&thinkercap;t=t->next){
+                    if(t->function.acp1!=(actionf_p1)P_MobjThinker) continue;
+                    mobj_t *shot=(mobj_t*)t;
+                    if(shot->type!=(imp?MT_TROOPSHOT:MT_HEADSHOT)) continue;
+                    if(n && shot->angle==previous) I_Error("Stacked volley");
+                    previous=shot->angle;++n;P_RemoveMobj(shot);
+                }
+                if(n==(imp?3:2)) ++multi;
+                else if(n!=1) I_Error("Bad adaptive projectile count %d",n);
+                if(m->momx||m->momy) ++dodge;
+            }
+            printf("Adaptive %s stage %d: %d volleys in 256 attacks\n",imp?"Imp":"Caco",stage,multi);
+            if(stage==0 && (multi<10 || multi>50)) I_Error("Baseline volley rate");
+            if(stage==1 && (multi<50 || multi>80)) I_Error("Medium volley rate");
+            if(stage==2 && (multi<(imp?110:70) || multi>(imp?145:105) || (!imp && !dodge))) I_Error("Maximum volley rate");
+            if(stage==3 && multi) I_Error("Volley during recovery");
         }
-        if(!multi || multi==32 || (!imp && !dodge)) I_Error("Missing volley or dodge");
-        printf("Adaptive %s: %d volleys, %d dodges in 32 attacks\n",imp?"Imp":"Caco",multi,dodge);
+        p->health+=25;
+        P_AdaptiveLoad(data,size);
         P_RemoveMobj(m);
         int struck=0;
         for(int i=0;i<64 && !struck;i++){

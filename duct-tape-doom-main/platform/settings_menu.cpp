@@ -626,7 +626,7 @@ void presetFields(Settings &to,const Settings &from){
     COPY_PRESET(authored);COPY_PRESET(softParticles);COPY_PRESET(litParticles);COPY_PRESET(dynamicAO);
     COPY_PRESET(retroPixels);COPY_PRESET(palette);COPY_PRESET(retro);COPY_PRESET(filter);COPY_PRESET(spriteFilter);
     COPY_PRESET(psxStyle);COPY_PRESET(ps2Style);COPY_PRESET(msaa);COPY_PRESET(emissive);COPY_PRESET(detail);COPY_PRESET(fog);
-    COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(voxelBody);COPY_PRESET(hudStyle);
+    COPY_PRESET(quakeVrLiquidFog);COPY_PRESET(quakeVrRoomFog);COPY_PRESET(enhancedLiquids);COPY_PRESET(reflections);COPY_PRESET(sun);COPY_PRESET(bounce);COPY_PRESET(voxelModels);COPY_PRESET(voxelBody);COPY_PRESET(smoothVoxels);COPY_PRESET(hudStyle);
     COPY_PRESET(quakeRocketImpact);COPY_PRESET(impactDents);COPY_PRESET(breakableWalls);COPY_PRESET(destruction2);
     COPY_PRESET(playerSurfaceDamage);COPY_PRESET(monsterSurfaceDamage);COPY_PRESET(windowGlass);COPY_PRESET(hsvDither);COPY_PRESET(barrelToxicWaste);
 #undef COPY_PRESET
@@ -662,7 +662,7 @@ bool matchesPreset(const Settings &a,int mode){
     SAME(volumetricSun);SAME(volumetricDoor);SAME(volumetricLamps);
     SAME(authored);SAME(softParticles);SAME(litParticles);SAME(dynamicAO);
     SAME(retroPixels);SAME(palette);SAME(retro);SAME(filter);SAME(spriteFilter);SAME(psxStyle);SAME(ps2Style);SAME(msaa);
-    SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(voxelBody);SAME(hudStyle);
+    SAME(emissive);SAME(detail);SAME(fog);SAME(quakeVrLiquidFog);SAME(quakeVrRoomFog);SAME(enhancedLiquids);SAME(reflections);SAME(sun);SAME(bounce);SAME(voxelModels);SAME(voxelBody);SAME(smoothVoxels);SAME(hudStyle);
     SAME(quakeRocketImpact);SAME(impactDents);SAME(breakableWalls);SAME(destruction2);SAME(playerSurfaceDamage);SAME(monsterSurfaceDamage);
     SAME(windowGlass);
     SAME(hsvDither);SAME(barrelToxicWaste);

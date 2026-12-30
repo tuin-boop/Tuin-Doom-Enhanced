@@ -92,7 +92,7 @@ struct Settings {
     float flashlightTintGain=1;
     float flashlightSway=100;
     int emissive=1, fog=0, palette=0;
-    int voxelModels=1,voxelEyes=1,voxelBody=0;
+    int voxelModels=1,voxelEyes=1,voxelBody=0,smoothVoxels=0;
     int monsterScanner=0;
     int pda=1; // Optional first-hit monster identification panel.
     int keyPickupHands=1;
@@ -278,6 +278,7 @@ struct VoxelInstance {
  unsigned lightMask[2];
  float baked[4],localEye[4];
  unsigned shading[4];
+ float morph[4]={},motion[8][4]={}; // scale, side width, height, floor and eight rows of arm and leg offsets
 };
 extern std::vector<VoxelInstance> voxelDraws,voxelMirrorDraws;
 std::vector<Vertex> voxelMesh(int key);

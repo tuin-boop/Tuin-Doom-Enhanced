@@ -27,13 +27,60 @@ layout(std140,set=1,binding=2)
 #else
 layout(std140,set=1,binding=1)
 #endif
-uniform Voxel {vec4 origin;vec4 pivotLight;vec2 rotation;uvec2 lightMask;vec4 baked;vec4 localEye;uvec4 shading;} voxel;
+uniform Voxel {vec4 origin;vec4 pivotLight;vec2 rotation;uvec2 lightMask;vec4 baked;vec4 localEye;uvec4 shading;vec4 morph;vec4 motion[8];} voxel;
 void main() {
     gl_ClipDistance[0]=1.0;gl_ClipDistance[1]=1.0;
     vec3 position=inPosition;
     bool localMesh=(inMode&0x80000000u)!=0u;
     if(localMesh){
         vec3 p=inPosition-voxel.pivotLight.xyz;p.y=-p.y;p.z=-p.z;
+        // Interpolate in model space so the lighting, depth and mirrored passes
+        // all see one solid moving surface and keep the original atlas pixels.
+        if(voxel.morph.w<0.0){
+            // Each diagonal pair alternates stance and swing. Keep the gun
+            // and chassis fixed while the shins follow their own contacts.
+            vec3 local=p/(-voxel.morph.w);
+            int i=(p.x>0.0?1:0)+(p.y>0.0?2:0);
+            vec4 foot=voxel.motion[i];
+            float leg=smoothstep(0.20,0.44,abs(local.x))*smoothstep(0.06,0.24,abs(local.y));
+            float hinge=smoothstep(foot.w+0.12,0.76,local.z);
+            p+=leg*mix(foot.xyz,voxel.motion[4+i].xyz,hinge);
+            p.z*=voxel.morph.x;
+        }else if(voxel.morph.w>0.0){
+            // Bipeds. Weight by the nearest ankle below the knee, since the
+            // inside of one boot can cross the centre of the model.
+            float h=p.z/voxel.morph.w;
+            float side=smoothstep(-0.15,0.15,p.x/voxel.morph.y);
+            vec2 l=p.xy-voxel.motion[0].xy,r=p.xy-voxel.motion[1].xy;
+            float foot=smoothstep(-0.08,0.08,(length(l)-length(r))/voxel.morph.w);
+            float knee=smoothstep(0.10,0.32,h);
+            vec2 ankle=mix(voxel.motion[0].zw,voxel.motion[1].zw,foot);
+            vec2 leg=mix(ankle,mix(voxel.motion[2].xy,voxel.motion[2].zw,side),knee);
+            vec2 body=voxel.motion[3].xy;
+            vec3 delta=vec3(mix(leg,body,smoothstep(0.30,0.55,h)),0);
+            float lift=mix(voxel.motion[3].z,voxel.motion[3].w,foot);
+            float tilt=mix(l.y*voxel.motion[5].w,r.y*voxel.motion[7].w,foot);
+            delta.z=max(-max(p.z,0.0),(lift+tilt)*(1.0-knee));
+            // The mesh carries a fixed arm weight. Keep the muzzle and boot
+            // separate even when their projections overlap.
+            float arm=inLight;
+            vec4 pivot=mix(voxel.motion[4],voxel.motion[6],side);
+            vec3 shift=mix(voxel.motion[5],voxel.motion[7],side).xyz;
+            vec2 q=p.yz-pivot.xy;
+            shift.yz+=vec2(dot(q,pivot.zw),dot(q,vec2(-pivot.w,pivot.z)));
+            p+=mix(delta,shift,arm);
+            p.z*=voxel.morph.x;
+        }else if(voxel.morph.y>0.0){
+            float row=clamp(p.z*voxel.morph.z,0.0,7.0);
+            int i=min(6,int(row));
+            vec4 offsets=mix(voxel.motion[i],voxel.motion[i+1],row-float(i));
+            float side=p.x/voxel.morph.y;
+            float outer=smoothstep(0.82,1.22,abs(side));
+            vec2 stride=mix(offsets.yz,offsets.xw,outer);
+            p.y+=mix(stride.x,stride.y,smoothstep(-0.3,0.3,side));
+            p.z=p.z*voxel.morph.x+voxel.morph.w;
+        }
+        if(voxel.baked.w>0.0)p*=voxel.baked.w;
         position=voxel.origin.xyz+vec3(voxel.rotation.x*p.x-voxel.rotation.y*p.y,voxel.rotation.y*p.x+voxel.rotation.x*p.y,p.z);
     }
     vToEye=c.eye.xyz-position;
@@ -78,7 +125,7 @@ void main() {
             vMode=inMode&~MODE_SCENERY_RETURN;vTint=vec3(0);vSun=vec2(-1,0);
         }
     }
-    if(localMesh&&dot(voxel.localEye.xyz-inPosition,inTint)<=0.0)gl_Position=vec4(2,2,2,1);
+    if(localMesh&&voxel.morph.y==0.0&&dot(voxel.localEye.xyz-inPosition,inTint)<=0.0)gl_Position=vec4(2,2,2,1);
 #ifdef REFLECT
     gl_ClipDistance[0]=dot(position,plane.xyz)-plane.w-0.5;
 #endif
