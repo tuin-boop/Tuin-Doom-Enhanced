@@ -427,6 +427,12 @@ static bool limbMotion(VoxelInstance &v,const VoxelProfile &a,const VoxelProfile
 // current sprite family. The texture and all action callbacks stay on their tic.
 static void smoothPose(VoxelInstance &v,Entry &entry,const mobj_t &actor,const std::string &key){
  if(!actor.state||actor.sprite<0||actor.sprite>=NUMSPRITES||actor.tics==0)return;
+ // A changing flame silhouette must never stretch the fixed torch stand.
+ switch(actor.sprite){
+  case SPR_TBLU:case SPR_TGRN:case SPR_TRED:
+  case SPR_SMBT:case SPR_SMGT:case SPR_SMRT:return;
+  default:break;
+ }
  // Exploding bosses lose entire sections of the model between poses.
  // Keep the original frames from the killing blow through the final wreck.
  if((actor.type==MT_CYBORG||actor.type==MT_SPIDER)
@@ -522,7 +528,7 @@ static void smoothPose(VoxelInstance &v,Entry &entry,const mobj_t &actor,const s
 // resurrection. This never runs an action or consumes gameplay random numbers.
 extern "C" void I_CheckVoxelTransitions(){
  registerVoxels();
- int matched=0,moved=0,attacks=0,limbs=0,spiders=0,bossDeaths=0;
+ int matched=0,moved=0,attacks=0,limbs=0,spiders=0,bossDeaths=0,torches=0;
  std::set<int> attackStates;
  std::map<int,int> types;
  for(int i=0;i<NUMMOBJTYPES;i++){
@@ -553,6 +559,10 @@ extern "C" void I_CheckVoxelTransitions(){
   if(bossDeath){actor.health=0;actor.flags|=MF_CORPSE;}
   leveltime+=10;
   VoxelInstance v={};smoothPose(v,a->second,actor,a->first);
+  if(name=="TBLU"||name=="TGRN"||name=="TRED"||name=="SMBT"||name=="SMGT"||name=="SMRT"){
+   if(v.morph[1])I_Error("Unexpected torch interpolation at state %d",st);
+   ++torches;continue;
+  }
   if(bossDeath){
    if(v.morph[1])I_Error("Unexpected boss death interpolation at state %d",st);
    ++bossDeaths;
@@ -568,6 +578,7 @@ extern "C" void I_CheckVoxelTransitions(){
  }
  leveltime=oldTime;comparisonFraction=-1;
  printf("Original boss death transitions: %d\n",bossDeaths);
+ printf("Original torch transitions: %d\n",torches);
  printf("Voxel links: %d of %d moving, %d attacks, %d articulated, %d spider links\n",moved,matched,attacks,limbs,spiders);
  if(!attacks||!limbs)I_Error("Voxel transition test did not cover attacks and limbs");
 }

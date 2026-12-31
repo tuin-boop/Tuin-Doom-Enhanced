@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+The [voxel torch fix](docs/changes/RELEASE-2026-12-31.md) keeps torch stands steady while the flames flicker. You can leave **Smooth voxel animations** on for monsters.
+
 The [team arena and voxel animation update](docs/changes/RELEASE-2026-12-30.md) adds 34 portrait switches to [Attack Arena](test-maps/AttackArena.wad). Start a fresh Doom II MAP01 and use the blue and red switches to pit monsters against each other. With VoxelDoom loaded, try **Smooth voxel animations** under **F4 > Bundled mods**. It starts off.
 
 The [volumetric lighting update](docs/changes/RELEASE-2026-12-25.3.md) adds sunlight, doorway shafts and localized lamp and monitor glow. Try the expanded [Liquid Lab](test-maps/LiquidLab.wad) on Doom II MAP01. Follow the pools to the ceiling fixtures, switch hall and computer gallery. Cyan highlights mark Tuin additions in F4 options, F6 patch notes and F7 credits.

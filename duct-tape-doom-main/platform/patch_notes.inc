@@ -7,6 +7,11 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "DECEMBER 31, 2026   BUILD 2026.12.31",
+        "*VOXEL TORCH FIX",
+        "Tall and short red, green and blue torches keep their original flame frames. The stands stay steady when Smooth voxel animations is enabled. Monster smoothing is unchanged.",
+        "*CLEAN RUN REPLAYS",
+        "Recordings made with the experimental 22-tick tuinshotty timing keep that timing during playback. Live play still uses the Doom shotgun and 15 ticks between shots.",
         "DECEMBER 30, 2026   BUILD 2026.12.30",
         "*SMOOTH VOXEL ANIMATIONS",
         "Load Cheello's VoxelDoom with accelerated rendering. Enable Voxel models and Smooth voxel animations under F4 > Bundled mods. Smoothing is experimental and off by default.",

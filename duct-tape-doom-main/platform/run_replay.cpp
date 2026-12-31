@@ -166,7 +166,7 @@ int RunReplay_BeforeTick(){
     if(paused||menuactive||r_photoactive)return 0;
     if(mode==Recording){if(!allowed()){stop();return 1;}if(serial!=r_levelserial){if(segments.size()>=128){stop();return 1;}segments.emplace_back();++segmentIndex;position=0;capture(segments.back());serial=r_levelserial;}if(config()!=segments[segmentIndex].settings){stop();message("Recording saved: gameplay settings changed.");return 1;}point={};point.cmd=players[consoleplayer].cmd;point.pitch=tourpitch;point.scale=P_WorldTimeScale();point.tic=P_RewindGameTic();point.pending=players[consoleplayer].pendingweapon;
         // Store the absolute setting so a rewind branch need not replay toggle events.
-        point.aux=(p_runaux&~(RUN_AUX_SHOTTY_STATE|RUN_AUX_SHOTTY_ON|RUN_AUX_CYBER_BARREL|RUN_AUX_MUZZLE_MASK))|RUN_AUX_SHOTTY_STATE;
+        point.aux=(p_runaux&~(RUN_AUX_SHOTTY_STATE|RUN_AUX_SHOTTY_ON|RUN_AUX_CYBER_BARREL|RUN_AUX_MUZZLE_MASK|RUN_AUX_SHOTTY_22))|RUN_AUX_SHOTTY_STATE;
         point.aux|=P_MuzzleMask()<<RUN_AUX_MUZZLE_SHIFT;
         if(R_VoxelCyber && R_VoxelCyber())point.aux|=RUN_AUX_CYBER_BARREL;
         if(players[consoleplayer].cheats&CF_TUINSHOTTY)point.aux|=RUN_AUX_SHOTTY_ON;

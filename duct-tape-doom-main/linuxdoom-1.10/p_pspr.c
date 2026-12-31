@@ -102,11 +102,11 @@ P_SetPsprite
 	state = &states[stnum];
 	psp->state = state;
 	psp->tics = state->tics; // could be 0
-        // Hold the neutral firing pose for five extra tics (10 -> 15).
-        // Fluid moves the same three wind-up tics here after this call.
+        // New shots take 15 tics. Preserve older 10- and 22-tic recordings.
+        // Immediate fire moves the three wind-up tics here after this call.
         if(position==ps_weapon && stnum==S_SGUN2 && state->tics>0 && P_ShotgunNoPump(player)
            && (!RunReplay_Playing() || (p_runaux&RUN_AUX_SHOTTY_STATE)))
-            psp->tics+=5;
+            psp->tics+=(RunReplay_Playing() && (p_runaux&RUN_AUX_SHOTTY_22)) ? 12 : 5;
         if(position==ps_weapon&&P_BoostChaingunEnabled()&&(stnum==S_CHAIN1||stnum==S_CHAIN2)&&state->tics>0){
             /* Three shots span eight tics instead of twelve (exactly +50%).
                refire counts two-shot cycles and is already saved with player. */
@@ -308,7 +308,8 @@ void P_FireWeapon (player_t* player)
     P_SetMobjState (player->mo, S_PLAY_ATK1);
     newstate = weaponinfo[player->readyweapon].atkstate;
     if (R_WeaponAttack) R_WeaponAttack(player);
-    if (P_FluidWeaponsEnabled() &&
+    if ((P_FluidWeaponsEnabled() || (P_ShotgunNoPump(player) &&
+         (RunReplay_Playing() && (p_runaux&RUN_AUX_SHOTTY_22)))) &&
         (newstate==S_PISTOL1 || newstate==S_SGUN1 || newstate==S_DSGUN1)) {
         // Fluid Weapons defaults to immediate fire. Move the wind-up time
         // behind the shot so held-fire cadence and ammo consumption stay stable.
