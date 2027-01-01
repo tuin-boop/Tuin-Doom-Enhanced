@@ -7,6 +7,9 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "JANUARY 1, 2027   BUILD 2027.01.01.1",
+        "*CLEARER RUN HIGHLIGHTS",
+        "Larger pixel lettering, brighter warning titles and two-line captions make the recap easier to read. Text appears as soon as each card opens. Each highlight still lasts five seconds.",
         "JANUARY 1, 2027   BUILD 2027.01.01",
         "*RUN HIGHLIGHTS",
         "After the solo tally, see up to three moments from your run. Each card lasts five seconds. Press Fire or Use during a card to skip the recap.",

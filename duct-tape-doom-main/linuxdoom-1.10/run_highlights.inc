@@ -253,7 +253,7 @@ static void hl_choose(int ticks,int par,int cleared,int secrets,int faster){
         survivor=m->type;
     }
     if(alive==1)
-        CARD(130,2,survivor,"THE ONE THAT GOT AWAY","ONLY ONE LEFT   %s",hl_name(survivor));
+        CARD(130,2,survivor,"THE ONE THAT GOT AWAY","ONLY THE %s SURVIVED",hl_name(survivor));
     else if(alive>1 && totalkills>0 && alive>totalkills/2 && !cleared)
         CARD(46,0,MT_PLAYER,"IN A HURRY","%d MONSTERS STILL ALIVE",alive);
     if(!hl.loaded){
@@ -287,7 +287,7 @@ static void hl_choose(int ticks,int par,int cleared,int secrets,int faster){
     if(hl.cleanMax>=8)CARD(71,0,MT_PLAYER,"UNTOUCHABLE","%d KILLS WITHOUT TAKING DAMAGE",hl.cleanMax);
     if(hl.punch)CARD(100,0,MT_BRUISER,"BARE KNUCKLE","YOU PUNCHED A BARON TO DEATH");
     if(hl.bfg.count>=3)GROUP(87,bfg,"CROWD CONTROL","YOUR BEST BFG SHOT KILLED %d",hl.bfg.count);
-    if(hl.last)CARD(82,0,hl.last,"LAST BULLET","LAST SHELL KILL   %s",hl_name(hl.last));
+    if(hl.last)CARD(82,0,hl.last,"LAST BULLET","YOUR LAST SHELL KILLED THE %s",hl_name(hl.last));
     if(hl.pair.count)GROUP(96,pair,"DOUBLE TROUBLE","TWO CACODEMONS WITH ONE ROCKET");
     if(hl.helpKills>=3)CARD(86,0,hl.helper,"EMPLOYEE OF THE MONTH","ONE %s GOT %d KILLS",hl_name(hl.helper),hl.helpKills);
     else if(hl.infights>=2)CARD(55,0,MT_TROOP,"FRIENDLY FIRE","MONSTERS KILLED %d OF THEIR OWN",hl.infights);
@@ -300,9 +300,9 @@ static void hl_choose(int ticks,int par,int cleared,int secrets,int faster){
     if(hl.waste)CARD(70,1,MT_MISC25,"WASTE OF PLASMA","A BFG SHOT MISSED EVERY MONSTER");
     int variety=0;
     for(int i=0;i<NUMWEAPONS;i++)if(hl.weapons[i])variety++;
-    if(hl.clutch)CARD(98,2,hl.clutch,"STILL STANDING","KILL AT 1 HP   %s",hl_name(hl.clutch));
-    if(hl.revenge)CARD(64,1,hl.revenge,"RETURN TO SENDER","%s HIT YOU AND DIED WITHIN 3 SEC",hl_name(hl.revenge));
-    if(hl.pistolBoss)CARD(106,2,hl.pistolBoss,"PEASHOOTER","PISTOL FINISH   %s",hl_name(hl.pistolBoss));
+    if(hl.clutch)CARD(98,2,hl.clutch,"STILL STANDING","WITH 1 HP YOU KILLED THE %s",hl_name(hl.clutch));
+    if(hl.revenge)CARD(64,1,hl.revenge,"RETURN TO SENDER","REVENGE ON THE %s WITHIN 3 SEC",hl_name(hl.revenge));
+    if(hl.pistolBoss)CARD(106,2,hl.pistolBoss,"PEASHOOTER","PISTOL KILL ON THE %s",hl_name(hl.pistolBoss));
     if(hl.range>=1024)CARD(73,0,hl.farTarget,"LONG SHOT","%s DOWN FROM %d UNITS",hl_name(hl.farTarget),hl.range);
     if(hl.weapons[wp_chainsaw]>=5)CARD(77,1,MT_MISC26,"LUMBERJACK","%d CHAINSAW KILLS",hl.weapons[wp_chainsaw]);
     if(hl.weapons[wp_fist]>=5 && !hl.punch)CARD(78,0,MT_PLAYER,"FIGHT CLUB","%d KILLS WITH YOUR FISTS",hl.weapons[wp_fist]);

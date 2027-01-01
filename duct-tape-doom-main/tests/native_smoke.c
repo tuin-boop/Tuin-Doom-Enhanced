@@ -2162,7 +2162,7 @@ void I_TestFrame(void)
                 if(film && seen>=0 && age!=5*TICRATE)I_Error("Wrong card duration %d",age);
                 seen=current;age=0;
             }
-            if(current>=0&&++age==17&&!film){
+            if(current>=0&&++age==(current==0?65:17)&&!film){
                 const char *names[]={"danger.png","triple.png","rewind.png"};
                 I_Render3DScreenshotTo(names[current]);
                 if(current==2)skip=1;

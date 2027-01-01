@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+[The latest tally update](docs/changes/RELEASE-2027-01-01.1.md) makes highlight captions larger and easier to read in small windows. Long captions wrap onto two lines.
+
 [Run Highlights](docs/changes/RELEASE-2027-01-01.md) adds up to three animated cards after the solo tally. Leave exactly one enemy alive to see **The One That Got Away**. Cards use your active sprites or voxel models. Toggle them under **F4 > Display > View > Run highlights**.
 
 The [voxel torch fix](docs/changes/RELEASE-2026-12-31.md) keeps torch stands steady while the flames flicker. You can leave **Smooth voxel animations** on for monsters.
