@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 // Emacs style mode select   -*- C++ -*- 
 //-----------------------------------------------------------------------------
 //
@@ -233,7 +234,7 @@ EV_DoLockedDoor
 	if (!p->cards[it_bluecard] && !p->cards[it_blueskull])
 	{
 	    p->message = DEH_String (PD_BLUEO);
-	    S_StartSound(NULL,sfx_oof);
+	    HL_Lock();S_StartSound(NULL,sfx_oof);
 	    return 0;
 	}
 	break;
@@ -245,7 +246,7 @@ EV_DoLockedDoor
 	if (!p->cards[it_redcard] && !p->cards[it_redskull])
 	{
 	    p->message = DEH_String (PD_REDO);
-	    S_StartSound(NULL,sfx_oof);
+	    HL_Lock();S_StartSound(NULL,sfx_oof);
 	    return 0;
 	}
 	break;
@@ -258,7 +259,7 @@ EV_DoLockedDoor
 	    !p->cards[it_yellowskull])
 	{
 	    p->message = DEH_String (PD_YELLOWO);
-	    S_StartSound(NULL,sfx_oof);
+	    HL_Lock();S_StartSound(NULL,sfx_oof);
 	    return 0;
 	}
 	break;	
@@ -385,7 +386,7 @@ EV_VerticalDoor
 	if (!player->cards[it_bluecard] && !player->cards[it_blueskull])
 	{
 	    player->message = DEH_String (PD_BLUEK);
-	    S_StartSound(NULL,sfx_oof);
+	    HL_Lock();S_StartSound(NULL,sfx_oof);
 	    return;
 	}
 	break;
@@ -399,7 +400,7 @@ EV_VerticalDoor
 	    !player->cards[it_yellowskull])
 	{
 	    player->message = DEH_String (PD_YELLOWK);
-	    S_StartSound(NULL,sfx_oof);
+	    HL_Lock();S_StartSound(NULL,sfx_oof);
 	    return;
 	}
 	break;
@@ -412,7 +413,7 @@ EV_VerticalDoor
 	if (!player->cards[it_redcard] && !player->cards[it_redskull])
 	{
 	    player->message = DEH_String (PD_REDK);
-	    S_StartSound(NULL,sfx_oof);
+	    HL_Lock();S_StartSound(NULL,sfx_oof);
 	    return;
 	}
 	break;

@@ -237,6 +237,7 @@ int P_MortarLaunch(mobj_t *source,mobj_t *r)
     if(source->adaptive.move!=AM_MORTAR || r->type!=MT_ROCKET) return 0;
     if(!P_StrikeMark(source,source->adaptive.aux,&r->adaptive.markx,&r->adaptive.marky)) return 0;
     ++source->adaptive.aux;
+    HL_Mortar(r);
     r->adaptive.move=AM_DIVE;
     AdaptiveDive(r,0);
     return 1;

@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 /* Blood splats on floors, walls and ceilings from hits, and pools under corpses. */
 #include "internal.h"
 #include "blood_tint.h"
@@ -208,7 +209,7 @@ void bloodFloorSplat(float x,float y,int sector,float size,float angle,float str
     }
     bloodFloorHead=0;
     if(bloodFloors.size()>=limit)bloodFloors.erase(bloodFloors.begin());
-    bloodFloors.push_back(mark);
+    bloodFloors.push_back(mark);HL_Splat();
 }
 #include "doomretro_blood.inc"
 void bloodWallSplat(const WallHit &hit,float x,float y,float z,float size,float stretch,float born,int kind,bool drips) {
@@ -236,7 +237,7 @@ void bloodWallSplat(const WallHit &hit,float x,float y,float z,float size,float 
         wall.drips=1+(randomRange(0,1)<0.4f);
         for(int n=0;n<wall.drips;++n) {wall.dripU[n]=randomRange(-0.3f,0.3f)*size;wall.dripLength[n]=randomRange(8,26);}
     }
-    bloodWalls.push_back(wall);
+    bloodWalls.push_back(wall);HL_Splat();
 }
 // Hitscan blood without the spray: splats land on the floor a little past
 // the hit after their fall, and with harder hits on a wall close behind.

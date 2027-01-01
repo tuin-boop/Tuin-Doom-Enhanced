@@ -736,6 +736,10 @@ void WI_initNoState(void)
     cnt = 10;
 }
 
+static int WI_EpisodeEnd(void){
+    return gamemode!=commercial && gamemap==8;
+}
+
 void WI_updateNoState(void) {
 
     WI_updateAnimatedBack();
@@ -743,7 +747,8 @@ void WI_updateNoState(void) {
     if (!--cnt)
     {
 	WI_End();
-	G_WorldDone();
+	if(WI_EpisodeEnd())gameaction=ga_victory;
+        else G_WorldDone();
     }
 
 }
@@ -1315,12 +1320,14 @@ void WI_drawNetgameStats(void)
 
 }
 
+#include "wi_highlights.inc"
 static int	sp_state;
 
 void WI_initStats(void)
 {
     state = StatCount;
     acceleratestage = 0;
+    cardAge=0;cardIndex=-1;
     sp_state = 1;
     cnt_kills[0] = cnt_items[0] = cnt_secret[0] = -1;
     cnt_time = cnt_par = -1;
@@ -1414,11 +1421,25 @@ void WI_updateStats(void)
     }
     else if (sp_state == 10)
     {
+        // An advance during the final count pause opens the first card.
+        if(hl_count && cardIndex<0 && acceleratestage){
+            acceleratestage=0;
+            cardAge=TICRATE-1;
+        }
+        if(hl_count&&!acceleratestage){
+            if(cardIndex<0){
+                if(++cardAge<TICRATE)return;
+                cardIndex=cardAge=0;S_StartSound(0,sfx_itmbk);
+            }else if(++cardAge>=5*TICRATE){
+                if(++cardIndex>=hl_count){cardIndex=-1;acceleratestage=1;}
+                else {cardAge=0;S_StartSound(0,sfx_itemup);}
+            }
+        }
 	if (acceleratestage)
 	{
 	    S_StartSound(0, sfx_sgcock);
 
-	    if (gamemode == commercial)
+	    if (gamemode == commercial || WI_EpisodeEnd())
 		WI_initNoState();
 	    else
 		WI_initShowNextLoc();
@@ -1437,6 +1458,7 @@ void WI_updateStats(void)
 
 void WI_drawStats(void)
 {
+    if(cardIndex>=0&&cardIndex<hl_count){cardDraw();return;}
     // line height
     int lh;	
 
@@ -1793,7 +1815,8 @@ void WI_Drawer (void)
 	break;
 	
       case NoState:
-	WI_drawNoState();
+	if(WI_EpisodeEnd())WI_drawStats();
+        else WI_drawNoState();
 	break;
     }
 }

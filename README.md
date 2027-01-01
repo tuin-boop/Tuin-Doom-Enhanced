@@ -6,6 +6,8 @@ Tuin Engine (previously Tuin-Doom-Enhanced) is a Windows fork of **Duct-Tape DOO
 
 **[Download the latest Windows release](https://github.com/tuin-boop/Tuin-Doom-Enhanced/releases/latest)** · [Build instructions](BUILDING.md) · [Detailed change notes](docs/changes)
 
+[Run Highlights](docs/changes/RELEASE-2027-01-01.md) adds up to three animated cards after the solo tally. Leave exactly one enemy alive to see **The One That Got Away**. Cards use your active sprites or voxel models. Toggle them under **F4 > Display > View > Run highlights**.
+
 The [voxel torch fix](docs/changes/RELEASE-2026-12-31.md) keeps torch stands steady while the flames flicker. You can leave **Smooth voxel animations** on for monsters.
 
 The [team arena and voxel animation update](docs/changes/RELEASE-2026-12-30.md) adds 34 portrait switches to [Attack Arena](test-maps/AttackArena.wad). Start a fresh Doom II MAP01 and use the blue and red switches to pit monsters against each other. With VoxelDoom loaded, try **Smooth voxel animations** under **F4 > Bundled mods**. It starts off.

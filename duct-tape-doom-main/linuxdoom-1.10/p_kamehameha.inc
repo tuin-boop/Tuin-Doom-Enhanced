@@ -51,6 +51,7 @@ static void kameTrace(player_t *p,doom_kame_view_t *v){
  for(int i=0;i<3;++i){v->end[i]=v->start[i]+v->direction[i]*v->distance;v->normal[i]=fraction<1?point[i+3]:0;}
 }
 static void kameExplode(player_t *p,doom_kame_view_t *v){
+ HL_Shot(NUMWEAPONS,0);
  // Retain every ordinary door shield, surface toggle and breach/depth cap.
  if(p_player_surface_damage&&v->distance<2048){
   float mainHit[6];for(int i=0;i<3;++i){mainHit[i]=v->end[i];mainHit[i+3]=v->normal[i];}
@@ -65,6 +66,7 @@ static void kameExplode(player_t *p,doom_kame_view_t *v){
   float distance=sqrtf(dx*dx+dy*dy+dz*dz);
   if(distance<256&&P_CheckSight(p->mo,m))P_DamageMobj(m,p->mo,p->mo,(int)(5000*(1-distance/256)));
  }
+ HL_End();
 }
 static int kameWeaponTick(player_t *p,int blocked){
  kame_state_t *s=&kameState[p-players];doom_kame_view_t *v=&s->view;int attack=(p->cmd.buttons&BT_ATTACK)!=0;

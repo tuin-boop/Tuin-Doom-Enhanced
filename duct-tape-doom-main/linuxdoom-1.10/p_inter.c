@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 #include "p_deathpack.h"
 #include "p_bosshealth.h"
 #include "i_lan.h"
@@ -1030,6 +1031,7 @@ P_DamageMobj
     if(damage>0)Arcade_Impact(inflictor,source,target);
     Arcade_Damage(source,target,damage);
     if(damage>0)P_PhotoEvent(2,target);
+    HL_Damage(target,inflictor,source,damage);
     target->health -= damage;	
     if (target->health <= 0)
     {

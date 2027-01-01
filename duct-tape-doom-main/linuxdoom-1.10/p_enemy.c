@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 #include "p_bosshealth.h"
 void A_FaceTarget(mobj_t *actor);
 #include "p_run_replay.h"
@@ -709,6 +710,7 @@ void A_Look (mobj_t* actor)
 	    S_StartSound (actor, sound);
     }
 
+    HL_Alert(actor);
     P_SetMobjState (actor, actor->info->seestate);
 }
 

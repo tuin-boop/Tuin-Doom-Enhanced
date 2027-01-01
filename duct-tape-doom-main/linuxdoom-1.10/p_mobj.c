@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 #include "p_deathpack.h"
 #include "p_bosshealth.h"
 #include "i_lan.h"
@@ -681,6 +682,7 @@ void P_RemoveMobj (mobj_t* mobj)
 {
     P_DeathPackRemove(mobj);
     P_ArenaForgetMonster(mobj);
+    HL_Remove(mobj);
     Arcade_RemoveProjectile(mobj);
     P_TacticsRemove(mobj);
     P_AggressiveRemove(mobj);
@@ -1225,7 +1227,7 @@ P_SpawnPlayerMissile
     th = P_SpawnMobj (x,y,z, type);
 
     th->target = source; // Sound routing needs the projectile's owner.
-    Arcade_TrackProjectile(th);
+    Arcade_TrackProjectile(th);HL_Link(th);
     if (th->info->seesound)
 	S_StartSound (th, th->info->seesound);
 

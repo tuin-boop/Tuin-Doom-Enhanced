@@ -196,6 +196,7 @@ void P_AdaptiveAttackFrame(mobj_t *actor,statenum_t state)
        (imp && (actor->ceilingz-actor->z-actor->height<12*FRACUNIT || P_Random()>=80)) ||
        !P_CheckSight(actor,actor->target)) return;
     int speed=(distance-36)/actor->tics;
+    if(imp)HL_Leap(actor);
     AdaptiveThrust(actor,actor->angle,speed>16?16:speed);
     AdaptiveFX(actor,actor->type==MT_SHADOWS?AX_VEIL:AX_DUST);
     if(imp || (actor->type==MT_SHADOWS && adaptive.level==2 && actor->ceilingz-actor->z-actor->height>=12*FRACUNIT))

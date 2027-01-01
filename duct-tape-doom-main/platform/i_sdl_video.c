@@ -971,6 +971,9 @@ void I_FinishUpdate(void)
 #endif
     for (int i = 0; i < SCREENWIDTH * SCREENHEIGHT; ++i)
         pixels[i] = palette[screens[0][i]];
+#ifdef DOOM_RENDER3D
+    if(gamestate==GS_INTERMISSION){extern void HL_Color(unsigned*);HL_Color(pixels);}
+#endif
     if(pickerPage)meltPicker(pixels);
 #ifdef DOOM_RENDER3D
     if (accel) { I_Render3DPresent(pixels, palette); return; }

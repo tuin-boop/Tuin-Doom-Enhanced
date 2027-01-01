@@ -104,6 +104,7 @@ std::vector<OptionTab> optionTabs(Settings &s) {
                 check("widescreen","Widescreen",&s.widescreen,"Show more world at the sides rather than stretching it.")}},
             {"View",{
                 choice("hud_style","HUD style",&s.hudStyle,{"Doom Retro minimal","Doom Retro widescreen","Classic status bar"},{3,4,5},"Choose the minimal HUD, full widescreen bar or original-width classic bar. Press H during play to cycle through them; rebind Change HUD in Main menu > Controls.",[](const Settings &d){return d.accelerated!=0;}),
+                check("run_highlights","Run highlights",&s.runHighlights,"Show up to three personal highlights after the solo tally. Press fire or use to skip them."),
                 choice("hud_helmet","Helmet visor",&s.hudHelmet,{"Off","Bronze","Silver"},{0,1,2},"Wear a helmet with faint glass reflections and gentle movement when looking around.",[](const Settings &d){return d.accelerated!=0;}),
                 check("look","Mouse look",&s.look,"Mouse look tilts the camera; combat keeps DOOM's automatic aiming."),
                 check("invert_look","Invert mouse look",&s.invertLook,"Moving the mouse forward tilts the view down, like a flight stick.",

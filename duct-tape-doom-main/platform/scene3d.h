@@ -69,6 +69,7 @@ struct Settings {
     int monsterLightBlocks=1,flashRooms=1,gpuBakes=0,doorwayLight=1,soundOutput=0,roomTails=1,farRooms=3;
     int nearMissSounds=1;
     int fullscreen=0;
+    int runHighlights=1;
     int hudStyle=3,hudFace=1,hudLayout=0,hudHelmet=0;
     float hudScale=100;
     int accelerated=1, widescreen=1, crosshair=1, look=1, retro=0, fps=1, scale=100;
@@ -288,6 +289,7 @@ extern Uniforms scanCamera;
 extern bool scanVisible,pdaActive;
 extern float scanRect[4],pdaViewport[4],pdaCursor[2];
 extern GpuTextureRef pdaCursorTexture;
+int highlightVoxel(int,int,float,int,int,int);
 bool prepareVoxelScan(int sprite,int frame,float angle);
 
 struct VertexSection {uint64_t id;size_t first,count;unsigned revision;uint64_t maskStamp=0;};

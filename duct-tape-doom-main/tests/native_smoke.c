@@ -11,6 +11,7 @@ static void arena_test_sound(int safe){if(safe)arena_safe_calls++;else arena_uns
 #include <math.h>
 #include "doomdef.h"
 #include "doomstat.h"
+#include "run_highlights.h"
 #include "d_main.h"
 #include "g_game.h"
 #include "i_system.h"
@@ -1847,6 +1848,92 @@ static void test_spider_guardians(void){
 }
 #endif
 #include "arena_take.inc"
+static void expectHighlight(const char *title,int expected){
+    int found=0;
+    for(int i=0;i<hl_count;i++)if(!strcmp(hl_cards[i].title,title))found++;
+    if(found!=expected)I_Error("Expected %d of %s, got %d",expected,title,found);
+}
+
+static void testExtraHighlights(void){
+    player_t *p=&players[0];
+    mobj_t foe={0};
+    foe.type=MT_CYBORG;foe.flags=MF_COUNTKILL;foe.health=1;
+    foe.x=p->mo->x+1100*FRACUNIT;foe.y=p->mo->y;
+    HL_Reset(0);
+    HL_Shot(wp_pistol,0);HL_Damage(&foe,p->mo,p->mo,1);HL_End();HL_Build();
+    expectHighlight("PEASHOOTER",1);
+    expectHighlight("LONG SHOT",1);
+    HL_Reset(0);
+    int hp=p->health;p->health=1;
+    foe.type=MT_TROOP;
+    HL_Damage(p->mo,&foe,&foe,5);HL_Damage(&foe,p->mo,p->mo,1);
+    p->health=hp;HL_Build();
+    expectHighlight("STILL STANDING",1);
+    expectHighlight("RETURN TO SENDER",1);
+    int weapon=p->readyweapon;
+    HL_Reset(0);
+    for(int i=0;i<5;i++){
+        p->readyweapon=wp_fist;HL_Damage(&foe,p->mo,p->mo,1);
+        p->readyweapon=wp_chainsaw;HL_Damage(&foe,p->mo,p->mo,1);
+    }
+    p->readyweapon=weapon;HL_Build();
+    expectHighlight("FIGHT CLUB",1);
+    expectHighlight("LUMBERJACK",1);
+    HL_Reset(0);
+    for(int i=0;i<5;i++){
+        p->readyweapon=i;HL_Damage(&foe,p->mo,p->mo,1);
+    }
+    p->readyweapon=weapon;HL_Build();
+    expectHighlight("WALKING ARSENAL",1);
+    HL_Reset(0);
+    int items=totalitems;
+    p->itemcount=totalitems=5;p->secretcount=1;totalsecret=2;
+    wminfo.partime=leveltime;HL_Build();
+    expectHighlight("CLEAN SWEEP",1);
+    expectHighlight("SO CLOSE",1);
+    expectHighlight("RIGHT ON TIME",1);
+    totalitems=items;p->itemcount=p->secretcount=totalsecret=wminfo.partime=0;
+}
+
+static void testQuietHighlights(void){
+    player_t *p=&players[0];
+    p->cheats|=CF_GODMODE;
+    leveltime=100*TICRATE;wminfo.partime=0;
+    totalkills=totalsecret=0;
+    testExtraHighlights();
+    HL_Reset(0);HL_Build();
+    expectHighlight("NOTHING TO SEE HERE",1);
+    expectHighlight("SIGHTSEEING",0);
+    HL_Reset(0);HL_Shot(wp_pistol,0);HL_End();HL_Build();
+    expectHighlight("ANOTHER DAY AT THE OFFICE",1);
+
+    fixed_t x=p->mo->x,y=p->mo->y;
+    mobj_t *last=P_SpawnMobj(x,y,ONFLOORZ,MT_HEAD);
+    mobj_t *other=P_SpawnMobj(x,y,ONFLOORZ,MT_TROOP);
+    totalkills=2;wminfo.partime=30*TICRATE;
+    HL_Reset(0);HL_Build();
+    expectHighlight("YOU CALL THAT HELL?",1);
+    expectHighlight("IN A HURRY",1);
+    expectHighlight("SIGHTSEEING",1);
+    expectHighlight("THE ONE THAT GOT AWAY",0);
+    wminfo.partime=0;
+    HL_Reset(0);HL_Damage(p->mo,NULL,NULL,5);HL_Build();
+    expectHighlight("PACIFIST",1);
+    HL_Reset(0);HL_Melee();HL_Build();
+    expectHighlight("PACIFIST",0);
+    expectHighlight("JUST PASSING THROUGH",1);
+    other->health=0;
+    HL_Reset(1);HL_Build();
+    expectHighlight("THE ONE THAT GOT AWAY",1);
+    expectHighlight("YOU CALL THAT HELL?",0);
+    if(hl_cards[0].types[0]!=last->type)I_Error("Wrong survivor");
+    other->health=60;HL_Build();
+    expectHighlight("THE ONE THAT GOT AWAY",0);
+    P_RemoveMobj(other);
+    HL_Reset(0);HL_Shot(wp_shotgun,0);HL_End();
+    G_ExitLevel();
+}
+
 void I_TestFrame(void)
 {
     if(getenv("TUIN_ARENA_TAKE")){
@@ -1994,6 +2081,95 @@ void I_TestFrame(void)
         }
         if(frame==4)I_Render3DScreenshotTo("kamehameha.png");
         if(frame==6){puts("PASS Kamehameha timed charge, travelling beam, impact, tail, ammo, cancellation and cheat guards");I_Quit();}return;
+    }
+    if(getenv("DOOM_TEST_QUIET_HIGHLIGHTS")){
+        static int started,elapsed;
+        if(!started&&gamestate==GS_LEVEL&&players[0].mo){
+            started=1;testQuietHighlights();return;
+        }
+        if(gamestate==GS_INTERMISSION){
+            extern int WI_HighlightIndex(void);
+            extern void WI_Ticker(void);
+            if(!elapsed && (strcmp(hl_cards[0].title,"THE ONE THAT GOT AWAY") ||
+               hl_cards[0].types[0]!=MT_HEAD || hl_cards[0].death))I_Error("Survivor card mismatch");
+            players[0].cmd.buttons=++elapsed==2?BT_ATTACK:0;
+            WI_Ticker();
+            if(elapsed==50){
+                if(WI_HighlightIndex()!=0)I_Error("Missing survivor card");
+                I_Render3DScreenshotTo("survivor.png");
+            }
+            if(elapsed==53){puts("PASS quiet highlights");I_Quit();}
+        }
+        return;
+    }
+    if(getenv("DOOM_TEST_HIGHLIGHTS")){
+        static int started,elapsed;
+        if(!started&&gamestate==GS_LEVEL&&players[0].mo){
+            started=1;
+            player_t *p=&players[0];
+            p->cheats|=CF_GODMODE;
+            mobj_t test={0};test.flags=MF_COUNTKILL;test.health=20;
+            test.x=p->mo->x+64*FRACUNIT;test.y=p->mo->y;
+            test.type=gamemode==commercial?MT_CHAINGUY:MT_TROOP;
+            int hp=p->health;p->health=3;
+            HL_Damage(p->mo,&test,&test,97);p->health=hp;
+            HL_Remove(&test); // The three victims are distinct from the attacker.
+            HL_Shot(gamemode==commercial?wp_supershotgun:wp_shotgun,0);
+            int types[]={MT_TROOP,MT_POSSESSED,MT_SHOTGUY};
+            for(int j=0;j<3;j++){
+                test.type=types[j];HL_Damage(&test,p->mo,p->mo,30);
+            }
+            HL_End();HL_Remove(&test);HL_Rewind(0);leveltime=10000;
+            if(getenv("DOOM_TALLY_FILM")){
+                extern boolean singletics;
+                singletics=true;
+                p->killcount=3;totalkills=5;
+            }
+            G_ExitLevel();return;
+        }
+        if(gamestate==GS_INTERMISSION){
+            if(++elapsed==2){
+                if(hl_count!=3||hl_cards[0].types[0]!=(gamemode==commercial?MT_CHAINGUY:MT_TROOP)||
+                   hl_cards[1].count!=3||hl_cards[2].tone!=2)I_Error("Unexpected highlights %d %s %s %s",hl_count,hl_cards[0].title,hl_cards[1].title,hl_cards[2].title);
+            }
+            extern int WI_HighlightIndex(void);
+            extern void WI_Ticker(void);
+            static int seen=-1,age,skip;
+            int film=getenv("DOOM_TALLY_FILM")!=NULL;
+            if(!film){
+                players[0].cmd.buttons=elapsed==2?BT_ATTACK:skip||elapsed==5?BT_USE:0;
+                WI_Ticker();
+                players[0].cmd.buttons=0;
+            }
+            int current=WI_HighlightIndex();
+            if(!film&&elapsed==5&&current!=0)I_Error("Advance skipped first card");
+            if(film){
+                static char framePath[64];
+                snprintf(framePath,sizeof framePath,"tally-%04d.png",elapsed);
+                I_Render3DScreenshotTo(framePath);
+                if(seen==2&&current==-1){puts("PASS tally film");I_Quit();return;}
+            }
+            if(skip){
+                if(current!=-1)I_Error("Tally skip regression");
+                if(gamemode!=commercial&&gamemap==8){
+                    for(int i=0;i<10;i++)WI_Ticker();
+                    if(gameaction!=ga_victory)I_Error("Missing episode finale");
+                }
+                puts("PASS run highlights");I_Quit();return;
+            }
+            if(current!=seen){
+                if(current!=seen+1)I_Error("Tally order regression");
+                if(film && seen>=0 && age!=5*TICRATE)I_Error("Wrong card duration %d",age);
+                seen=current;age=0;
+            }
+            if(current>=0&&++age==17&&!film){
+                const char *names[]={"danger.png","triple.png","rewind.png"};
+                I_Render3DScreenshotTo(names[current]);
+                if(current==2)skip=1;
+            }
+            if(elapsed>1100)I_Error("Tally never reached all highlights");
+        }
+        return;
     }
     if(getenv("DOOM_TEST_CONSOLE")){
         static int frame=0;if(gamestate!=GS_LEVEL||!players[0].mo||(R_RewindReady&&!R_RewindReady()))return;

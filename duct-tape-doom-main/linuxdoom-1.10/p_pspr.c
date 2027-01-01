@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 #include "i_lan.h"
 #include "m_arcade.h"
 #include "p_fluid.h"
@@ -290,6 +291,11 @@ boolean P_ShotgunNoPump (const player_t *player)
         && P_DebugAllowed() && !arcade_active;
 }
 
+static void HL_Weapon(player_t *p){
+    int w=p->readyweapon;
+    int shells=w==wp_shotgun?1:w==wp_supershotgun?2:0;
+    HL_Shot(w,shells&&p->ammo[am_shell]==shells);
+}
 static int romeroAlt[MAXPLAYERS];
 static int flashlightWeaponBlocked(player_t *player) {
     return player==&players[consoleplayer]&&!netgame&&!demoplayback&&!demorecording&&
@@ -545,6 +551,7 @@ A_Punch
     int		damage;
     int		slope;
 	
+    HL_Melee();
     damage = (P_Random ()%10+1)<<1;
 
     if(P_TimedBerserkActive(player))damage=500;
@@ -580,6 +587,7 @@ A_Saw
     int		damage;
     int		slope;
 
+    HL_Melee();
     damage = 2*(P_Random ()%10+1);
     angle = player->mo->angle;
     angle += (P_Random()-P_Random())<<18;
@@ -630,12 +638,13 @@ A_FireMissile
 
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
     if(romeroAlt[player-players]&&(player->cheats&CF_ROMERO)&&!netgame&&!demoplayback&&!demorecording)
         P_RomeroDrunk(player->mo);
     else P_SpawnPlayerMissile (player->mo, MT_ROCKET);
     romeroAlt[player-players]=0;
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
 }
 
 
@@ -651,9 +660,10 @@ A_FireBFG
 
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo] -= deh_bfg_cells_per_shot;
     P_SpawnPlayerMissile (player->mo, MT_BFG);
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
 }
 
 
@@ -670,6 +680,7 @@ A_FirePlasma
 
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
 
     P_SetPsprite (player,
@@ -677,7 +688,7 @@ A_FirePlasma
 		  weaponinfo[player->readyweapon].flashstate+(P_Random ()&1) );
 
     P_SpawnPlayerMissile (player->mo, MT_PLASMA);
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
 }
 
 
@@ -770,6 +781,7 @@ A_FirePistol
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
 
     P_SetPsprite (player,
@@ -778,7 +790,7 @@ A_FirePistol
 
     P_BulletSlope (player->mo);
     P_GunShot (player->mo, !player->refire);
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
     if (R_MuzzleFlash) R_MuzzleFlash(player->mo, player->readyweapon, -1);
 }
 
@@ -800,6 +812,7 @@ A_FireShotgun
 
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
 
     P_SetPsprite (player,
@@ -810,7 +823,7 @@ A_FireShotgun
 	
     for (i=0 ; i<7 ; i++)
 	P_GunShot (player->mo, false);
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
     if (R_MuzzleFlash) R_MuzzleFlash(player->mo, player->readyweapon, -1);
 }
 
@@ -836,6 +849,7 @@ A_FireShotgun2
 
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo]-=2;
 
     P_SetPsprite (player,
@@ -856,7 +870,7 @@ A_FireShotgun2
 		      MISSILERANGE,
 		      bulletslope + ((P_Random()-P_Random())<<5), damage);
     }
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
     if (R_MuzzleFlash) R_MuzzleFlash(player->mo, player->readyweapon, -1);
 }
 
@@ -879,6 +893,7 @@ A_FireCGun
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     P_PhotoEvent(1,player->mo);
     Arcade_Shot(player);
+    HL_Weapon(player);
     player->ammo[weaponinfo[player->readyweapon].ammo]--;
 
     P_SetPsprite (player,
@@ -890,7 +905,7 @@ A_FireCGun
     P_BulletSlope (player->mo);
 	
     P_GunShot (player->mo, !player->refire);
-    Arcade_EndShot();
+    Arcade_EndShot();HL_End();
     if (R_MuzzleFlash) R_MuzzleFlash(player->mo, player->readyweapon, -1);
 }
 
@@ -952,7 +967,9 @@ void A_BFGSpray (mobj_t* mo)
 	    damage += (P_Random()&7) + 1;
 
 	Arcade_Impact(mo,mo->target,linetarget);
+	HL_Spray(mo);
 	P_DamageMobj (linetarget, mo->target,mo->target, damage);
+	HL_Spray(NULL);
     }
 }
 

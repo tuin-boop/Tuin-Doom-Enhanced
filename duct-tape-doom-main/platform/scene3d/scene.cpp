@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 #include <cctype>
 #include "p_bosshealth.h"
 #include "p_run_replay.h"
@@ -317,6 +318,8 @@ void applySettings() {
     R_BloodGib=settings.accelerated&&settings.bloodStyle==1?+[](mobj_t *m){retroBloodGib(*m);}:nullptr;
     if(!p_bullettime&&!RunReplay_Playing())P_BulletTimeSet(0);
     R_RunReplayView=+[](float value,int light){pitch=tourpitch=value;flashlightOn=light!=0;flashlightHeadlamp=light==2;controllerAimPitchActive=false;};
+    HL_Enabled=+[]()->int{return settings.runHighlights;};
+    HL_Model=highlightVoxel;
     R_RunReplayLight=+[]()->int{return flashlightOn?(flashlightHeadlamp?2:1):0;};
     R_FlashlightPutAway=+[]{flashlightOn=false;};
     R_RewindState=settings.accelerated?rewindState:nullptr;

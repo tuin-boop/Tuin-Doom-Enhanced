@@ -564,6 +564,16 @@ if(DOOM_BUILD_SDL)
                 -nosound -window)
             set_tests_properties(gpu-stock-sky-artwork PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"
                 ENVIRONMENT "DOOM_TEST_SKY_ARTWORK=0" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS sky artwork:")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/quiet-highlights-data")
+            add_test(NAME gpu-quiet-highlights COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window -render3d)
+            set_tests_properties(gpu-quiet-highlights PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/quiet-highlights-data"
+                ENVIRONMENT "DOOM_TEST_QUIET_HIGHLIGHTS=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS quiet highlights")
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/run-highlights-data")
+            add_test(NAME gpu-run-highlights COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}" -nosound -window -render3d)
+            set_tests_properties(gpu-run-highlights PROPERTIES
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/run-highlights-data"
+                ENVIRONMENT "DOOM_TEST_HIGHLIGHTS=1" TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS run highlights")
             add_test(NAME gpu-console COMMAND doom-gpu-smoke "${DOOM_GAME_DATA}"
                 -solidmaps -graphics smoke-graphics.cfg -nosound -window)
             set_tests_properties(gpu-console PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smoke-data"

@@ -1,3 +1,4 @@
+#include "run_highlights.h"
 #include "p_deathpack.h"
 #include "p_bosshealth.h"
 #include "p_arena.h"
@@ -630,6 +631,7 @@ void G_DoLoadLevel (void)
             skytexture=R_TextureNumForName((char*)info->sky);
     }
     P_SetupLevel (gameepisode, gamemap, 0, gameskill);
+    HL_Reset(0);
     P_NoticeLevel();
     displayplayer = consoleplayer;		// view the guy you are playing
     starttime = I_GetTime ();
@@ -765,7 +767,8 @@ void G_Ticker (void)
     ticcmd_t*	cmd;
 
     if(RunReplay_Service())return;
-    if(P_RewindTicker())return;
+    int hlWasDead=players[consoleplayer].health<=0;
+    if(P_RewindTicker()){HL_Rewind(hlWasDead);return;}
 
     // do player reborns if needed
     for (i=0 ; i<MAXPLAYERS ; i++)
@@ -891,7 +894,7 @@ void G_Ticker (void)
         do {
             if(!RunReplay_BeforeTick())break;
             previousLevelTime=leveltime;
-            P_Ticker();ST_Ticker();AM_Ticker();HU_Ticker();
+            P_Ticker();if(leveltime!=previousLevelTime)HL_Tick();ST_Ticker();AM_Ticker();HU_Ticker();
             RunReplay_AfterTick();P_RewindCapture();
         }while(++substeps<20&&RunReplay_AdvanceMore(previousLevelTime));
         }
@@ -1217,36 +1220,15 @@ void G_DoCompleted (void)
     if (automapactive)
 	AM_Stop ();
 
-    if ( gamemode != commercial)
-	switch(gamemap)
-	{
-	  case 8:
-	    gameaction = ga_victory;
-	    return;
-	  case 9:
-	    for (i=0 ; i<MAXPLAYERS ; i++)
-		players[i].didsecret = true;
-	    break;
-	}
+    if (gamemode != commercial && gamemap == 9)
+        for (i=0 ; i<MAXPLAYERS ; i++)
+            players[i].didsecret = true;
 
-//#if 0  Hmmm - why?
-    if ( (gamemap == 8)
-	 && (gamemode != commercial) )
-    {
-	// victory
-	gameaction = ga_victory;
-	return;
+    // Keep the immediate episode ending for games without a solo recap.
+    if (gamemode != commercial && gamemap == 8 && !HL_CanShow()) {
+        gameaction = ga_victory;
+        return;
     }
-
-    if ( (gamemap == 9)
-	 && (gamemode != commercial) )
-    {
-	// exit secret level
-	for (i=0 ; i<MAXPLAYERS ; i++)
-	    players[i].didsecret = true;
-    }
-//#endif
-
 
     wminfo.didsecret = players[consoleplayer].didsecret;
     wminfo.epsd = gameepisode -1;
@@ -1330,6 +1312,7 @@ void G_DoCompleted (void)
     if (statcopy)
 	memcpy (statcopy, &wminfo, sizeof(wminfo));
 
+    HL_Build();
     WI_Start (&wminfo);
 }
 
@@ -1494,6 +1477,7 @@ void G_DoLoadGame (void)
     P_UnArchiveWorld ();
     P_UnArchiveThinkers ();
     P_UnArchiveSpecials ();
+    HL_Reset(1);
 
     if (*save_p != 0x1d)
 	I_Error ("Bad savegame");
@@ -2067,6 +2051,9 @@ boolean G_CheckDemoStatus (void)
 
 /* Session-local rewind state; existing disk save formats stay unchanged. */
 #include "p_rewind.h"
+#include <limits.h>
+#include "run_highlights.inc"
 void G_RewindState(void) {
+ REWIND_STATE(hl);
  REWIND_STATE(bodyque);REWIND_STATE(bodyqueslot);REWIND_STATE(secretexit);REWIND_STATE(g_localrespawn);
 }

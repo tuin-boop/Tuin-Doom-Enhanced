@@ -1,3 +1,6 @@
+extern "C" {
+#include "v_video.h"
+}
 #include "p_bosshealth.h"
 #include "internal.h"
 #include "blood_tint.h"
@@ -68,6 +71,7 @@ void ensureTexture(Entry &e) {
  images.emplace(e.key,upload(m.texWidth,m.texHeight,pixels.data(),0,0,nullptr,normals.data()));
 }
 }
+#include "highlight_voxel.inc"
 bool prepareVoxelScan(int sprite,int frame,float angle) {
  if(!settings.voxelModels||!voxelDetected())return false;
  std::string key=sprnames[sprite];key+=char('A'+(frame&FF_FRAMEMASK));

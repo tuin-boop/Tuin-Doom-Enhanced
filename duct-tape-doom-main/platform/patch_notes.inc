@@ -7,6 +7,13 @@ static constexpr int patchNotesVisible=15;
 static void preparePatchNotes(){
     if(!patchNotesRows.empty())return;
     const char *paragraphs[]={
+        "JANUARY 1, 2027   BUILD 2027.01.01",
+        "*RUN HIGHLIGHTS",
+        "After the solo tally, see up to three moments from your run. Each card lasts five seconds. Press Fire or Use during a card to skip the recap.",
+        "Leave one monster alive to see The One That Got Away. Look for triple kills, close calls, boss finishes and quiet runs. Monsters use sprites or your loaded voxel models.",
+        "Run highlights starts on. Find it under F4 > Display > View. After loading a save, combat tracking starts again from that point.",
+        "*DOOM EPISODE ENDINGS",
+        "With highlights enabled, the solo tally now plays before the episode finale. Advancing during the pause after counting opens the first card.",
         "DECEMBER 31, 2026   BUILD 2026.12.31",
         "*VOXEL TORCH FIX",
         "Tall and short red, green and blue torches keep their original flame frames. The stands stay steady when Smooth voxel animations is enabled. Monster smoothing is unchanged.",
